@@ -63,6 +63,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/permission"
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
+	"github.com/u-ai/backend/internal/extension/kernel/providerrouter"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/schedule"
 	"github.com/u-ai/backend/internal/extension/kernel/schema_ui"
@@ -1392,6 +1393,33 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 
 	providerInvocationService := capability.NewProviderInvocationService(capabilityService, adapterRegistry)
 	kernelProviderInvoker := NewKernelProviderInvoker(providerInvocationService)
+
+	var receiptStore providerrouter.ReceiptStore
+	if db != nil {
+		receiptStore, err = providerrouter.NewSQLiteReceiptStore(db)
+		if err != nil {
+			return nil, fmt.Errorf("kernel: build provider receipt store: %w", err)
+		}
+	} else {
+		receiptStore = providerrouter.NewMemoryReceiptStore()
+	}
+
+	providerRouter, err := providerrouter.NewRouter(providerrouter.RouterConfig{
+		GraphProvider: func(context.Context) (plugincontract.ServiceGraphRequest, error) {
+			if pluginServices == nil {
+				return plugincontract.ServiceGraphRequest{}, fmt.Errorf("kernel: 服务目录未初始化，无法解析服务图")
+			}
+			return pluginServices.GraphRequest(), nil
+		},
+		Invoker:  kernelProviderRouterInvoker{invocationService: providerInvocationService, inner: kernelProviderInvoker},
+		Receipts: receiptStore,
+		Trust:    kernelProviderTrustResolver{registry: capabilityProviderRegistry},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("kernel: build provider router: %w", err)
+	}
+	serviceFirstDispatcher := providerrouter.NewServiceFirstDispatcher(execution.NewRuntimeDispatchDelegate(executionKernel.Dispatcher), providerRouter)
+	executionKernel.Dispatcher.SetServiceFirstDispatcher(serviceFirstDispatcher)
 
 	pluginChannelProviders := delivery.NewPluginChannelProviderRegistry(capabilityProviderRegistry)
 	builtinChannelResolver := delivery.BuildBuiltinChannelResolver()
@@ -2820,4 +2848,75 @@ func builtinToolExecutionContext(ctx context.Context, invocation capability.Tool
 		ToolCallID:     invocation.InvocationID,
 		IdempotencyKey: invocation.IdempotencyKey,
 	}
+}
+
+type kernelProviderRouterInvoker struct {
+	invocationService *capability.ProviderInvocationService
+	inner             *KernelProviderInvoker
+}
+
+func (i kernelProviderRouterInvoker) Invoke(ctx context.Context, req providerrouter.InvokeRequest) (providerrouter.InvokeResult, error) {
+	if i.invocationService != nil {
+		result, err := i.invocationService.Invoke(ctx, capability.ProviderInvocationRequest{
+			CapabilityID:        capability.CapabilityID(req.ServiceID),
+			Input:               req.Input,
+			PreferredPlacement:  capability.ProviderPlacementCore,
+			PreferredProviderID: capability.ProviderID(req.ProviderID),
+			IdempotencyKey:      req.IdempotencyKey,
+			AllowCore:           true,
+			AllowDevice:         true,
+		})
+		if err != nil {
+			return providerrouter.InvokeResult{}, err
+		}
+		output := result.Output
+		if len(output) == 0 {
+			output = []byte("{}")
+		}
+		return providerrouter.InvokeResult{Output: output}, nil
+	}
+	if i.inner == nil {
+		return providerrouter.InvokeResult{}, fmt.Errorf("kernel: provider invoker is not configured")
+	}
+	response, err := i.inner.Invoke(ctx, ProviderInvokeRequest{Target: req.ServiceID, Payload: req.Input})
+	if err != nil {
+		return providerrouter.InvokeResult{}, err
+	}
+	if !response.Success {
+		return providerrouter.InvokeResult{}, fmt.Errorf("kernel: provider %q returned an unsuccessful response for service %q", req.ProviderID, req.ServiceID)
+	}
+	return providerrouter.InvokeResult{Output: response.Result}, nil
+}
+
+type kernelProviderTrustResolver struct {
+	registry *capability.ProviderRegistry
+}
+
+func (r kernelProviderTrustResolver) TrustOf(providerID string) plugincontract.TrustLevel {
+	trimmed := strings.TrimSpace(providerID)
+	if trimmed == "" {
+		return plugincontract.TrustUntrusted
+	}
+	if strings.HasPrefix(trimmed, "builtin.") {
+		return plugincontract.TrustSystem
+	}
+	if r.registry == nil {
+		return plugincontract.TrustUntrusted
+	}
+	def, ok := r.registry.GetByID(capability.ProviderID(trimmed))
+	if !ok || def == nil {
+		return plugincontract.TrustUntrusted
+	}
+	if def.Kind == capability.ProviderKindBuiltin || def.Kind == capability.ProviderKindInternal {
+		return plugincontract.TrustSystem
+	}
+	if len(def.Metadata) > 0 {
+		if raw, exists := def.Metadata["trustLevel"].(string); exists {
+			level := plugincontract.TrustLevel(strings.TrimSpace(raw))
+			if level.Valid() {
+				return level
+			}
+		}
+	}
+	return plugincontract.TrustUntrusted
 }

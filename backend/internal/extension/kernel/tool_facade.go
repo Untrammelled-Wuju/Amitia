@@ -46,6 +46,7 @@ const (
 
 type ToolFacade struct {
 	toolRegistry          *capability.ToolRegistry
+	exposureManager       *capability.ToolExposureManager
 	executionKernel       *execution.ExecutionPipeline
 	capabilityResolver    capability.CapabilityResolver
 	hookService           *hook.Service
@@ -75,8 +76,13 @@ func NewToolFacade(toolRegistry *capability.ToolRegistry, executionKernel *execu
 			config = value
 		}
 	}
+	var exposureManager *capability.ToolExposureManager
+	if toolRegistry != nil {
+		exposureManager = capability.NewTaskScopedExposureManager(toolRegistry, nil)
+	}
 	return &ToolFacade{
 		toolRegistry:    toolRegistry,
+		exposureManager: exposureManager,
 		executionKernel: executionKernel,
 		counters:        NewToolFacadeCounters(),
 		config:          config,
@@ -464,10 +470,51 @@ func (f *ToolFacade) ModelTools(ctx context.Context, scope InvocationScope) ([]t
 	if f.toolRegistry == nil {
 		return nil, nil
 	}
-	tools, err := f.buildKernelModelTools(ctx, scope)
-	if err != nil {
-		return nil, err
+	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
+	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
+}
+
+func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScope, query string, tokenBudget int, limit int) ([]tool.Tool, error) {
+	f.counters.IncModelTools()
+	if f.toolRegistry == nil {
+		return nil, nil
 	}
+	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
+	trimmedQuery := strings.TrimSpace(query)
+	if f.exposureManager != nil && trimmedQuery != "" && (limit > 0 || tokenBudget > 0 || len(defs) > 64) {
+		effectiveLimit := limit
+		if effectiveLimit <= 0 && len(defs) > 64 {
+			effectiveLimit = 12
+		}
+		invocation := capability.NewToolInvocationContext(capability.ToolInvocationOptions{
+			SpaceID:        scope.SpaceID,
+			CharacterID:    scope.CharacterID,
+			ConversationID: scope.ConversationID,
+			UserMessage:    trimmedQuery,
+			Channel:        scope.Channel,
+			SessionID:      scope.SessionID,
+			ExecContext:    scope.ExecContext,
+		})
+		if scope.DeviceID != "" {
+			invocation.ExecutionTarget.DeviceID = runtimeidentity.DeviceID(scope.DeviceID)
+		}
+		selected, err := f.exposureManager.SelectDefinitionsForTask(ctx, invocation, trimmedQuery, tokenBudget, effectiveLimit)
+		if err != nil {
+			return nil, err
+		}
+		return f.modelToolsFromKernelDefs(ctx, scope, selected), nil
+	}
+	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
+}
+
+func (f *ToolFacade) modelToolsFromKernelDefs(ctx context.Context, scope InvocationScope, defs []capability.ToolDefinition) []tool.Tool {
+	sort.SliceStable(defs, func(i, j int) bool {
+		if defs[i].ModelExposure.Priority != defs[j].ModelExposure.Priority {
+			return defs[i].ModelExposure.Priority > defs[j].ModelExposure.Priority
+		}
+		return defs[i].ID < defs[j].ID
+	})
+	tools := buildModelToolsFromDefinitions(defs, scope)
 	if f.agentSkillRuntime != nil {
 		names, namesErr := f.resolveVisibleSkillNames(ctx, scope)
 		if namesErr == nil && len(names) > 0 {
@@ -489,7 +536,7 @@ func (f *ToolFacade) ModelTools(ctx context.Context, scope InvocationScope) ([]t
 			tools = append(tools, buildListSkillResourcesTool(), buildReadSkillResourceTool(), buildMaterializeSkillResourceTool())
 		}
 	}
-	return tools, nil
+	return tools
 }
 
 type ResolvedToolReference struct {
@@ -794,17 +841,6 @@ func (f *ToolFacade) parseContextContributions(result json.RawMessage) []Context
 		}
 	}
 	return contributions
-}
-
-func (f *ToolFacade) buildKernelModelTools(ctx context.Context, scope InvocationScope) ([]tool.Tool, error) {
-	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
-	sort.SliceStable(defs, func(i, j int) bool {
-		if defs[i].ModelExposure.Priority != defs[j].ModelExposure.Priority {
-			return defs[i].ModelExposure.Priority > defs[j].ModelExposure.Priority
-		}
-		return defs[i].ID < defs[j].ID
-	})
-	return buildModelToolsFromDefinitions(defs, scope), nil
 }
 
 func buildModelToolsFromDefinitions(defs []capability.ToolDefinition, scope InvocationScope) []tool.Tool {

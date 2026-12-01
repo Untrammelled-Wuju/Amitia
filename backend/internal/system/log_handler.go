@@ -4,6 +4,8 @@ package system
 
 import (
 	"errors"
+	"io/fs"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -45,7 +47,21 @@ func (h *Handler) LogsRecentErrors(c *gin.Context) {
 func (h *Handler) LogsFiles(c *gin.Context) { util.SuccessResponse(c, h.service.GetLogsFiles()) }
 
 func (h *Handler) LogsFileContent(c *gin.Context) {
-	c.String(200, h.service.GetLogsFileContent(c.Param("name")))
+	content, err := h.service.GetLogsFileContent(c.Param("name"))
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, errInvalidLogFileName):
+			status = http.StatusBadRequest
+		case errors.Is(err, fs.ErrNotExist):
+			status = http.StatusNotFound
+		case errors.Is(err, fs.ErrPermission):
+			status = http.StatusForbidden
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.String(http.StatusOK, content)
 }
 
 func (h *Handler) LogsDelete(c *gin.Context) { h.administratorAction(c, "logs-delete", "") }

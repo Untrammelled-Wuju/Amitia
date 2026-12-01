@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/providers.dart';
+import '../../../../core/ui_runtime/mobile_page_failure_boundary.dart';
 import '../../../../core/ui_runtime/mobile_style_runtime.dart';
 import '../../../../core/ui_runtime/renderers/sandbox_web_provider_host.dart';
 import '../../../../core/ui_runtime/renderers/schema_provider_host.dart';
@@ -355,6 +356,26 @@ class _ExtensionPageHostPageState extends ConsumerState<ExtensionPageHostPage> {
     );
   }
 
+  Widget _pageFallback() {
+    return const AmitiaEmptyState(
+      icon: Icons.extension_off_outlined,
+      title: '插件页面不可用',
+      subtitle: '已回到原生页面，可重试加载',
+    );
+  }
+
+  void _recordFailure(Object error) {
+    MobilePageFailureJournal.record(
+      MobilePageFailureReceipt.capture(
+        pageKey: 'extension:${widget.pageId}',
+        providerId: widget.extensionId,
+        phase: MobilePageFailurePhase.runtime,
+        error: error,
+        stack: StackTrace.current,
+      ),
+    );
+  }
+
   Widget _buildBody(BuildContext context) {
     if (_state == 'failed' ||
         _state == 'disabled' ||
@@ -399,12 +420,16 @@ class _ExtensionPageHostPageState extends ConsumerState<ExtensionPageHostPage> {
         provider: provider,
         entry: entry,
         context: runtimeContext,
+        fallback: _pageFallback(),
+        onFailure: _recordFailure,
       );
     }
     return SandboxWebProviderHost(
       provider: provider,
       entry: entry,
       context: runtimeContext,
+      fallback: _pageFallback(),
+      onFailure: _recordFailure,
     );
   }
 }

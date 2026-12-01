@@ -162,6 +162,7 @@ func (missingRuntimeExecutionResolver) ResolveRuntimeExecution(context.Context, 
 type RuntimeDispatcher struct {
 	adapterRegistry   *capability.RuntimeAdapterRegistry
 	executionResolver capability.RuntimeExecutionResolver
+	serviceFirst      ServiceFirstDispatcher
 }
 
 func (d *RuntimeDispatcher) SetExecutionResolver(resolver capability.RuntimeExecutionResolver) {
@@ -170,7 +171,7 @@ func (d *RuntimeDispatcher) SetExecutionResolver(resolver capability.RuntimeExec
 	}
 }
 
-func (d *RuntimeDispatcher) Dispatch(ctx context.Context, tool capability.ToolDefinition, inv capability.ToolInvocationContext, input json.RawMessage) capability.UnifiedToolResult {
+func (d *RuntimeDispatcher) dispatchRuntime(ctx context.Context, tool capability.ToolDefinition, inv capability.ToolInvocationContext, input json.RawMessage) capability.UnifiedToolResult {
 	if d.adapterRegistry == nil {
 		return capability.UnifiedToolResult{
 			InvocationID: inv.InvocationID,
@@ -216,7 +217,7 @@ func (d *RuntimeDispatcher) Dispatch(ctx context.Context, tool capability.ToolDe
 	return adapter.Execute(ctx, route.Binding, inv, input)
 }
 
-func (d *RuntimeDispatcher) DispatchStream(ctx context.Context, tool capability.ToolDefinition, inv capability.ToolInvocationContext, input json.RawMessage, emitter capability.ToolStreamEmitter) (capability.UnifiedToolResult, bool) {
+func (d *RuntimeDispatcher) dispatchStreamRuntime(ctx context.Context, tool capability.ToolDefinition, inv capability.ToolInvocationContext, input json.RawMessage, emitter capability.ToolStreamEmitter) (capability.UnifiedToolResult, bool) {
 	if d.adapterRegistry == nil {
 		return capability.UnifiedToolResult{
 			InvocationID: inv.InvocationID,

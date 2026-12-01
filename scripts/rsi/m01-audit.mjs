@@ -25,7 +25,7 @@ export const STEP_EVIDENCE = [
   { id: 'M01-S03', status: 'PASSED', files: ['artifacts/rsi/m01-s03-featuregate-drill.json', 'artifacts/rsi/m01-s03-featuregate-scan.json', 'artifacts/rsi/m01-s03-go-tests.log', 'artifacts/rsi/m01-s03-node-tests.log'] },
   { id: 'M01-S04', status: 'PASSED', files: ['artifacts/rsi/m01-s04-cas-drill.json'] },
   { id: 'M01-S05', status: 'PASSED', files: ['artifacts/rsi/release-manifest.json', 'artifacts/rsi/m01-s05-negative.log'] },
-  { id: 'M01-S06', status: 'IN_PROGRESS', files: ['artifacts/rsi/ci-evidence-manifest.json', 'artifacts/rsi/m01-s06-offstate-db-guard.json', 'artifacts/rsi/m01-s06-offstate-db-guard.log', 'artifacts/rsi/m01-s06-frontend-route-guard.json', 'artifacts/rsi/m01-s06-frontend-route-crosscheck.json', 'artifacts/rsi/m01-s06-node-tests.log'] },
+  { id: 'M01-S06', status: 'PASSED', files: ['artifacts/rsi/ci-evidence-manifest.json', 'artifacts/rsi/m01-s06-offstate-db-guard.json', 'artifacts/rsi/m01-s06-offstate-db-guard.log', 'artifacts/rsi/m01-s06-frontend-route-guard.json', 'artifacts/rsi/m01-s06-frontend-route-crosscheck.json', 'artifacts/rsi/m01-s06-node-tests.log'] },
   { id: 'M01-S07', status: 'PASSED', files: ['artifacts/rsi/m01-s07-rollback-drill.json'] },
   { id: 'M01-S08', status: 'PASSED', files: ['artifacts/rsi/m01-admission/ADMISSION.md', 'artifacts/rsi/m01-admission/ADMISSION.json', 'artifacts/rsi/m01-admission/admission-manifest.json', 'artifacts/rsi/m01-s08-admission.log', 'artifacts/rsi/m01-s08-admission-verify.log', 'artifacts/rsi/m01-s08-admission-verify-missing.log', 'artifacts/rsi/m01-s08-node-tests.log', 'artifacts/rsi/m01-s08-ci-gate.log'] },
   { id: 'M01-S09', status: 'PASSED', files: ['artifacts/rsi/service-inventory.json'] },

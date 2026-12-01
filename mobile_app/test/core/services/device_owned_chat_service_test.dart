@@ -2372,4 +2372,74 @@ void main() {
       isTrue,
     );
   });
+
+
+  group('role selection defaults', () {
+    DeviceOwnedChatService build() => DeviceOwnedChatService(_OwnedApi());
+
+    test('multiple roles resolve to the default role', () {
+      final service = build()
+        ..roles = [
+          {'id': 'role-a', 'name': 'A'},
+          {'id': 'role-b', 'name': 'B', 'isDefault': true},
+          {'id': 'role-c', 'name': 'C'},
+        ];
+      expect(service.selectRole(null), 'role-b');
+      expect(service.roles, hasLength(3));
+    });
+
+    test('multiple roles without a default fall back to the first role', () {
+      final service = build()
+        ..roles = [
+          {'id': 'role-a', 'name': 'A'},
+          {'id': 'role-b', 'name': 'B'},
+        ];
+      expect(service.selectRole(null), 'role-a');
+    });
+
+    test('policy selection wins over the default role', () {
+      final service = build()
+        ..policy = {'selectedRole': 'role-c'}
+        ..roles = [
+          {'id': 'role-a', 'name': 'A'},
+          {'id': 'role-b', 'name': 'B', 'isDefault': true},
+          {'id': 'role-c', 'name': 'C'},
+        ];
+      expect(service.selectRole(null), 'role-c');
+    });
+
+    test('stale policy selection falls back to the default role', () {
+      final service = build()
+        ..policy = {'selectedRole': 'role-removed'}
+        ..roles = [
+          {'id': 'role-a', 'name': 'A'},
+          {'id': 'role-b', 'name': 'B', 'isDefault': true},
+        ];
+      expect(service.selectRole(null), 'role-b');
+    });
+
+    test('explicit role still wins and invalid explicit role is rejected', () {
+      final service = build()
+        ..roles = [
+          {'id': 'role-a', 'name': 'A'},
+          {'id': 'role-b', 'name': 'B', 'isDefault': true},
+        ];
+      expect(service.selectRole('role-a'), 'role-a');
+      expect(() => service.selectRole('role-missing'), throwsA(isA<StateError>()));
+    });
+
+    test('single role without a default is used directly', () {
+      final service = build()..roles = [
+        {'id': 'role-only', 'name': 'Only'},
+      ];
+      expect(service.selectRole(null), 'role-only');
+    });
+
+    test('empty role catalog is rejected', () {
+      final service = build()..roles = [];
+      expect(() => service.selectRole(null), throwsA(isA<StateError>()));
+    });
+  });
+
+
 }

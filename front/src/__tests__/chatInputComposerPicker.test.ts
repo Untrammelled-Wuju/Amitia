@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatInput from "../components/ChatInput.vue";
 import type { AgentSkillDefinition } from "../views/extensions/types";
 import type { OwnedGroupMember } from "@/runtime/device-owned-chat";
+import { useChatInputPreference } from "../composables/useChatInputPreference";
 
 const fetchAgentSkillsMock = vi.hoisted(() => vi.fn());
 
@@ -97,7 +98,38 @@ describe("ChatInput command palette", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
+    useChatInputPreference().reloadPreference();
     document.body.innerHTML = "";
+  });
+
+  it("preference failure pauses Enter sending while preserving button sending and reload", async () => {
+    const wrapper = await mountInput();
+    try {
+      await flushPromises();
+      const failure = new Error("preference read failed", { cause: new Error("storage denied") });
+      const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw failure; });
+      useChatInputPreference().reloadPreference();
+      read.mockRestore();
+      await flushPromises();
+      const alert = wrapper.get(".chat-input-preference-error");
+      expect(alert.get("pre").text()).toContain("preference read failed");
+      expect(alert.get("pre").text()).toContain("storage denied");
+      expect(alert.get("pre").text()).toContain("stack");
+      await wrapper.get("textarea").setValue("manual send");
+      await wrapper.get("textarea").trigger("keydown", { key: "Enter" });
+      expect(wrapper.emitted("send")).toBeUndefined();
+      await wrapper.get('[data-amitia-ui="chat.composer.send"]').trigger("click");
+      expect(wrapper.emitted("send")?.[0]).toEqual(["manual send"]);
+      await alert.get("button").trigger("click");
+      await flushPromises();
+      expect(wrapper.find(".chat-input-preference-error").exists()).toBe(false);
+      await wrapper.get("textarea").setValue("keyboard send");
+      await wrapper.get("textarea").trigger("keydown", { key: "Enter" });
+      expect(wrapper.emitted("send")?.[1]).toEqual(["keyboard send"]);
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("uses one file input and one upload row in the plus menu", async () => {

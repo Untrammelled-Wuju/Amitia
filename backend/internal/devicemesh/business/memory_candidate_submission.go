@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"strings"
 	"time"
@@ -61,6 +62,17 @@ func (e *Engine) SubmitMemoryCandidate(ctx context.Context, request Request, inp
 	}
 	if len(messages) == 0 {
 		return MemoryManagementResponse{}, errors.New("候选记忆没有已保存的对话来源")
+	}
+	if MemoryEvolutionIntentDedupeEnabled() {
+		if intent := ClassifyEvolutionIntent(input.Value); intent.Detected {
+			existing, err := e.pendingEvolutionCandidate(ctx, scope, intent.DedupeKey)
+			if err != nil {
+				return MemoryManagementResponse{}, fmt.Errorf("查找演进意图候选记忆失败: %w", err)
+			}
+			if existing != nil {
+				return MemoryManagementResponse{Scope: scope, Saved: true, Resources: []coordination.Resource{*existing}, Acknowledgement: coordination.Acknowledgement{RequestID: scope.RequestID, OwnerID: scope.ResourceOwnerID, Versions: map[string]int64{existing.Kind + "/" + existing.ID: existing.Revision}}}, nil
+			}
+		}
 	}
 	id := "memory-candidate/" + request.RequestID + "/0"
 	candidate := OwnedMemoryCandidate{Type: "owned-memory-candidate", ID: id, Key: input.Key, Value: input.Value, MemoryType: input.MemoryType, Importance: input.Importance, State: "pending", DerivedKind: "fact", Derived: body(map[string]any{"value": input.Value, "source": "reflection"}), ConversationID: request.ConversationID, ConversationOrigin: request.ConversationOrigin, ProvenanceHash: memoryManagementHash(messages), Dependencies: dependencies, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), ExecutionScope: scope}

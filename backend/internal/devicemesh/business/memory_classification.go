@@ -26,6 +26,7 @@ const (
 	MemoryTypeCustom       MemoryType = "custom"
 	MemoryTypeEpisodic     MemoryType = "episodic"
 	MemoryTypeProfile      MemoryType = "profile"
+	MemoryTypeStrategy     MemoryType = "strategy"
 )
 
 var validMemoryTypes = map[MemoryType]bool{
@@ -39,6 +40,7 @@ var validMemoryTypes = map[MemoryType]bool{
 	MemoryTypeCustom:       true,
 	MemoryTypeEpisodic:     true,
 	MemoryTypeProfile:      true,
+	MemoryTypeStrategy:     true,
 }
 
 var MemoryTypeAliases = map[string]MemoryType{
@@ -52,6 +54,7 @@ var MemoryTypeAliases = map[string]MemoryType{
 	"goal":       MemoryTypePlan,
 	"relation":   MemoryTypeRelationship,
 	"other":      MemoryTypeCustom,
+	"strategy":   MemoryTypeStrategy,
 }
 
 var validLayers = map[MemoryLayer]bool{

@@ -35,17 +35,18 @@ type ReflectionMemoryPublisher struct {
 }
 
 type reflectionMemoryPayload struct {
-	CandidateID        string                         `json:"candidateId"`
-	CharacterID        string                         `json:"characterId"`
-	ConversationID     string                         `json:"conversationId"`
-	RequestID          string                         `json:"requestId"`
-	Confidence         float64                        `json:"confidence"`
-	Topic              string                         `json:"topic"`
-	Abstract           string                         `json:"abstract"`
-	SourceIDs          []string                       `json:"sourceIds"`
-	Abstraction        *reflectionMemoryAbstraction   `json:"abstraction"`
-	MemoryAbstractions []reflectionMemoryAbstraction  `json:"memoryAbstractions"`
-	Candidate          *reflectionCandidateProjection `json:"candidate"`
+	CandidateID        string                                 `json:"candidateId"`
+	CharacterID        string                                 `json:"characterId"`
+	ConversationID     string                                 `json:"conversationId"`
+	RequestID          string                                 `json:"requestId"`
+	Confidence         float64                                `json:"confidence"`
+	Topic              string                                 `json:"topic"`
+	Abstract           string                                 `json:"abstract"`
+	SourceIDs          []string                               `json:"sourceIds"`
+	Abstraction        *reflectionMemoryAbstraction           `json:"abstraction"`
+	MemoryAbstractions []reflectionMemoryAbstraction          `json:"memoryAbstractions"`
+	Proposals          []reflectionImprovementProposalPayload `json:"proposals"`
+	Candidate          *reflectionCandidateProjection         `json:"candidate"`
 }
 
 type reflectionCandidateProjection struct {

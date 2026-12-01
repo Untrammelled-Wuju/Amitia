@@ -1,0 +1,440 @@
+package providerrouter
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
+	"github.com/u-ai/backend/internal/extension/kernel/providerrouter/contract"
+)
+
+type DispatchRequest = contract.DispatchRequest
+type DispatchResult = contract.DispatchResult
+type InvokeRequest = contract.InvokeRequest
+type InvokeResult = contract.InvokeResult
+type DispatchError = contract.DispatchError
+type Reason = contract.Reason
+
+const (
+	ReasonNoBuiltin   = contract.ReasonNoBuiltin
+	ReasonUnavailable = contract.ReasonUnavailable
+	ReasonUnknown     = contract.ReasonUnknown
+	ReasonRejected    = contract.ReasonRejected
+)
+
+var (
+	ErrNoBuiltin   = contract.ErrNoBuiltin
+	ErrUnavailable = contract.ErrUnavailable
+	ErrUnknown     = contract.ErrUnknown
+	ErrRejected    = contract.ErrRejected
+	ErrTrustOrder  = contract.ErrTrustOrder
+)
+
+func ReasonOf(err error) Reason {
+	return contract.ReasonOf(err)
+}
+
+type ProviderInvoker interface {
+	Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, error)
+}
+
+type TrustResolver interface {
+	TrustOf(providerID string) plugincontract.TrustLevel
+}
+
+type TrustFunc func(providerID string) plugincontract.TrustLevel
+
+func (f TrustFunc) TrustOf(providerID string) plugincontract.TrustLevel {
+	if f == nil {
+		return plugincontract.TrustUntrusted
+	}
+	level := f(providerID)
+	if !level.Valid() {
+		return plugincontract.TrustUntrusted
+	}
+	return level
+}
+
+type RouterConfig struct {
+	Graph         plugincontract.ServiceGraphRequest
+	GraphProvider func(ctx context.Context) (plugincontract.ServiceGraphRequest, error)
+	Placements    []plugincontract.ServicePlacement
+	Invoker       ProviderInvoker
+	Receipts      ReceiptStore
+	Trust         TrustResolver
+	NewTraceID    func() string
+	Now           func() time.Time
+}
+
+type Router struct {
+	graph         plugincontract.ServiceGraphRequest
+	graphProvider func(ctx context.Context) (plugincontract.ServiceGraphRequest, error)
+	placements    map[plugincontract.ServicePlacement]bool
+	invoker       ProviderInvoker
+	receipts      ReceiptStore
+	trust         TrustResolver
+	newTraceID    func() string
+	now           func() time.Time
+}
+
+func NewRouter(cfg RouterConfig) (*Router, error) {
+	if cfg.Invoker == nil {
+		return nil, errors.New("providerrouter: 必须提供 ProviderInvoker")
+	}
+	router := &Router{
+		graph: plugincontract.ServiceGraphRequest{
+			Providers: append([]plugincontract.ServiceDescriptor(nil), cfg.Graph.Providers...),
+			Consumers: append([]plugincontract.ServiceConsumer(nil), cfg.Graph.Consumers...),
+		},
+		graphProvider: cfg.GraphProvider,
+		invoker:       cfg.Invoker,
+		receipts:      cfg.Receipts,
+		trust:         cfg.Trust,
+		newTraceID:    cfg.NewTraceID,
+		now:           cfg.Now,
+	}
+	if router.receipts == nil {
+		router.receipts = NewMemoryReceiptStore()
+	}
+	if router.trust == nil {
+		router.trust = TrustFunc(nil)
+	}
+	if router.newTraceID == nil {
+		router.newTraceID = defaultTraceID
+	}
+	if router.now == nil {
+		router.now = func() time.Time { return time.Now().UTC() }
+	}
+	if len(cfg.Placements) > 0 {
+		router.placements = make(map[plugincontract.ServicePlacement]bool, len(cfg.Placements))
+		for _, placement := range cfg.Placements {
+			router.placements[placement] = true
+		}
+	}
+	return router, nil
+}
+
+func (r *Router) Receipts() ReceiptStore {
+	if r == nil {
+		return nil
+	}
+	return r.receipts
+}
+
+func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
+	if r == nil {
+		return DispatchResult{}, errors.New("providerrouter: Router 未初始化")
+	}
+	outgoing := contract.CloneRaw(req.Input)
+	serviceID := strings.TrimSpace(req.ServiceID)
+	if err := ctxErr(ctx); err != nil {
+		return DispatchResult{}, &DispatchError{Reason: ReasonUnavailable, ServiceID: serviceID, Cause: err}
+	}
+	if err := validateDispatchRequest(req, serviceID); err != nil {
+		return DispatchResult{}, err
+	}
+
+	traceID := strings.TrimSpace(req.TraceID)
+	if traceID == "" {
+		traceID = r.newTraceID()
+	}
+	rootID := strings.TrimSpace(req.RootID)
+	if rootID == "" {
+		rootID = strings.TrimSpace(req.InvocationID)
+	}
+	trace := NewTrace(traceID, rootID, req.InvocationID, req.ParentID, req.DeviceID, serviceID)
+
+	candidates, err := r.candidatesFor(ctx, serviceID, strings.TrimSpace(req.ContractHash))
+	if err != nil {
+		return DispatchResult{Trace: trace}, err
+	}
+
+	survivors, rejections := r.applyPlacementGate(candidates, strings.TrimSpace(req.Placement))
+	ordered := make([]Candidate, 0, len(candidates))
+	for _, provider := range candidates {
+		ordered = append(ordered, candidateFromDescriptor(provider, r.trust.TrustOf(provider.ProviderID)))
+	}
+	trace = traceWithRejections(trace, rejections)
+
+	if len(candidates) == 0 {
+		return DispatchResult{Trace: trace}, &DispatchError{
+			Reason:    ReasonNoBuiltin,
+			ServiceID: serviceID,
+			Cause:     fmt.Errorf("服务 %q 在契约哈希 %q 下没有任何可用提供者", serviceID, req.ContractHash),
+		}
+	}
+	if len(survivors) == 0 {
+		return DispatchResult{Trace: trace}, &DispatchError{
+			Reason:    ReasonUnavailable,
+			ServiceID: serviceID,
+			Cause:     fmt.Errorf("服务 %q 的 %d 个提供者均被落地位前置闸拒绝", serviceID, len(candidates)),
+		}
+	}
+
+	winner := survivors[0]
+	trace = traceWithSelection(trace, ordered)
+	if err := r.checkTrustOrder(winner, survivors, strings.TrimSpace(req.ApprovalToken), trace); err != nil {
+		return DispatchResult{Trace: traceWithRejections(trace, append(rejections, Rejection{
+			ProviderID: winner.ProviderID,
+			Gate:       GateTrust,
+			Reason:     err.Error(),
+		}))}, err
+	}
+	trace = traceWithProvider(trace, winner.ProviderID)
+
+	if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {
+		if err != nil {
+			return DispatchResult{Trace: trace}, err
+		}
+		return replayed, nil
+	}
+
+	attempt, err := r.nextAttempt(ctx, req)
+	if err != nil {
+		return DispatchResult{Trace: trace}, &DispatchError{Reason: ReasonUnavailable, ServiceID: serviceID, ProviderID: winner.ProviderID, Cause: err}
+	}
+
+	now := r.now().UTC()
+	pending := Receipt{
+		ScopeKey:       strings.TrimSpace(req.ScopeKey),
+		IdempotencyKey: strings.TrimSpace(req.IdempotencyKey),
+		Attempt:        attempt,
+		InvocationID:   strings.TrimSpace(req.InvocationID),
+		ServiceID:      serviceID,
+		ProviderID:     winner.ProviderID,
+		State:          ReceiptInvoked,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := r.receipts.Put(ctx, pending); err != nil {
+		return DispatchResult{Trace: trace}, &DispatchError{Reason: ReasonUnavailable, ServiceID: serviceID, ProviderID: winner.ProviderID, Cause: err}
+	}
+
+	invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{
+		ServiceID:      serviceID,
+		ContractHash:   strings.TrimSpace(req.ContractHash),
+		ProviderID:     winner.ProviderID,
+		ScopeKey:       strings.TrimSpace(req.ScopeKey),
+		InvocationID:   strings.TrimSpace(req.InvocationID),
+		IdempotencyKey: strings.TrimSpace(req.IdempotencyKey),
+		Attempt:        attempt,
+		Input:          contract.CloneRaw(outgoing),
+	})
+	if invokeErr != nil {
+		reason := ReasonUnavailable
+		if isAmbiguousDispatchFailure(invokeErr) {
+			reason = ReasonUnknown
+		}
+		return DispatchResult{Trace: trace}, &DispatchError{Reason: reason, ServiceID: serviceID, ProviderID: winner.ProviderID, Cause: invokeErr}
+	}
+
+	receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted, contract.CloneRaw(invoked.Output), contract.CloneRaw(invoked.Receipt))
+	if err != nil {
+		return DispatchResult{Trace: trace}, &DispatchError{Reason: ReasonUnknown, ServiceID: serviceID, ProviderID: winner.ProviderID, Cause: err}
+	}
+
+	return DispatchResult{
+		ProviderID: winner.ProviderID,
+		Output:     contract.CloneRaw(receipted.Output),
+		Trace:      trace,
+		Receipt:    receipted,
+	}, nil
+}
+
+type VerifyRequest struct {
+	ScopeKey       string
+	IdempotencyKey string
+	Attempt        int
+	Evidence       json.RawMessage
+}
+
+func (r *Router) Verify(ctx context.Context, req VerifyRequest) (Receipt, error) {
+	if r == nil {
+		return Receipt{}, errors.New("providerrouter: Router 未初始化")
+	}
+	if err := ctxErr(ctx); err != nil {
+		return Receipt{}, err
+	}
+	if len(req.Evidence) == 0 {
+		return Receipt{}, fmt.Errorf("%w: 核验证据不能为空", ErrReceiptInvalid)
+	}
+	return r.receipts.Advance(ctx, req.ScopeKey, req.IdempotencyKey, req.Attempt, ReceiptVerified, nil, contract.CloneRaw(req.Evidence))
+}
+
+func (r *Router) Receipt(ctx context.Context, scopeKey, idempotencyKey string, attempt int) (Receipt, bool, error) {
+	if r == nil {
+		return Receipt{}, false, errors.New("providerrouter: Router 未初始化")
+	}
+	return r.receipts.Get(ctx, scopeKey, idempotencyKey, attempt)
+}
+
+func validateDispatchRequest(req DispatchRequest, serviceID string) error {
+	if serviceID == "" {
+		return &DispatchError{Reason: ReasonRejected, Cause: errors.New("dispatchRequest.serviceId 不能为空")}
+	}
+	if strings.TrimSpace(req.ScopeKey) == "" {
+		return &DispatchError{Reason: ReasonRejected, Cause: errors.New("dispatchRequest.scopeKey 不能为空")}
+	}
+	if strings.TrimSpace(req.IdempotencyKey) == "" {
+		return &DispatchError{Reason: ReasonRejected, Cause: errors.New("dispatchRequest.idempotencyKey 不能为空")}
+	}
+	if strings.TrimSpace(req.InvocationID) == "" {
+		return &DispatchError{Reason: ReasonRejected, Cause: errors.New("dispatchRequest.invocationId 不能为空")}
+	}
+	if len(req.Input) > 0 && !json.Valid(req.Input) {
+		return &DispatchError{Reason: ReasonRejected, Cause: fmt.Errorf("dispatchRequest.input 不是合法 JSON：%s", string(req.Input))}
+	}
+	return nil
+}
+
+func (r *Router) currentGraph(ctx context.Context) (plugincontract.ServiceGraphRequest, error) {
+	if r.graphProvider == nil {
+		return r.graph, nil
+	}
+	graph, err := r.graphProvider(ctx)
+	if err != nil {
+		return plugincontract.ServiceGraphRequest{}, err
+	}
+	return plugincontract.ServiceGraphRequest{
+		Providers: append([]plugincontract.ServiceDescriptor(nil), graph.Providers...),
+		Consumers: append([]plugincontract.ServiceConsumer(nil), graph.Consumers...),
+	}, nil
+}
+
+func (r *Router) candidatesFor(ctx context.Context, serviceID, contractHash string) ([]plugincontract.ServiceDescriptor, error) {
+	graph, err := r.currentGraph(ctx)
+	if err != nil {
+		return nil, &DispatchError{Reason: ReasonUnavailable, ServiceID: serviceID, Cause: err}
+	}
+	resolution := plugincontract.ServiceGraphResolver{}.Resolve(graph)
+	if !resolution.Valid() {
+		return nil, &DispatchError{
+			Reason:    ReasonRejected,
+			ServiceID: serviceID,
+			Cause:     &plugincontract.ServiceGraphInvalidError{Issues: append([]plugincontract.ServiceGraphIssue(nil), resolution.Issues...)},
+		}
+	}
+	seen := make(map[string]bool, len(graph.Providers))
+	candidates := make([]plugincontract.ServiceDescriptor, 0, len(graph.Providers))
+	for _, provider := range graph.Providers {
+		providerID := strings.TrimSpace(provider.ProviderID)
+		if provider.Disabled || seen[providerID] {
+			continue
+		}
+		if strings.TrimSpace(provider.ServiceID) != serviceID {
+			continue
+		}
+		if contractHash != "" && strings.TrimSpace(provider.ContractHash) != contractHash {
+			continue
+		}
+		seen[providerID] = true
+		candidates = append(candidates, provider)
+	}
+	sort.Slice(candidates, func(left, right int) bool {
+		if candidates[left].Priority != candidates[right].Priority {
+			return candidates[left].Priority > candidates[right].Priority
+		}
+		return candidates[left].ProviderID < candidates[right].ProviderID
+	})
+	return candidates, nil
+}
+
+func (r *Router) applyPlacementGate(candidates []plugincontract.ServiceDescriptor, required string) ([]plugincontract.ServiceDescriptor, []Rejection) {
+	required = strings.TrimSpace(required)
+	if len(r.placements) == 0 && required == "" {
+		return candidates, nil
+	}
+	survivors := make([]plugincontract.ServiceDescriptor, 0, len(candidates))
+	rejections := make([]Rejection, 0, len(candidates))
+	for _, provider := range candidates {
+		if required != "" && string(provider.Placement) != required {
+			rejections = append(rejections, Rejection{
+				ProviderID: provider.ProviderID,
+				Gate:       GatePlacement,
+				Reason:     fmt.Sprintf("落地位 %q 与请求要求的 %q 不一致", provider.Placement, required),
+			})
+			continue
+		}
+		if len(r.placements) > 0 && !r.placements[provider.Placement] {
+			rejections = append(rejections, Rejection{
+				ProviderID: provider.ProviderID,
+				Gate:       GatePlacement,
+				Reason:     fmt.Sprintf("落地位 %q 不在 Router 允许集合内", provider.Placement),
+			})
+			continue
+		}
+		survivors = append(survivors, provider)
+	}
+	return survivors, rejections
+}
+
+func (r *Router) checkTrustOrder(winner plugincontract.ServiceDescriptor, survivors []plugincontract.ServiceDescriptor, approvalToken string, trace Trace) error {
+	if approvalToken != "" {
+		return nil
+	}
+	winnerRank := r.trust.TrustOf(winner.ProviderID).Rank()
+	for _, candidate := range survivors[1:] {
+		suppressedRank := r.trust.TrustOf(candidate.ProviderID).Rank()
+		if winnerRank < suppressedRank {
+			return &DispatchError{
+				Reason:     ReasonRejected,
+				ServiceID:  trace.ServiceID,
+				ProviderID: winner.ProviderID,
+				Cause: fmt.Errorf("%w：胜者 %s 信任等级 rank=%d 低于被压制候选 %s 的 rank=%d",
+					ErrTrustOrder, winner.ProviderID, winnerRank, candidate.ProviderID, suppressedRank),
+			}
+		}
+	}
+	return nil
+}
+
+func (r *Router) guardReplay(ctx context.Context, req DispatchRequest, serviceID string, trace Trace) (DispatchResult, bool, error) {
+	latest, found, err := r.receipts.Latest(ctx, req.ScopeKey, req.IdempotencyKey)
+	if err != nil {
+		return DispatchResult{Trace: trace}, false, &DispatchError{Reason: ReasonUnavailable, ServiceID: serviceID, Cause: err}
+	}
+	if !found {
+		return DispatchResult{}, false, nil
+	}
+	if latest.State == ReceiptVerified {
+		return DispatchResult{
+			ProviderID: latest.ProviderID,
+			Output:     contract.CloneRaw(latest.Output),
+			Trace:      traceWithProvider(trace, latest.ProviderID),
+			Receipt:    latest.Clone(),
+		}, true, nil
+	}
+	return DispatchResult{Trace: trace}, false, &DispatchError{
+		Reason:     ReasonUnknown,
+		ServiceID:  serviceID,
+		ProviderID: latest.ProviderID,
+		Cause: fmt.Errorf("幂等键 scope=%q key=%q 已有未核验回执 attempt=%d state=%q，必须先核验，禁止重试",
+			latest.ScopeKey, latest.IdempotencyKey, latest.Attempt, latest.State),
+	}
+}
+
+func (r *Router) nextAttempt(ctx context.Context, req DispatchRequest) (int, error) {
+	latest, found, err := r.receipts.Latest(ctx, req.ScopeKey, req.IdempotencyKey)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return 1, nil
+	}
+	return latest.Attempt + 1, nil
+}
+
+func isAmbiguousDispatchFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrUnknown) {
+		return true
+	}
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}

@@ -7,6 +7,8 @@ export const PACKAGE_PATH = './internal/extension/kernel/task_runtime'
 export const RUN_PATTERN = 'TestExperimentGovernor'
 export const BUILD_TAG = 'rsi_experiment'
 export const EXIT_EXPERIMENT = 78
+export const EXPERIMENT_TAGGED_FILES = ['campaign_preemption.go', 'experiment_governor.go', 'experiment_step_runner.go']
+export const EXPERIMENT_TAGGED_TESTS = ['experiment_governor_test.go', 'm14_b_group_bridge_test.go', 'm14_b_group_test.go']
 export const EXPECTED_PASSED = 14
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAG, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const GOVERNOR_FILE = 'experiment_governor.go'
@@ -129,7 +131,10 @@ export function validateIsolation(evidence) {
   if (!taggedFiles.includes(GOVERNOR_FILE)) problems.push(`tagged build missing ${GOVERNOR_FILE}`)
   if (defaultTests.includes(GOVERNOR_TEST_FILE)) problems.push(`default tests leaked ${GOVERNOR_TEST_FILE}`)
   if (!taggedTests.includes(GOVERNOR_TEST_FILE)) problems.push(`tagged tests missing ${GOVERNOR_TEST_FILE}`)
-  if (taggedFiles.length !== defaultFiles.length + 1) problems.push(`tagged files=${taggedFiles.length} want default+1=${defaultFiles.length + 1}`)
+  const onlyTagged = taggedFiles.filter((file) => !defaultFiles.includes(file)).sort()
+  if (onlyTagged.join(',') !== EXPERIMENT_TAGGED_FILES.join(',')) problems.push(`tagged only files=${onlyTagged.join(',')} want ${EXPERIMENT_TAGGED_FILES.join(',')}`)
+  const onlyTaggedTests = taggedTests.filter((file) => !defaultTests.includes(file)).sort()
+  if (onlyTaggedTests.join(',') !== EXPERIMENT_TAGGED_TESTS.join(',')) problems.push(`tagged only tests=${onlyTaggedTests.join(',')} want ${EXPERIMENT_TAGGED_TESTS.join(',')}`)
   return problems
 }
 

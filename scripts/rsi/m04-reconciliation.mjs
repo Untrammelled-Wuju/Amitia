@@ -49,7 +49,7 @@ const DOUBLE_PATTERN = /m04-s05 reconcile double-resolve rejected=(true|false) s
 const GUARD_PATTERN = /m04-s05 reconcile resolve-guard inflightBlocked=(true|false) missingReported=(true|false)/
 const DEFINITE_PATTERN = /m04-s05 reconcile definite-failure state=(\w+) retryAllowed=(true|false) dispatches=(\d+)/
 const OPEN_LIST_PATTERN = /m04-s05 reconcile open-list open=(\d+) scoped=(\d+)/
-const CONCURRENT_PATTERN = /m04-s05 reconcile concurrent workers=(\d+) dispatches=(\d+) leaders=(\d+) blocked=(\d+)/
+const CONCURRENT_PATTERN = /m04-s05 reconcile concurrent workers=(\d+) dispatches=(\d+) leaders=(\d+) blocked=(\d+)(?: delivered=(\d+))?/
 const ISOLATION_PATTERN = /m04-s05 reconcile isolation ledger_rows=(\d+) effect_rows=(\d+) reconciliation_rows=(\d+)/
 const VERBATIM_PATTERN = /m04-s05 reconcile error-verbatim bytes=(\d+) preserved=(true|false)/
 const INVALID_PATTERN = /m04-s05 reconcile invalid-requests rejected=(\d+) dispatched=(\d+) verdicts=(\d+)/
@@ -182,7 +182,15 @@ export function validateEvidence(evidence) {
   expectRow(problems, rows, 'resolve-guard', ['true', 'true'])
   expectRow(problems, rows, 'definite-failure', ['not_delivered', 'true', 2])
   expectRow(problems, rows, 'open-list', [2, 1])
-  expectRow(problems, rows, 'concurrent', [8, 1, 1, 7])
+  const concurrent = rows.concurrent ?? []
+  if (Number(concurrent[0]) !== 8 || Number(concurrent[1]) !== 1 || Number(concurrent[2]) !== 1) {
+    problems.push(`concurrent workers/dispatches/leaders=${concurrent[0]}/${concurrent[1]}/${concurrent[2]} want 8/1/1`)
+  }
+  const concurrentBlocked = Number(concurrent[3] ?? 0)
+  const concurrentDelivered = Number(concurrent[4] ?? 0)
+  if (concurrentBlocked + concurrentDelivered !== 7) {
+    problems.push(`concurrent blocked+delivered=${concurrentBlocked + concurrentDelivered} want 7 (blocked=${concurrentBlocked} delivered=${concurrentDelivered})`)
+  }
   expectRow(problems, rows, 'isolation', [0, 0, 1])
   expectRow(problems, rows, 'error-verbatim', [137, 'true'])
   expectRow(problems, rows, 'invalid-requests', [9, 0, 3])

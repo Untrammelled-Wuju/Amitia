@@ -4,6 +4,7 @@ package chat
 
 import (
 	"strings"
+	"time"
 
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	promptir "github.com/u-ai/backend/internal/prompt"
@@ -63,6 +64,9 @@ func mapMemoryToTier(result business.HybridSearchResult) promptir.MemoryInjectTi
 }
 
 func isMemoryBlocked(m business.Memory) bool {
+	if EvolutionGate(m, time.Now()).Blocked {
+		return true
+	}
 	if m.AllowContextUse != nil && !*m.AllowContextUse {
 		return true
 	}

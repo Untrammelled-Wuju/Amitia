@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/u-ai/backend/internal/timeoutpolicy"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/middleware/security"
+	"github.com/u-ai/backend/internal/timeoutpolicy"
 	"github.com/u-ai/backend/pkg/app"
 	"github.com/u-ai/backend/pkg/comment/response"
 	"github.com/u-ai/backend/pkg/util"
@@ -185,12 +185,11 @@ func QueryTask(cfg *AsrConfig, taskID string) (*AsrQueryResp, error) {
 	}
 
 	if strings.HasPrefix(taskID, "sync:") {
-		val, ok := syncResults.Load(taskID)
+		val, ok := syncResults.LoadAndDelete(taskID)
 		if !ok {
 			return nil, fmt.Errorf("任务结果不存在")
 		}
 		text := val.(string)
-		syncResults.Delete(taskID)
 		return &AsrQueryResp{
 			Code:    3000,
 			Message: "success",
@@ -213,19 +212,6 @@ func truncateStr(s string, n int) string {
 		return s
 	}
 	return string(runes[:n]) + "..."
-}
-
-func resolveConfig(explicitKey string) *AsrConfig {
-	if explicitKey != "" {
-		return &AsrConfig{ApiKey: explicitKey, ApiType: "volcengine", ResourceId: "volc.seedasr.auc"}
-	}
-	if asrService != nil {
-		cfg, err := asrService.GetActiveConfig()
-		if err == nil && cfg != nil {
-			return cfg
-		}
-	}
-	return &AsrConfig{ApiKey: "", ApiType: "volcengine", ResourceId: "volc.seedasr.auc"}
 }
 
 func fetchAudioData(audioURL string) ([]byte, string, error) {
@@ -641,8 +627,8 @@ func RegisterAsrRouter(r *gin.RouterGroup, ctx *app.AppContext) {
 		// runtime pipeline instead of these endpoints.
 		asrGroup.POST("/upload", security.SharedCoreAdminOnly(), handleUpload)
 		asrGroup.GET("/uploads/:file", security.SharedCoreAdminOnly(), handleServeUpload)
-		asrGroup.POST("/submit", security.SharedCoreAdminOnly(), handleSubmit)
-		asrGroup.GET("/query", security.SharedCoreAdminOnly(), handleQuery)
+		asrGroup.POST("/submit", security.SharedCoreAdminOnly(), handler.submitProviderTest)
+		asrGroup.GET("/query", security.SharedCoreAdminOnly(), handler.queryProviderTest)
 
 		asrGroup.GET("/configs", security.SharedCoreAdminOnly(), handler.List)
 		asrGroup.GET("/configs/:id", security.SharedCoreAdminOnly(), handler.Get)
@@ -654,12 +640,24 @@ func RegisterAsrRouter(r *gin.RouterGroup, ctx *app.AppContext) {
 	}
 }
 
-func handleSubmit(c *gin.Context) {
+func (h *Handler) submitProviderTest(c *gin.Context) {
+	owner, err := providerTestTaskOwner(security.GetActor(c))
+	if err != nil {
+		util.ErrorResponse(c, response.Forbidden, err.Error(), nil)
+		return
+	}
 	apiKey := c.GetHeader("X-Tts-Api-Key")
 	if apiKey == "" {
 		apiKey = c.Query("apiKey")
 	}
-	cfg := resolveConfig(apiKey)
+	cfg := &AsrConfig{ApiKey: apiKey, ApiType: "volcengine", ResourceId: "volc.seedasr.auc"}
+	if apiKey == "" {
+		cfg, err = h.service.GetActiveConfig()
+		if err != nil {
+			util.ErrorResponse(c, response.OperationFailed, err.Error(), nil)
+			return
+		}
+	}
 	if cfg.ApiKey == "" {
 		util.ErrorResponse(c, response.InvalidParams, "请先在模型配置中设置语音识别API Key", nil)
 		return
@@ -684,11 +682,18 @@ func handleSubmit(c *gin.Context) {
 		audioURL = BuildPublicAudioURL(c, token)
 	}
 	language := c.PostForm("language")
-	taskID, err := SubmitTask(cfg, audioURL, language)
+	taskID, err := h.testTasks.reserve(owner, *cfg)
 	if err != nil {
 		util.ErrorResponse(c, response.OperationFailed, err.Error(), nil)
 		return
 	}
+	upstreamID, err := SubmitTask(cfg, audioURL, language)
+	if err != nil {
+		h.testTasks.remove(taskID)
+		util.ErrorResponse(c, response.OperationFailed, err.Error(), nil)
+		return
+	}
+	h.testTasks.publish(taskID, upstreamID)
 	util.SuccessMsgResponse(c, "ASR任务已提交", map[string]string{"taskId": taskID})
 }
 
@@ -729,14 +734,10 @@ func handleServeUpload(c *gin.Context) {
 	c.File(filePath)
 }
 
-func handleQuery(c *gin.Context) {
-	apiKey := c.GetHeader("X-Tts-Api-Key")
-	if apiKey == "" {
-		apiKey = c.Query("apiKey")
-	}
-	cfg := resolveConfig(apiKey)
-	if cfg.ApiKey == "" {
-		util.ErrorResponse(c, response.InvalidParams, "请先在模型配置中设置语音识别API Key", nil)
+func (h *Handler) queryProviderTest(c *gin.Context) {
+	owner, err := providerTestTaskOwner(security.GetActor(c))
+	if err != nil {
+		util.ErrorResponse(c, response.Forbidden, err.Error(), nil)
 		return
 	}
 	taskID := c.Query("taskId")
@@ -744,10 +745,20 @@ func handleQuery(c *gin.Context) {
 		util.ErrorResponse(c, response.InvalidParams, "缺少taskId", nil)
 		return
 	}
-	result, err := QueryTask(cfg, taskID)
+	cfg, upstreamID, err := h.testTasks.beginQuery(taskID, owner)
 	if err != nil {
 		util.ErrorResponse(c, response.OperationFailed, err.Error(), nil)
 		return
+	}
+	defer h.testTasks.endQuery(taskID)
+	result, err := QueryTask(&cfg, upstreamID)
+	if err != nil {
+		util.ErrorResponse(c, response.OperationFailed, err.Error(), nil)
+		return
+	}
+	switch strings.ToLower(result.Status) {
+	case "success", "completed", "failed", "error":
+		h.testTasks.remove(taskID)
 	}
 	util.SuccessResponse(c, map[string]interface{}{"status": result.Status, "result": result.Result})
 }

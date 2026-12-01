@@ -162,7 +162,7 @@ func (r *meshOwnedToolRuntime) Tools(ctx context.Context, inference business.Inf
 	if err != nil {
 		return nil, err
 	}
-	available, err := r.services.KernelContainer.ToolFacade.ModelTools(ctx, invocationScope)
+	available, err := r.services.KernelContainer.ToolFacade.ModelToolsForTask(ctx, invocationScope, inference.Message, 0, 0)
 	if err != nil {
 		return nil, err
 	}

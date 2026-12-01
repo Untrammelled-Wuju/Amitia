@@ -49,7 +49,7 @@ func (e *Engine) Edit(ctx context.Context, authority Request, edit EditRequest) 
 	case "message":
 		allowed = map[string]bool{"content": true}
 	case "memory":
-		allowed = map[string]bool{"content": true, "allowContextUse": true, "allowProactiveMention": true, "expiresAt": true, "archivedAt": true, "retentionLevel": true, "memoryStrength": true, "pinned": true, "verifiedStatus": true, "confidence": true, "lastVerifiedAt": true, "validFromUtc": true, "validToUtc": true, "correctionReason": true, "retrievalFeedback": true, "restoreHistoryRevision": true}
+		allowed = map[string]bool{"content": true, "allowContextUse": true, "allowProactiveMention": true, "expiresAt": true, "archivedAt": true, "retentionLevel": true, "memoryStrength": true, "pinned": true, "verifiedStatus": true, "confidence": true, "lastVerifiedAt": true, "validFromUtc": true, "validToUtc": true, "correctionReason": true, "retrievalFeedback": true, "restoreHistoryRevision": true, "counterEvidenceIds": true}
 	case "profile":
 		allowed = map[string]bool{"content": true}
 	case "episodic":
@@ -113,55 +113,64 @@ func (e *Engine) Edit(ctx context.Context, authority Request, edit EditRequest) 
 					return coordination.Acknowledgement{}, errors.New("时间参数无效")
 				}
 			}
-			if key == "verifiedStatus" {
-				var status string
-				if json.Unmarshal(value, &status) != nil {
-					return coordination.Acknowledgement{}, errors.New("记忆确认状态参数无效")
-				}
-				switch status {
-				case "verified", "user_corrected", "disputed", "unverified":
-				default:
-					return coordination.Acknowledgement{}, errors.New("记忆确认状态必须为已验证、用户更正、有争议或未验证")
+		}
+		if key == "verifiedStatus" {
+			var status string
+			if json.Unmarshal(value, &status) != nil {
+				return coordination.Acknowledgement{}, errors.New("记忆确认状态参数无效")
+			}
+			if _, ok := ParseMemoryVerifyState(status); !ok || strings.TrimSpace(status) == "" {
+				return coordination.Acknowledgement{}, errors.New("记忆确认状态必须为已验证、用户更正、有争议、未验证、已失效或已过期")
+			}
+		}
+		if key == "confidence" {
+			var confidence int
+			if json.Unmarshal(value, &confidence) != nil || confidence < 0 || confidence > 100 {
+				return coordination.Acknowledgement{}, errors.New("记忆置信度必须为0到100")
+			}
+		}
+		if key == "lastVerifiedAt" || key == "validFromUtc" || key == "validToUtc" {
+			var text string
+			if json.Unmarshal(value, &text) != nil {
+				return coordination.Acknowledgement{}, errors.New("记忆时效时间参数无效")
+			}
+			if text != "" {
+				if _, err := time.Parse(time.RFC3339Nano, text); err != nil {
+					return coordination.Acknowledgement{}, errors.New("记忆时效时间必须使用带时区的 RFC3339 格式")
 				}
 			}
-			if key == "confidence" {
-				var confidence int
-				if json.Unmarshal(value, &confidence) != nil || confidence < 0 || confidence > 100 {
-					return coordination.Acknowledgement{}, errors.New("记忆置信度必须为0到100")
-				}
+		}
+		if key == "correctionReason" {
+			var reason string
+			if json.Unmarshal(value, &reason) != nil || len(reason) > 4096 || !utf8.ValidString(reason) || strings.ContainsRune(reason, 0) {
+				return coordination.Acknowledgement{}, errors.New("记忆更正说明无效或超过上限")
 			}
-			if key == "lastVerifiedAt" || key == "validFromUtc" || key == "validToUtc" {
-				var text string
-				if json.Unmarshal(value, &text) != nil {
-					return coordination.Acknowledgement{}, errors.New("记忆时效时间参数无效")
-				}
-				if text != "" {
-					if _, err := time.Parse(time.RFC3339Nano, text); err != nil {
-						return coordination.Acknowledgement{}, errors.New("记忆时效时间必须使用带时区的 RFC3339 格式")
-					}
-				}
+		}
+		if key == "retrievalFeedback" {
+			var feedback string
+			if json.Unmarshal(value, &feedback) != nil {
+				return coordination.Acknowledgement{}, errors.New("记忆召回反馈参数无效")
 			}
-			if key == "correctionReason" {
-				var reason string
-				if json.Unmarshal(value, &reason) != nil || len(reason) > 4096 || !utf8.ValidString(reason) || strings.ContainsRune(reason, 0) {
-					return coordination.Acknowledgement{}, errors.New("记忆更正说明无效或超过上限")
-				}
+			switch feedback {
+			case "helpful", "not_helpful":
+			default:
+				return coordination.Acknowledgement{}, errors.New("记忆召回反馈必须为有用或无用")
 			}
-			if key == "retrievalFeedback" {
-				var feedback string
-				if json.Unmarshal(value, &feedback) != nil {
-					return coordination.Acknowledgement{}, errors.New("记忆召回反馈参数无效")
-				}
-				switch feedback {
-				case "helpful", "not_helpful":
-				default:
-					return coordination.Acknowledgement{}, errors.New("记忆召回反馈必须为有用或无用")
-				}
+		}
+		if key == "restoreHistoryRevision" {
+			var revision int64
+			if json.Unmarshal(value, &revision) != nil || revision < 1 {
+				return coordination.Acknowledgement{}, errors.New("记忆历史版本参数无效")
 			}
-			if key == "restoreHistoryRevision" {
-				var revision int64
-				if json.Unmarshal(value, &revision) != nil || revision < 1 {
-					return coordination.Acknowledgement{}, errors.New("记忆历史版本参数无效")
+		}
+		if key == "counterEvidenceIds" {
+			var identifiers []string
+			if json.Unmarshal(value, &identifiers) != nil || len(identifiers) > 64 {
+				return coordination.Acknowledgement{}, errors.New("记忆反例证据参数无效")
+			}
+			for _, identifier := range identifiers {
+				if trimmed := strings.TrimSpace(identifier); trimmed == "" || len(trimmed) > 512 || strings.ContainsRune(trimmed, 0) || !utf8.ValidString(trimmed) {
+					return coordination.Acknowledgement{}, errors.New("记忆反例证据标识无效或超过上限")
 				}
 			}
 		}
@@ -307,9 +316,14 @@ func (e *Engine) Edit(ctx context.Context, authority Request, edit EditRequest) 
 		document["restoredFromRevision"], document["restoredAt"] = body(revision), body(time.Now().UTC().Format(time.RFC3339Nano))
 	}
 	var previousContent json.RawMessage
+	var verifyOrigin memoryVerifyOrigin
 	if edit.Kind == "memory" {
+		verifyOrigin = memoryVerifyOriginOf(document)
 		previousContent = append(json.RawMessage(nil), document["content"]...)
 		if err := editMemoryLifecycle(document, edit.Changes, time.Now()); err != nil {
+			return coordination.Acknowledgement{}, err
+		}
+		if err := guardMemoryEvolutionConversion(verifyOrigin.MemoryType, edit.Changes); err != nil {
 			return coordination.Acknowledgement{}, err
 		}
 	}
@@ -332,7 +346,7 @@ func (e *Engine) Edit(ctx context.Context, authority Request, edit EditRequest) 
 		}
 	}
 	if edit.Kind == "memory" {
-		if err := applyMemoryVerificationChanges(document, edit.Changes, previousContent, time.Now()); err != nil {
+		if err := applyMemoryVerificationChanges(document, edit.Changes, previousContent, verifyOrigin, time.Now()); err != nil {
 			return coordination.Acknowledgement{}, err
 		}
 		applyMemoryRetrievalFeedback(document, edit.Changes, time.Now())
@@ -417,24 +431,52 @@ func (e *Engine) Edit(ctx context.Context, authority Request, edit EditRequest) 
 	return ack, nil
 }
 
-func applyMemoryVerificationChanges(document map[string]json.RawMessage, changes map[string]json.RawMessage, previousContent json.RawMessage, now time.Time) error {
+func applyMemoryVerificationChanges(document map[string]json.RawMessage, changes map[string]json.RawMessage, previousContent json.RawMessage, origin memoryVerifyOrigin, now time.Time) error {
 	nowText := now.UTC().Format(time.RFC3339Nano)
-	var content map[string]json.RawMessage
-	if raw, exists := document["content"]; exists && len(raw) > 0 && raw[0] == '{' {
-		if err := json.Unmarshal(raw, &content); err != nil {
-			amitialog.Printf("[original-error] %v", err)
-			content = nil
-		}
-	}
-	status := ""
+	content := memoryDocumentContent(document)
+	target := ""
 	if raw, exists := changes["verifiedStatus"]; exists {
-		if err := json.Unmarshal(raw, &status); err != nil {
+		if err := json.Unmarshal(raw, &target); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 			return err
 		}
 	}
-	if _, corrected := changes["content"]; corrected {
-		status = "user_corrected"
+	_, corrected := changes["content"]
+	_, evidenced := changes["counterEvidenceIds"]
+	status := ""
+	memoryType, subtype := origin.MemoryType, origin.Subtype
+	if next, err := memoryEvolutionChangeType(changes); err != nil {
+		return err
+	} else if next != "" {
+		memoryType = next
+	}
+	if corrected || target != "" || evidenced && origin.Previous == string(MemoryVerifyVerified) {
+		decisionTarget := target
+		if corrected {
+			decisionTarget = string(MemoryVerifyUserCorrected)
+		}
+		if decisionTarget == "" && evidenced && MemoryVerificationApplicable(memoryType, subtype) {
+			decisionTarget = string(MemoryVerifyDisputed)
+		}
+		if decisionTarget != "" {
+			decision := EvaluateMemoryVerification(MemoryVerifyInput{
+				Current:            origin.Previous,
+				Target:             decisionTarget,
+				MemoryType:         memoryType,
+				Subtype:            subtype,
+				Correction:         corrected,
+				CounterEvidenceIDs: memoryVerifyCounterEvidence(document),
+				ValidToUtc:         memoryOptionalText(document, "validToUtc"),
+				ExpiresAt:          memoryOptionalText(document, "expiresAt"),
+				Now:                now,
+			})
+			if !decision.Allowed {
+				return errors.New("记忆验证状态变更被拒绝：" + decision.Reason)
+			}
+			status = string(decision.Status)
+		}
+	}
+	if corrected {
 		document["previousContentHash"] = body(memoryManagementHash(previousContent))
 		document["correctedAt"] = body(nowText)
 		document["archivedAt"] = body(nil)
@@ -460,6 +502,10 @@ func applyMemoryVerificationChanges(document map[string]json.RawMessage, changes
 		if content != nil {
 			content["confidence"] = body(0)
 		}
+	case "invalidated":
+		document["allowContextUse"], document["invalidatedAt"] = body(false), body(nowText)
+	case "expired":
+		document["allowContextUse"], document["expiredAt"] = body(false), body(nowText)
 	case "verified", "user_corrected":
 		document["lastVerifiedAt"], document["allowContextUse"] = body(nowText), body(true)
 		if _, exists := changes["confidence"]; !exists {

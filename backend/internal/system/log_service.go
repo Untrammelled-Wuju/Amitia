@@ -4,6 +4,7 @@ package system
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/u-ai/backend/pkg/util"
 )
+
+var errInvalidLogFileName = errors.New("invalid log file name")
 
 func runtimeLogDirectory() string {
 	return util.RuntimeLogDir(util.RuntimeRoot())
@@ -58,7 +61,7 @@ func readLogTail(path string, maxBytes int64) ([]byte, error) {
 	}
 	data := make([]byte, size-start)
 	n, err := file.ReadAt(data, start)
-	if err != nil && n == 0 && len(data) != 0 {
+	if err != nil {
 		return nil, err
 	}
 	data = data[:n]
@@ -150,18 +153,17 @@ func (s *service) GetLogsFiles() map[string]interface{} {
 	return map[string]interface{}{"files": files, "directory": logDir}
 }
 
-func (s *service) GetLogsFileContent(name string) string {
+func (s *service) GetLogsFileContent(name string) (string, error) {
 	logDir := runtimeLogDirectory()
 	cleanName := filepath.Base(strings.TrimSpace(name))
 	if cleanName == "." || cleanName == ".." || cleanName == "" || cleanName != name || strings.ContainsAny(name, `/\`) {
-		return "Invalid log file name"
+		return "", errInvalidLogFileName
 	}
 	data, err := readLogTail(filepath.Join(logDir, cleanName), 50000)
 	if err != nil {
-		return "File not found: " + cleanName
+		return "", err
 	}
-	content := string(data)
-	return content
+	return string(data), nil
 }
 
 func (s *service) DeleteLogs() map[string]interface{} {

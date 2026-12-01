@@ -139,6 +139,7 @@ export const useExtensionUIStore = defineStore("extensionUI", () => {
   const profileScope = ref<UIProfileScopeKind>("space");
   const scopeProfile = ref<UIProfile | null>(null);
   const scopeExists = ref(false);
+  const profileRevisionStale = ref(false);
   const errors = ref<SlotError[]>([]);
   const sessions = ref<Map<string, SlotSession>>(new Map());
   const layoutPrefs = ref<Record<string, LayoutPreference>>({});
@@ -146,6 +147,7 @@ export const useExtensionUIStore = defineStore("extensionUI", () => {
   let refreshRevision = 0;
   let appliedRefreshRevision = 0;
   let refreshQueued = false;
+  let profileLoadSeq = 0;
 
   const slotsById = computed(() => {
     const map = new Map<string, SlotSnapshot>();
@@ -413,12 +415,15 @@ export const useExtensionUIStore = defineStore("extensionUI", () => {
   }
 
   async function loadProfileScope(scope: UIProfileScopeKind = profileScope.value): Promise<void> {
+    const seq = ++profileLoadSeq;
     const platform = resolveHostEnvironment().platform;
     const deviceId = await resolveUIHostDeviceId();
     const envelope = await fetchUIProfile({ platform, deviceId, scope });
+    if (seq !== profileLoadSeq) return;
     profileScope.value = scope;
     scopeProfile.value = envelope.scopeProfile;
     scopeExists.value = envelope.scopeExists;
+    profileRevisionStale.value = false;
     if (snapshot.value) {
       snapshot.value = {
         ...snapshot.value,
@@ -438,11 +443,19 @@ export const useExtensionUIStore = defineStore("extensionUI", () => {
     providerId?: string,
     scope: UIProfileScopeKind = profileScope.value,
   ): Promise<void> {
+    if (profileRevisionStale.value) {
+      throw new Error("profile revision stale, reload scope before saving");
+    }
     const platform = resolveHostEnvironment().platform;
     const deviceId = await resolveUIHostDeviceId();
-    // Always edit the exact layer, never the merged effective profile.
-    const envelope = await fetchUIProfile({ platform, deviceId, scope });
-    const current = envelope.scopeProfile;
+    let current = profileScope.value === scope ? scopeProfile.value : null;
+    if (!current) {
+      const envelope = await fetchUIProfile({ platform, deviceId, scope });
+      current = envelope.scopeProfile;
+      profileScope.value = scope;
+      scopeProfile.value = current;
+      scopeExists.value = envelope.scopeExists;
+    }
     const selections = { ...(current.selections ?? {}) };
     if (providerId) selections[capability] = providerId;
     else delete selections[capability];
@@ -454,11 +467,9 @@ export const useExtensionUIStore = defineStore("extensionUI", () => {
       profileScope.value = scope;
       scopeProfile.value = saved;
       scopeExists.value = true;
+      profileRevisionStale.value = false;
     } catch (error) {
-      // Refresh the optimistic revision before surfacing a conflict to the user.
-      await loadProfileScope(scope).catch((error) => {
-  console.error("[original-error]", error);
-});
+      profileRevisionStale.value = true;
       throw error;
     }
     await refreshSnapshot(true);

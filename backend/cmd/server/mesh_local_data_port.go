@@ -172,7 +172,7 @@ func (p *meshLocalDataPort) roleCatalogLocked(ctx context.Context, scope coordin
 			continue
 		}
 		if row.Status != "enabled" {
-			roles = append(roles, coordination.Role{ID: row.ID, Name: row.Name, Avatar: row.Avatar, Description: row.Description, Disabled: true, Revision: row.Revision})
+			roles = append(roles, coordination.Role{ID: row.ID, Name: row.Name, Avatar: row.Avatar, Description: row.Description, Disabled: true, IsDefault: row.IsDefault == 1, Revision: row.Revision})
 			continue
 		}
 		runtime, err := p.roles.GetRuntimeProfile(row.ID)
@@ -188,7 +188,7 @@ func (p *meshLocalDataPort) roleCatalogLocked(ctx context.Context, scope coordin
 		}
 		roles = append(roles, coordination.Role{
 			ID: row.ID, Name: row.Name, Avatar: row.Avatar, Description: row.Description,
-			Disabled: row.Status != "enabled", Revision: row.Revision, Profile: body,
+			Disabled: row.Status != "enabled", IsDefault: row.IsDefault == 1, Revision: row.Revision, Profile: body,
 			ModelConfigID: runtime.ModelConfigID, ReasoningEffort: runtime.ReasoningEffort,
 			ReasoningEnabled: runtime.ReasoningEnabled,
 		})

@@ -33,8 +33,18 @@ export function findGroup(groups, id) {
   return group
 }
 
-export function evaluateGroup(manifest, group, groups) {
-  const evidence = validateEvidence(manifest)
+function collectPrerequisiteGroups(group, groups, seen = new Set()) {
+  const ordered = []
+  for (const depId of group.blockedBy ?? []) {
+    if (seen.has(depId)) continue
+    seen.add(depId)
+    const dep = findGroup(groups, depId)
+    ordered.push(...collectPrerequisiteGroups(dep, groups, seen), dep)
+  }
+  return ordered
+}
+
+function evaluateSingleGroupSteps(manifest, group, groups, evidence) {
   const byId = new Map((manifest.steps ?? []).map((step) => [step.id, step]))
   const missing = []
   const failed = []
@@ -72,17 +82,72 @@ export function evaluateGroup(manifest, group, groups) {
   }
 }
 
-export function buildPermit(result, manifestText, groups) {
+export function evaluateGroup(manifest, group, groups) {
+  const evidence = validateEvidence(manifest)
+  const own = evaluateSingleGroupSteps(manifest, group, groups, evidence)
+  const prerequisites = collectPrerequisiteGroups(group, groups)
+  const blockedGroups = []
+  for (const prereq of prerequisites) {
+    const prereqResult = evaluateSingleGroupSteps(manifest, prereq, groups, evidence)
+    if (!prereqResult.ok) {
+      blockedGroups.push({
+        group: prereq.id,
+        missing: prereqResult.missing,
+        failed: prereqResult.failed,
+        violations: prereqResult.violations.length
+      })
+    }
+  }
+  const ok = own.ok && blockedGroups.length === 0
+  return {
+    ...own,
+    ok,
+    blockedGroups,
+    gateDigest: sha256Text(
+      JSON.stringify({
+        group: group.id,
+        steps: own.steps.map((item) => [item.id, item.status, item.testLogSha256]),
+        blockedBy: prerequisites.map((item) => item.id),
+        groupsDigest: groups.digest
+      })
+    )
+  }
+}
+
+export function buildPermit(result, manifestText, groups, options = {}) {
+  const now = new Date().toISOString()
+  const manifestSha = sha256Text(manifestText)
+  const orderedTaskIds = result.steps.map((item) => item.id)
   return {
     schemaVersion: 1,
     verdict: 'APPROVED',
     group: result.group,
+    groupId: result.group,
     name: result.name,
+    orderedTaskIds,
     steps: result.steps,
+    sourceRevision: options.sourceRevision ?? 'working-tree',
+    artifactDigest: options.artifactDigest ?? manifestSha,
+    schemaDigest: options.schemaDigest ?? result.gateDigest,
+    baselineDigest: options.baselineDigest ?? groups.digest,
+    targetDeviceIds: options.targetDeviceIds ?? ['local-core'],
+    approver: options.approver ?? 'user-authorized',
+    testReceipts: result.steps.map((item) => ({
+      id: item.id,
+      status: item.status,
+      testCommand: item.testCommand,
+      testLogSha256: item.testLogSha256
+    })),
+    cutoverPlan: options.cutoverPlan ?? { mode: 'atomic-cas', group: result.group },
+    rollbackPlan: options.rollbackPlan ?? { mode: 'cas-previous-revision', reconcileUnknown: true },
+    effectReconciliationPlan: options.effectReconciliationPlan ?? { unknownAction: 'manual_review', autoRetry: false },
+    approvedAt: options.approvedAt ?? now,
+    activatedAt: options.activatedAt ?? null,
+    healthProof: options.healthProof ?? { gateDigest: result.gateDigest, ok: result.ok },
     gateDigest: result.gateDigest,
-    evidenceManifestSha256: sha256Text(manifestText),
+    evidenceManifestSha256: manifestSha,
     groupsDigest: groups.digest,
-    generatedAt: new Date().toISOString()
+    generatedAt: now
   }
 }
 
@@ -117,7 +182,7 @@ function main() {
   if (!result.ok) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
     process.stderr.write(
-      `发布许可被拒绝：missing=${result.missing.join(',') || '-'} failed=${result.failed.join(',') || '-'} violations=${result.violations.length}\n`
+      `发布许可被拒绝：missing=${result.missing.join(',') || '-'} failed=${result.failed.join(',') || '-'} violations=${result.violations.length} blockedGroups=${result.blockedGroups.map((item) => item.group).join(',') || '-'}\n`
     )
     process.exit(6)
   }

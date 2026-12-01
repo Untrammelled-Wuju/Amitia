@@ -120,7 +120,17 @@ export function runGate(options = {}) {
     expectAbsent: releaseArtifact
   })
 
-  const receipts = [unit, isolation, release].map((check) => receiptFor(check, { revision, finishedAt }))
+  const trustLog = resolve(logDir, 'ci-t-series.log')
+  const trust = runNodeCheck({
+    id: 'CI-RSI-T-SERIES',
+    args: ['scripts/rsi/t-series-verify.mjs', '--require-complete'],
+    expectExit: 0,
+    command: 'node scripts/rsi/t-series-verify.mjs --require-complete（T 系列 24 卡必须全部存在且 exit=0，缺一卡即 exit=251）',
+    logPath: trustLog,
+    root
+  })
+
+  const receipts = [unit, isolation, release, trust].map((check) => receiptFor(check, { revision, finishedAt }))
   const manifestPath = resolve(logDir, 'ci-evidence-manifest.json')
   writeFileSync(manifestPath, `${JSON.stringify({ schemaVersion: 1, generatedAt: finishedAt, steps: receipts }, null, 2)}\n`, 'utf8')
 

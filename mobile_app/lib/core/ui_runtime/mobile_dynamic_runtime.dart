@@ -1,3 +1,4 @@
+import 'ui_boundary_policy.dart';
 import 'ui_provider.dart';
 
 class MobileDynamicRuntime {
@@ -26,8 +27,8 @@ class MobileDynamicRuntime {
             slotId: childId,
             contractVersion: _int(child['contractVersion']) ?? 1,
             supportedKinds: _strings(child['supportedKinds']),
-            kind: _requiredText(child['kind'], 'kind'),
-            layout: (child['layout'] ?? 'stack').toString(),
+            kind: _parseDispatchKind(child['kind']),
+            layout: normalizeLayoutName((child['layout'] ?? 'stack').toString()),
             fallbackPolicy: (child['fallbackPolicy'] ?? 'empty').toString(),
             ownerExtension: 'client-runtime:${active.packageId}',
             parentSlotId: (child['parentSlotId'] ?? parentSlotId).toString(),
@@ -446,6 +447,21 @@ List<String> _strings(dynamic value) {
 String? _text(dynamic value) {
   final normalized = value?.toString().trim() ?? '';
   return normalized.isEmpty ? null : normalized;
+}
+
+String _parseDispatchKind(dynamic value) {
+  final kind = (value ?? '').toString().trim();
+  if (kind.isEmpty) {
+    throw const UiBoundaryException('invalid_kind', 'kind is required');
+  }
+  if (!kSupportedDispatchKinds.contains(kind)) {
+    throw UiBoundaryException(
+      'unsupported_kind',
+      'dispatch kind "$kind" is not implemented on Flutter; a Dart source patch is required',
+      fields: <String>[kind],
+    );
+  }
+  return kind;
 }
 
 String _requiredText(dynamic value, String field) {

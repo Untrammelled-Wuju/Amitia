@@ -26,7 +26,9 @@ import {
   validateLadderIsolation,
   validateLadderSource,
   validatePendingFilter,
-  validateSource
+  validateSource,
+  EXPERIMENT_TAGGED_FILES,
+  EXPERIMENT_TAGGED_TESTS
 } from '../m07-s06-experiment.mjs'
 
 function rowSet() {
@@ -36,9 +38,9 @@ function rowSet() {
 function isolation() {
   return {
     defaultFiles: ['queue.go', 'service.go'],
-    taggedFiles: ['queue.go', 'service.go', GOVERNOR_FILE].sort(),
+    taggedFiles: ['queue.go', 'service.go', ...EXPERIMENT_TAGGED_FILES].sort(),
     defaultTests: ['queue_test.go'],
-    taggedTests: ['queue_test.go', GOVERNOR_TEST_FILE].sort(),
+    taggedTests: ['queue_test.go', ...EXPERIMENT_TAGGED_TESTS].sort(),
     ladderDefaultTests: ['enablement_test.go'],
     ladderTaggedTests: ['baseline_test.go', 'enablement_test.go', LADDER_TEST_FILE].sort()
   }
@@ -147,7 +149,7 @@ test('S06 标签、包路径与阶梯包固定', () => {
 
 test('S06 渲染结果包含供给缺口、阶梯隔离与 15 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=2 tagged_files=5 default_tests=1 tagged_tests=4'))
   assert.ok(text.includes('ladder_isolation: default_tests=1 tagged_tests=3'))
   assert.ok(text.includes('plugin_supply unique=9 required=10 gap=true'))
   assert.ok(text.includes('invocation=experiment package=' + PACKAGE_PATH))

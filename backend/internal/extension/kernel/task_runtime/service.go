@@ -250,6 +250,9 @@ func (s *TaskRuntimeService) Enqueue(ctx context.Context, req EnqueueTaskRequest
 	}
 	inputHash := hashBytes(req.Input)
 	runID := "tr-" + uuid.NewString()
+	if requested := strings.TrimSpace(req.TaskRunID); requested != "" {
+		runID = requested
+	}
 	var creator TaskRunCreationStore
 	if req.DeduplicateOwnedRequest {
 		authority, owned := coordination.FromContext(ctx)
@@ -263,6 +266,12 @@ func (s *TaskRuntimeService) Enqueue(ctx context.Context, req EnqueueTaskRequest
 		creator, _ = s.store.(TaskRunCreationStore)
 		if creator == nil {
 			return nil, NewTaskError(ErrTaskScopeDenied, "任务存储不支持原子请求去重")
+		}
+	}
+	if creator == nil && strings.TrimSpace(req.TaskRunID) != "" {
+		creator, _ = s.store.(TaskRunCreationStore)
+		if creator == nil {
+			return nil, NewTaskError(ErrTaskScopeDenied, "任务存储不支持确定性任务去重")
 		}
 	}
 	now := time.Now().UTC()
@@ -371,6 +380,16 @@ func (s *TaskRuntimeService) Enqueue(ctx context.Context, req EnqueueTaskRequest
 			previous, readErr := s.existingOwnedEnqueue(ctx, run)
 			if readErr == nil && previous == nil {
 				readErr = coordination.ErrRequestConflict
+			}
+			if readErr != nil && strings.TrimSpace(req.TaskRunID) != "" {
+				existing, getErr := s.store.GetTaskRun(ctx, runID)
+				if getErr == nil && existing != nil {
+					if existing.DefinitionFingerprint == run.DefinitionFingerprint && existing.OperationID == run.OperationID {
+						return &EnqueueTaskResult{TaskRunID: existing.TaskRunID, Status: existing.Status, Queued: false}, nil
+					}
+					return nil, coordination.ErrRequestConflict
+				}
+				return nil, readErr
 			}
 			return previous, readErr
 		}

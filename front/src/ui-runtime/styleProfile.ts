@@ -360,6 +360,15 @@ export function pushStyleHistory(snapshot: Record<string, unknown>) {
   }
 }
 
+export function peekStyleHistory(): Record<string, unknown> | null {
+  const history = loadStyleHistory();
+  return history[history.length - 1] ?? null;
+}
+
+export function peekStyleTransaction(): StyleTransaction | null {
+  return styleTransactions.value[styleTransactions.value.length - 1] ?? null;
+}
+
 export function popStyleHistory(): Record<string, unknown> | null {
   const history = loadStyleHistory();
   const snapshot = history.pop() ?? null;

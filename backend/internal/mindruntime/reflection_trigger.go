@@ -1,6 +1,7 @@
 package mindruntime
 
 import (
+	"fmt"
 	"time"
 )
 
@@ -18,6 +19,8 @@ type ReflectionTriggerConfig struct {
 	EventCountThreshold     int
 	RelationChangeThreshold int
 	AnomalyScoreThreshold   float64
+	MinReflectionInterval   time.Duration
+	MaxReflectionDepth      int
 }
 
 func DefaultReflectionTriggerConfig() ReflectionTriggerConfig {
@@ -26,6 +29,8 @@ func DefaultReflectionTriggerConfig() ReflectionTriggerConfig {
 		EventCountThreshold:     50,
 		RelationChangeThreshold: 3,
 		AnomalyScoreThreshold:   0.7,
+		MinReflectionInterval:   0,
+		MaxReflectionDepth:      0,
 	}
 }
 
@@ -34,17 +39,35 @@ type ReflectionTriggerState struct {
 	EventCountSinceLast int
 	RelationChangeCount int
 	MaxAnomalyScore     float64
+	Depth               int
 }
 
 type TriggerResult struct {
-	Fired bool
-	Kinds []ReflectionTriggerKind
-	State ReflectionTriggerState
+	Fired      bool
+	Kinds      []ReflectionTriggerKind
+	State      ReflectionTriggerState
+	Suppressed bool
+	Reason     string
 }
 
 func EvaluateTrigger(state ReflectionTriggerState, config ReflectionTriggerConfig, now time.Time, eventCount int, relationChanges int, anomalyScores []float64) TriggerResult {
 	result := TriggerResult{
 		State: newTriggerState(state, eventCount, relationChanges, anomalyScores),
+	}
+
+	if config.MaxReflectionDepth > 0 && state.Depth >= config.MaxReflectionDepth {
+		result.Suppressed = true
+		result.Reason = fmt.Sprintf("反思递归深度 %d 达到上限 %d", state.Depth, config.MaxReflectionDepth)
+		return result
+	}
+
+	if config.MinReflectionInterval > 0 && !state.LastReflectionAt.IsZero() {
+		elapsed := now.UTC().Sub(state.LastReflectionAt.UTC())
+		if elapsed < config.MinReflectionInterval {
+			result.Suppressed = true
+			result.Reason = fmt.Sprintf("反思间隔 %s 小于最小间隔 %s", elapsed, config.MinReflectionInterval)
+			return result
+		}
 	}
 
 	firedKinds := make([]ReflectionTriggerKind, 0)
@@ -103,7 +126,13 @@ func ResetTriggerStateAt(now time.Time) ReflectionTriggerState {
 		EventCountSinceLast: 0,
 		RelationChangeCount: 0,
 		MaxAnomalyScore:     0,
+		Depth:               0,
 	}
+}
+
+func EnterReflectionDepth(state ReflectionTriggerState) ReflectionTriggerState {
+	state.Depth = state.Depth + 1
+	return state
 }
 
 func newTriggerState(prev ReflectionTriggerState, eventCount int, relationChanges int, anomalyScores []float64) ReflectionTriggerState {
@@ -112,6 +141,7 @@ func newTriggerState(prev ReflectionTriggerState, eventCount int, relationChange
 		EventCountSinceLast: prev.EventCountSinceLast + eventCount,
 		RelationChangeCount: prev.RelationChangeCount + relationChanges,
 		MaxAnomalyScore:     prev.MaxAnomalyScore,
+		Depth:               prev.Depth,
 	}
 	for _, s := range anomalyScores {
 		if s > st.MaxAnomalyScore {

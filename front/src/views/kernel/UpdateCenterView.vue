@@ -35,6 +35,8 @@
       </el-button>
     </div>
 
+    <PromotionStatusPanel :status="promotionSnapshot" />
+
     <el-card v-if="updateMeta" class="update-info-card">
       <template #header>
         <div class="card-header">
@@ -211,6 +213,8 @@ import { computed, onMounted, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Refresh } from "@element-plus/icons-vue";
 import ExtensionPageHeader from "../extensions/components/ExtensionPageHeader.vue";
+import PromotionStatusPanel from "./PromotionStatusPanel.vue";
+import type { PromotionSnapshotInput } from "./promotion-status";
 import {
   cancelExtensionUpdateDownload,
   checkExtensionUpdate,
@@ -258,6 +262,34 @@ const downloadPercent = computed(() => {
   const item = download.value;
   if (!item || item.expectedSize <= 0) return item?.status === "completed" ? 100 : 0;
   return Math.min(100, Math.round((item.downloadedSize / item.expectedSize) * 100));
+});
+
+const promotionSnapshot = computed<PromotionSnapshotInput | null>(() => {
+  if (!selectedExtension.value) return null;
+  const active = versions.value.find((item) => item.active) ?? null;
+  const candidate = versions.value.find((item) => !item.active) ?? null;
+  const rollbackStep = String(operation.value?.currentStep || "");
+  return {
+    goal: selectedExtension.value,
+    targetMode: updateMeta.value ? "自动" : "未指定",
+    capabilityId: selectedExtension.value,
+    version: updateMeta.value?.version || candidate?.version || "",
+    evidenceDigest: updateMeta.value?.packageSha256 || "",
+    receiptCount: versions.value.length,
+    candidateId: candidate?.version || "",
+    candidateVersion: candidate?.version || "",
+    championId: active?.version || "",
+    championVersion: active?.version || "",
+    rolledBack: operation.value?.status === "completed" && rollbackStep.toLowerCase().includes("rollback"),
+    rollbackDigest: active?.generationId || "",
+    events: versions.value.map((item, index) => ({
+      sequence: index,
+      stage: item.active ? "full" : "canary-10",
+      state: item.active ? "full" : "",
+      digest: item.generationId,
+      percentage: item.active ? 100 : 10,
+    })),
+  };
 });
 
 function statusTagType(status: string): "success" | "info" | "warning" | "danger" {

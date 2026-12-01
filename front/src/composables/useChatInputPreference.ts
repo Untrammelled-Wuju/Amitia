@@ -1,20 +1,36 @@
-import { readonly, ref } from "vue";
+import { readonly, ref, shallowReadonly, shallowRef } from "vue";
 
 const storageKey = "amitia.chat.send-on-enter.desktop.v1";
+const preferenceError = shallowRef<unknown>(null);
 function load() {
-  try { return localStorage.getItem(storageKey) !== "false"; }
+  try {
+    const value = localStorage.getItem(storageKey) !== "false";
+    preferenceError.value = null;
+    return value;
+  }
   catch (error) {
-  console.error("[original-error]", error);
-return true; }
+    preferenceError.value = error;
+    return true;
+  }
 }
 const sendOnEnter = ref(load());
 
 export function useChatInputPreference() {
   function setSendOnEnter(value: boolean) {
-    localStorage.setItem(storageKey, String(value));
-    sendOnEnter.value = value;
+    if (preferenceError.value != null) throw preferenceError.value;
+    try {
+      localStorage.setItem(storageKey, String(value));
+      sendOnEnter.value = value;
+    } catch (error) {
+      preferenceError.value = error;
+      throw error;
+    }
   }
-  return { sendOnEnter: readonly(sendOnEnter), setSendOnEnter };
+  function reloadPreference() {
+    const value = load();
+    if (preferenceError.value == null) sendOnEnter.value = value;
+  }
+  return { sendOnEnter: readonly(sendOnEnter), preferenceError: shallowReadonly(preferenceError), setSendOnEnter, reloadPreference };
 }
 
 export function shouldEnterSend(event: KeyboardEvent, enabled: boolean) {

@@ -280,3 +280,20 @@ func TestPluginBaselineMachineInfo(t *testing.T) {
 	baselineDetail(t, "machine goos=%s goarch=%s cpus=%d go_version=%s", runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), runtime.Version())
 	baselineLog(t, "machine reported=true")
 }
+
+func TestPluginStartupSnapshotNoImplicitWorkers(t *testing.T) {
+	for _, count := range []int{0, 1, 3, 5, 10, 1000} {
+		spawner := &leakSpawner{}
+		installer := NewInstaller(spawner)
+		if count > 0 {
+			if _, err := installer.InstallBatch(context.Background(), baselineManifests(count, "startup")); err != nil {
+				t.Fatalf("install %d: %v", count, err)
+			}
+		}
+		snapshot := installer.Snapshot()
+		if snapshot.Plugins != count || snapshot.Processes != 0 || snapshot.Workers != 0 || spawner.Starts() != 0 {
+			t.Fatalf("count=%d snapshot=%+v starts=%d", count, snapshot, spawner.Starts())
+		}
+		baselineLog(t, "startup plugins=%d processes=0 workers=0 spawn_calls=0", count)
+	}
+}

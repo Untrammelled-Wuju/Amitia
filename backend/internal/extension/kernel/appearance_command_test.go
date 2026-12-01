@@ -166,9 +166,12 @@ func TestAppearanceCommandRoutesStyleEventToOriginatingDevice(t *testing.T) {
 		err    error
 	}
 	outcomeCh := make(chan commandOutcome, 1)
+	commandContext, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	deadline, _ := commandContext.Deadline()
 	go func() {
 		result, commandErr := notifier.ExecuteAppearanceCommand(
-			auth.WithActor(context.Background(), actor),
+			auth.WithActor(commandContext, actor),
 			"apply",
 			4,
 			map[string]interface{}{"themeMode": "dark"},
@@ -183,6 +186,10 @@ func TestAppearanceCommandRoutesStyleEventToOriginatingDevice(t *testing.T) {
 			t.Fatalf("event = %v, want ui_style_command", message["event"])
 		}
 		raw, _ := message["data"].(map[string]interface{})
+		expiresAt, err := time.Parse(time.RFC3339Nano, fmt.Sprint(raw["expiresAt"]))
+		if err != nil || !expiresAt.Equal(deadline) {
+			t.Fatalf("event deadline=%v want=%v err=%v", expiresAt, deadline, err)
+		}
 		payload, _ := raw["payload"].(map[string]interface{})
 		commandID, _ = payload["commandId"].(string)
 		if commandID == "" {

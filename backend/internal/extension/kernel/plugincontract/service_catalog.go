@@ -148,6 +148,15 @@ func (c *ServiceCatalog) Resolve() ServiceGraphResolution {
 	return c.resolver.Resolve(request)
 }
 
+func (c *ServiceCatalog) GraphRequest() ServiceGraphRequest {
+	if c == nil {
+		return ServiceGraphRequest{}
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.graphRequestUnsafe()
+}
+
 func (c *ServiceCatalog) Bindings(module ModuleRef) []ServiceBinding {
 	resolution := c.Resolve()
 	if !resolution.Valid() {

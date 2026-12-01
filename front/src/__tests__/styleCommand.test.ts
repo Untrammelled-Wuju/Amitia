@@ -108,6 +108,55 @@ describe("style command", () => {
     await expect(executeStyleCommand("apply", 4, { themeMode: "light" })).rejects.toThrow("revision conflict");
   });
 
+  it("后台初始化期间并发提交相同版本，只应用第一条命令", async () => {
+    const { executeStyleCommand } = await import("../ui-runtime/styleCommand");
+    const profile = await import("../ui-runtime/styleProfile");
+    profile.styleRevision.value = 1;
+    let finishInitialization!: () => void;
+    mocks.background.init.mockReturnValueOnce(new Promise<void>(resolve => { finishInitialization = resolve; }));
+    const first = executeStyleCommand("apply", 1, { themeMode: "dark" });
+    const second = executeStyleCommand("apply", 1, { themeMode: "light" });
+    const results = Promise.allSettled([first, second]);
+    await Promise.resolve();
+    finishInitialization();
+    const [applied, rejected] = await results;
+    expect(applied).toMatchObject({ status: "fulfilled", value: { revision: 2 } });
+    expect(rejected).toMatchObject({ status: "rejected", reason: { message: "style revision conflict: expected 1, current 2" } });
+    expect(mocks.theme.setPreset.mock.calls).toEqual([["dark"]]);
+  });
+
+  it("恢复失败时保留原始命令错误和恢复错误", async () => {
+    const { executeStyleCommand } = await import("../ui-runtime/styleCommand");
+    const resetError = new Error("background reset failed");
+    const restoreError = new Error("theme restoration failed");
+    mocks.background.reset.mockRejectedValueOnce(resetError);
+    mocks.theme.replaceState.mockImplementationOnce(() => { throw restoreError; });
+    await expect(executeStyleCommand("reset", 0, {})).rejects.toMatchObject({ cause: resetError, errors: [resetError, restoreError] });
+  });
+
+  it("预览提交在执行队列中超过截止时间后拒绝写入", async () => {
+    const { executeStyleCommand, commitStyleCommandPreview } = await import("../ui-runtime/styleCommand");
+    const profile = await import("../ui-runtime/styleProfile");
+    profile.styleRevision.value = 1;
+    profile.stylePatch.value = { palette: { primary: "#112233" } };
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+    try {
+      let finishInitialization!: () => void;
+      mocks.background.init.mockReturnValueOnce(new Promise<void>(resolve => { finishInitialization = resolve; }));
+      const inspect = executeStyleCommand("inspect", 1, {});
+      const commit = commitStyleCommandPreview({ patch: { palette: { primary: "#445566" } }, rules: [], expectedUiRevision: 1 }, 1, 150);
+      const rejected = expect(commit).rejects.toThrow("style command expired");
+      clock.mockReturnValue(151);
+      finishInitialization();
+      await inspect;
+      await rejected;
+      expect(profile.styleRevision.value).toBe(1);
+      expect(profile.stylePatch.value).toEqual({ palette: { primary: "#112233" } });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("applies DOM target rules and inspects real elements", async () => {
     document.body.innerHTML = '<textarea data-amitia-ui="chat.composer.input"></textarea>';
     const { executeStyleCommand } = await import("../ui-runtime/styleCommand");
@@ -124,6 +173,7 @@ describe("style command", () => {
     expect(runtimeCss).toContain('data-amitia-ui="chat.composer.input"');
     expect(runtimeCss).toContain("background-color: #000000");
 
+    const themeLoadsBeforeInspect = mocks.theme.loadFromServer.mock.calls.length;
     const inspected = await executeStyleCommand("inspect", 1, {
       scope: { platform: "desktop", page: "/chat" },
       target: "chat.composer.input",
@@ -135,6 +185,7 @@ describe("style command", () => {
       platform: "desktop",
       count: 1,
     });
+    expect(mocks.theme.loadFromServer).toHaveBeenCalledTimes(themeLoadsBeforeInspect);
     expect((inspected.targets as Array<Record<string, unknown>>)[0]).toMatchObject({
       target: "chat.composer.input",
       selector: 'body > [data-amitia-ui="chat.composer.input"]',

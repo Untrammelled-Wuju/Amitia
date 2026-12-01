@@ -1,10 +1,22 @@
 <template>
   <div class="advanced-page" data-amitia-ui="settings.section">
     <div class="head">
-      <el-button :loading="loading" data-amitia-ui="settings.button" @click="loadAll">刷新</el-button>
+      <span v-if="actionPending" role="status">正在处理高级设置操作</span>
+      <el-button :loading="loading" :disabled="actionPending" data-amitia-ui="settings.button" @click="refresh">刷新</el-button>
     </div>
 
-    <el-tabs v-model="tab" data-amitia-ui="settings.tab">
+    <div v-if="loadErrors.length" role="alert">
+      <p>部分高级设置读取失败，请查看原始错误后刷新。</p>
+      <details v-for="failure in loadErrors" :key="failure.path"><summary>{{ failure.path }}：查看原始错误</summary><pre class="json">{{ originalErrorText(failure.error) }}</pre></details>
+    </div>
+    <div v-if="actionError" role="alert">
+      <p>高级设置操作失败。若请求可能已生效，请先刷新核对状态。</p>
+      <details>
+        <summary>{{ actionError.operation }}：查看原始错误</summary>
+        <pre class="json">{{ originalErrorText(actionError.error) }}</pre>
+      </details>
+    </div>
+    <el-tabs v-if="loaded" v-model="tab" :inert="actionPending" data-amitia-ui="settings.tab">
       <el-tab-pane label="Space 与设备安全" name="security">
         <el-card shadow="never" data-amitia-ui="settings.card">
           <template #header>访问安全</template>
@@ -67,12 +79,17 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { onMounted, reactive, ref, shallowRef } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { apiClient } from "@/composables/useApi";
+import { originalErrorText } from "@/runtime/original-error";
 
 const tab = ref("security");
 const loading = ref(false);
+const loaded = ref(false);
+const loadErrors = shallowRef<Array<{ path: string; error: unknown }>>([]);
+const actionPending = ref(false);
+const actionError = shallowRef<{ operation: string; error: unknown } | null>(null);
 const auditActions = ref<string[]>([]);
 const auditLogs = ref<any[]>([]);
 const auditStats = ref<any>({});
@@ -96,33 +113,29 @@ const logName = ref("");
 const logContent = ref("");
 
 const pretty = (value: any) => JSON.stringify(value ?? {}, null, 2);
-const safe = async <T,>(fn: () => Promise<T>, fallback: T) => { try { return await fn(); } catch (error) {
-  console.error("[original-error]", error);
-return fallback; } };
-
 async function loadAll() {
+  if (loading.value) return;
   loading.value = true;
+  loaded.value = false;
+  loadErrors.value = [];
   try {
-    const [aa, al, aset, ast, md, rm, hh, me, lf, ud, um, us, shs, sht, shr, ac, acs, identity] = await Promise.all([
-      safe(() => apiClient.get("/api/audit/actions").then(r => r.data), []),
-      safe(() => apiClient.get("/api/audit/logs", { params: { limit: 200 } }).then(r => r.data), []),
-      safe(() => apiClient.get("/api/audit/settings").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/audit/stats").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/config/mood-detection").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/runtime/modules/health").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/runtime/health-history").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/logs/model-errors").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/logs/files").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/usage/daily").then(r => r.data), { error: "使用统计读取失败" }),
-      safe(() => apiClient.get("/api/usage/models").then(r => r.data), { error: "使用统计读取失败" }),
-      safe(() => apiClient.get("/api/usage/sources").then(r => r.data), { error: "使用统计读取失败" }),
-      safe(() => apiClient.get("/api/shadow/status").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/shadow/thresholds").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/shadow/rollbacks").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/security/access-config").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/security/access-status").then(r => r.data), {}),
-      safe(() => apiClient.get("/api/security/identity-check").then(r => r.data), {}),
-    ]);
+    const paths = [
+      "/api/audit/actions", "/api/audit/logs", "/api/audit/settings", "/api/audit/stats",
+      "/api/config/mood-detection", "/api/runtime/modules/health", "/api/runtime/health-history",
+      "/api/logs/model-errors", "/api/logs/files", "/api/usage/daily", "/api/usage/models", "/api/usage/sources",
+      "/api/shadow/status", "/api/shadow/thresholds", "/api/shadow/rollbacks",
+      "/api/security/access-config", "/api/security/access-status", "/api/security/identity-check",
+    ];
+    const results = await Promise.allSettled(paths.map(async (path) => {
+      const response = await apiClient.get(path, path === "/api/audit/logs" ? { params: { limit: 200 } } : undefined);
+      return response.data;
+    }));
+    loadErrors.value = results.flatMap((result, index) => result.status === "rejected" ? [{ path: paths[index], error: result.reason }] : []);
+    if (loadErrors.value.length) return;
+    const [aa, al, aset, ast, md, rm, hh, me, lf, ud, um, us, shs, sht, shr, ac, acs, identity] = results.map((result) => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
     auditActions.value = Array.isArray(aa) ? aa : [];
     auditLogs.value = Array.isArray(al) ? al : [];
     Object.assign(auditSettings, aset);
@@ -133,22 +146,110 @@ async function loadAll() {
     usageDaily.value = ud; usageModels.value = um; usageSources.value = us;
     shadowStatus.value = shs; shadowThresholds.value = sht; shadowRollbacks.value = shr;
     Object.assign(accessConfig, ac); accessStatus.value = acs; identityCheck.value = identity;
+    loaded.value = true;
   } finally { loading.value = false; }
 }
 
-async function saveAuditSettings(){ await apiClient.put("/api/audit/settings", { ...auditSettings }); ElMessage.success("审计设置已保存"); }
-async function clearAudit(){ await ElMessageBox.confirm("确定清空系统审计日志？", "确认"); await apiClient.delete("/api/audit/logs"); await loadAll(); }
-async function saveMood(){ await apiClient.put("/api/config/mood-detection", { enabled: mood.enabled, threshold: mood.threshold }); ElMessage.success("情绪检测设置已保存"); }
-async function clearModelErrors(){ await ElMessageBox.confirm("确定清空模型错误日志？", "确认"); await apiClient.delete("/api/logs/model-errors"); await loadAll(); }
-async function clearUsage(){ await ElMessageBox.confirm("重置当前范围的统计起点？历史调用和聊天记录将保留。", "确认"); const scope = (usageDaily.value as any)?.scope;
- if(!scope?.coreId) throw new Error("请先重新加载统计范围");
- await apiClient.delete("/api/usage/clear", { params: { scope: scope.deviceId ? "device" : "core", expectedCoreId: scope.coreId, expectedDeviceId: scope.deviceId || "" } }); await loadAll(); }
-async function openLog(name: string){ const r = await apiClient.get(`/api/logs/files/${encodeURIComponent(name)}`); logName.value = name; logContent.value = typeof r.data === "string" ? r.data : pretty(r.data); logOpen.value = true; }
-async function saveAccess(){ await apiClient.put("/api/security/access-config", { ...accessConfig }); ElMessage.success("访问安全设置已保存"); await loadAll(); }
-async function shadowStart(){ await apiClient.post("/api/shadow/start", { phase: "interaction" }); ElMessage.success("Shadow Mode 已启动"); await loadAll(); }
-async function shadowStop(){ await apiClient.post("/api/shadow/stop", {}); ElMessage.success("Shadow Mode 已停止"); await loadAll(); }
-async function shadowAdvance(){ await apiClient.post("/api/shadow/phase/advance", {}); await loadAll(); }
-async function shadowLoadSim(){ await apiClient.post("/api/shadow/load-sim", { profile: "burst", durationSeconds: 10, burstRate: 50, sustainedRps: 20 }); ElMessage.success("负载模拟完成"); await loadAll(); }
+function refresh() {
+  if (actionPending.value || loading.value) return;
+  actionError.value = null;
+  return loadAll();
+}
+
+async function confirmAction(message: string) {
+  try {
+    await ElMessageBox.confirm(message, "确认");
+    return true;
+  } catch (error) {
+    if (error === "cancel" || error === "close") return false;
+    throw error;
+  }
+}
+
+async function runAction(
+  operation: string,
+  request: () => Promise<unknown>,
+  options: { confirmation?: string; refresh?: boolean; success?: string } = {},
+) {
+  if (!loaded.value || actionPending.value) return;
+  actionPending.value = true;
+  try {
+    if (options.confirmation && !(await confirmAction(options.confirmation))) return;
+    await request();
+    actionError.value = null;
+    if (options.success) ElMessage.success(options.success);
+    if (options.refresh) await loadAll();
+  } catch (error) {
+    actionError.value = { operation, error };
+  } finally {
+    actionPending.value = false;
+  }
+}
+
+function saveAuditSettings() {
+  const path = "/api/audit/settings";
+  return runAction(`PUT ${path}`, () => apiClient.put(path, { ...auditSettings }), { success: "审计设置已保存" });
+}
+
+function clearAudit() {
+  const path = "/api/audit/logs";
+  return runAction(`DELETE ${path}`, () => apiClient.delete(path), { confirmation: "确定清空系统审计日志？", refresh: true });
+}
+
+function saveMood() {
+  const path = "/api/config/mood-detection";
+  return runAction(`PUT ${path}`, () => apiClient.put(path, { enabled: mood.enabled, threshold: mood.threshold }), { success: "情绪检测设置已保存" });
+}
+
+function clearModelErrors() {
+  const path = "/api/logs/model-errors";
+  return runAction(`DELETE ${path}`, () => apiClient.delete(path), { confirmation: "确定清空模型错误日志？", refresh: true });
+}
+
+function clearUsage() {
+  const path = "/api/usage/clear";
+  return runAction(`DELETE ${path}`, async () => {
+    const scope = usageDaily.value?.scope;
+    if (!scope?.coreId) throw new Error("请先重新加载统计范围");
+    await apiClient.delete(path, { params: { scope: scope.deviceId ? "device" : "core", expectedCoreId: scope.coreId, expectedDeviceId: scope.deviceId || "" } });
+  }, { confirmation: "重置当前范围的统计起点？历史调用和聊天记录将保留。", refresh: true });
+}
+
+function openLog(name: string) {
+  const path = `/api/logs/files/${encodeURIComponent(name)}`;
+  return runAction(`GET ${path}`, async () => {
+    const { data } = await apiClient.get(path);
+    logName.value = name;
+    logContent.value = typeof data === "string" ? data : pretty(data);
+    logOpen.value = true;
+  });
+}
+
+function saveAccess() {
+  const path = "/api/security/access-config";
+  return runAction(`PUT ${path}`, () => apiClient.put(path, { ...accessConfig }), { success: "访问安全设置已保存", refresh: true });
+}
+
+function shadowStart() {
+  return runShadowAction("start", { phase: "interaction" }, "Shadow Mode 已启动");
+}
+
+function shadowStop() {
+  return runShadowAction("stop", {}, "Shadow Mode 已停止");
+}
+
+function shadowAdvance() {
+  return runShadowAction("phase/advance", {});
+}
+
+function shadowLoadSim() {
+  return runShadowAction("load-sim", { profile: "burst", durationSeconds: 10, burstRate: 50, sustainedRps: 20 }, "负载模拟完成");
+}
+
+function runShadowAction(action: string, payload: Record<string, unknown>, success?: string) {
+  const path = `/api/shadow/${action}`;
+  return runAction(`POST ${path}`, () => apiClient.post(path, payload), { refresh: true, success });
+}
 
 onMounted(loadAll);
 </script>

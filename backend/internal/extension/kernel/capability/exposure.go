@@ -21,6 +21,10 @@ func NewToolExposureManager(registry *ToolRegistry, availabilityEval Availabilit
 	}
 }
 
+func NewTaskScopedExposureManager(registry *ToolRegistry, availabilityEval AvailabilityEvaluator) *ToolExposureManager {
+	return NewToolExposureManager(registry, availabilityEval).WithTaskSelector(NewTaskSelector(registry, availabilityEval))
+}
+
 func (m *ToolExposureManager) WithTaskSelector(selector *TaskSelector) *ToolExposureManager {
 	m.taskSelector = selector
 	return m
@@ -100,6 +104,50 @@ func (m *ToolExposureManager) SelectForTask(
 		return SelectionReport{}, fmt.Errorf("%w: exposure manager has no task selector", ErrTaskSelectorInvalid)
 	}
 	return m.taskSelector.Select(ctx, sessionCtx, query, limit)
+}
+
+func (m *ToolExposureManager) SelectDefinitionsForTask(
+	ctx context.Context,
+	sessionCtx ToolInvocationContext,
+	query string,
+	tokenBudget int,
+	limit int,
+) ([]ToolDefinition, error) {
+	if m.taskSelector == nil {
+		all := m.registry.List(ctx, ToolFilter{})
+		selected := make([]ToolDefinition, 0, len(all))
+		totalTokens := 0
+		for _, tool := range all {
+			if !tool.Enabled || tool.Internal {
+				continue
+			}
+			if m.availabilityEval != nil && !m.availabilityEval.Evaluate(ctx, tool, sessionCtx).Visible {
+				continue
+			}
+			estimated := estimateToolTokens(tool)
+			if tokenBudget > 0 && totalTokens+estimated > tokenBudget {
+				continue
+			}
+			selected = append(selected, tool)
+			totalTokens += estimated
+		}
+		return selected, nil
+	}
+	report, err := m.taskSelector.Select(ctx, sessionCtx, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("select tool definitions for task: %w", err)
+	}
+	selected := make([]ToolDefinition, 0, len(report.Selected))
+	totalTokens := 0
+	for _, item := range report.Selected {
+		estimated := estimateToolTokens(item.Tool)
+		if tokenBudget > 0 && totalTokens+estimated > tokenBudget {
+			continue
+		}
+		selected = append(selected, item.Tool)
+		totalTokens += estimated
+	}
+	return selected, nil
 }
 
 type ProviderToolFormat string

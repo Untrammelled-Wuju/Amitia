@@ -683,7 +683,17 @@ func (e *Engine) ManageOwnedMemory(ctx context.Context, request Request, input M
 		return MemoryManagementResponse{}, coordination.ErrResourceVersion
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	derived := []DerivedMemory{{Kind: derivedKind, Key: input.Key, Body: body(map[string]any{"value": input.Value, "memoryType": input.MemoryType, "importance": input.Importance, "source": "manual", "createdAt": now, "retentionLevel": input.RetentionLevel, "pinned": input.Pinned})}}
+	content := map[string]any{"value": input.Value, "memoryType": input.MemoryType, "importance": input.Importance, "source": "manual", "createdAt": now, "retentionLevel": input.RetentionLevel, "pinned": input.Pinned}
+	if MemorySourceMarkerWritesEnabled() {
+		markers, err := NewMemorySourceMarkers(MemorySourceManual, request.RequestID)
+		if err != nil {
+			return MemoryManagementResponse{}, fmt.Errorf("构建记忆来源标记失败: %w", err)
+		}
+		for key, value := range markers.Content() {
+			content[key] = value
+		}
+	}
+	derived := []DerivedMemory{{Kind: derivedKind, Key: input.Key, Body: body(content)}}
 	mutations, err := e.prepareMemoryMutations(ctx, scope, "", derived, &snapshot)
 	if err != nil {
 		return MemoryManagementResponse{}, err

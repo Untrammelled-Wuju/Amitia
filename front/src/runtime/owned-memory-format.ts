@@ -17,6 +17,7 @@ export function ownedMemoryVerificationLabel(body: Record<string, any> = {}): st
   if (status === "user_corrected") return "用户已更正";
   if (status === "verified") return "已确认";
   if (status === "disputed") return "有争议";
+  if (status === "expired") return "已过期";
   if (status === "rejected" || status === "invalidated") return "已失效";
   return "待确认";
 }

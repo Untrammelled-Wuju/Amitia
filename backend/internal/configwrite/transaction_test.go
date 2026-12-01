@@ -251,3 +251,42 @@ func TestConfigurationHTTPHandlersKeepTheRevocableRequestScope(t *testing.T) {
 		}
 	}
 }
+
+func TestASRHTTPUpdateAppliesCurrentFormAndActivationAtomically(t *testing.T) {
+	db, svc := configurationDB(t)
+	ctx, finish := configurationScope(t, svc)
+	defer finish()
+	if err := db.Exec(`UPDATE asr_configs SET api_key='fixture-secret' WHERE id=2`).Error; err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	transcription := asr.NewHandler(asr.NewService(asr.NewRepository(db)))
+	router.PUT("/asr/configs/:id", transcription.Update)
+	invalidRequest := httptest.NewRequest(http.MethodPut, "/asr/configs/2", strings.NewReader(`{"name":"must-not-save","isActive":2}`)).WithContext(ctx)
+	invalidRequest.Header.Set("Content-Type", "application/json")
+	invalidResponse := httptest.NewRecorder()
+	router.ServeHTTP(invalidResponse, invalidRequest)
+	var rejection struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+	}
+	if err := json.Unmarshal(invalidResponse.Body.Bytes(), &rejection); err != nil || rejection.Code == 200 || !strings.Contains(rejection.Msg, "IsActive") || !strings.Contains(rejection.Msg, "oneof") {
+		t.Fatalf("invalid activation: body=%s decode=%v", invalidResponse.Body.String(), err)
+	}
+	previous, err := asr.NewRepository(db).GetByID(2)
+	if err != nil || previous.Name != "next" || previous.IsActive != 0 {
+		t.Fatalf("invalid request changed configuration: err=%v", err)
+	}
+	var updated asr.AsrConfig
+	code := configurationJSONResult(t, router, ctx, http.MethodPut, "/asr/configs/2", `{"name":"edited","apiType":"openai","baseUrl":"https://provider.example.test","resourceId":"fixture-model","isActive":1}`, &updated)
+	if code != 200 || updated.ID != 2 || updated.ApiType != "openai" || updated.BaseURL != "https://provider.example.test" || updated.ResourceId != "fixture-model" || updated.IsActive != 1 || !updated.HasApiKey || updated.ApiKey != "" {
+		t.Fatalf("ASR update: code=%d response=%+v", code, updated)
+	}
+	var active []asr.AsrConfig
+	if err := db.Where("is_active = ?", 1).Find(&active).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 1 || active[0].ID != 2 || active[0].ApiKey != "fixture-secret" {
+		t.Fatalf("unexpected active ASR records: count=%d", len(active))
+	}
+}

@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: 2026 彭旭
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ref, reactive, onMounted, inject, watch } from "vue";
+import { ref, reactive, onMounted, onUnmounted, inject, shallowRef, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
 import { useApi } from "../../../composables/useApi";
 import { useCoreConfigurationAccess, coreConfigurationRequestConfig } from "../../../composables/useCoreConfigurationAccess";
 
-interface TestResultData {
+export interface TestResultData {
   success: boolean;
-  latencyMs: number;
+  latencyMs?: number;
   message: string;
   reply: string;
+  failure?: { error: unknown };
+  refreshFailure?: { error: unknown };
 }
 
 interface ModelConfigOptions {
@@ -39,7 +41,7 @@ function defaultTestMapper(result: any): TestResultData {
     success:
       result?.test?.success ?? result?.success ?? result?.status === "ok",
     latencyMs:
-      result?.test?.latencyMs ?? result?.latencyMs ?? result?.latency ?? 0,
+      result?.test?.latencyMs ?? result?.latencyMs ?? result?.latency,
     message: result?.test?.message ?? result?.message ?? "",
     reply: result?.test?.reply ?? result?.reply ?? "",
   };
@@ -89,7 +91,8 @@ export function useModelConfig(options?: ModelConfigOptions) {
   const originalApiKey = ref("");
   const testingId = ref<number | null>(null);
   const testResultVisible = ref(false);
-  const testResult = ref<any>(null);
+  const testResult = shallowRef<TestResultData | null>(null);
+  let testAttempt: symbol | undefined;
   const dialogFormRef = ref<FormInstance | null>(null);
   const scenarioRoutes = ref<any[]>([]);
   const routeAssignments = ref<Record<string, number | null>>({});
@@ -130,6 +133,10 @@ export function useModelConfig(options?: ModelConfigOptions) {
   }
 
   watch(access.contextKey, (key) => {
+    testAttempt = undefined;
+    testingId.value = null;
+    testResultVisible.value = false;
+    testResult.value = null;
     if (key !== editorContext.value) dialogVisible.value = false;
     if (key !== collectionContext.value) {
       configs.value = [];
@@ -142,6 +149,7 @@ export function useModelConfig(options?: ModelConfigOptions) {
       }
     }
   }, { flush: "sync" });
+  onUnmounted(() => { testAttempt = undefined; });
 
   async function allowConfiguration(expected?: string) {
     try { return await access.requireAccess(expected); }
@@ -201,11 +209,12 @@ return dateStr;
     }
   }
 
-  async function fetchConfigs() {
-    const context = await allowConfiguration();
-    if (!context) return;
+  async function fetchConfigs(expected?: string) {
+    const context = expected === undefined ? await allowConfiguration() : await access.requireAccess(expected);
+    if (!context || access.contextKey.value !== context) return;
     if (apiBase === "/api/vision") {
       const status = await get<{ mainModelVision: boolean }>("/api/vision/status");
+      if (access.contextKey.value !== context) return;
       visionSuspended.value = status?.mainModelVision === true;
     }
     const rows = (await get<any[]>(`${apiBase}/configs`)) || [];
@@ -431,27 +440,41 @@ form.providerConfig = {};
   }
 
   async function testConfig(id: number) {
-    if (!await allowConfiguration(collectionContext.value)) return;
-    if (await blockIndependentVision()) return;
+    if (testAttempt !== undefined) return;
+    const context = collectionContext.value;
+    const attempt = Symbol();
+    testAttempt = attempt;
     testingId.value = id;
+    testResultVisible.value = false;
+    testResult.value = null;
     try {
+      await access.requireAccess(context);
+      if (testAttempt !== attempt) return;
+      const visionBlocked = await blockIndependentVision(context);
+      if (visionBlocked || testAttempt !== attempt) return;
       const result = await post<any>(`${apiBase}/configs/${id}/test`, {
         configId: id,
-      }, coreConfigurationRequestConfig(collectionContext.value));
-      testResult.value = testResultMapper(result);
+      }, coreConfigurationRequestConfig(context));
+      if (testAttempt !== attempt) return;
+      const outcome = testResultMapper(result);
+      testResult.value = outcome.success ? outcome : { ...outcome, failure: { error: result } };
       testResultVisible.value = true;
-      await fetchConfigs();
+      try {
+        await fetchConfigs(context);
+      } catch (error) {
+        if (testAttempt === attempt && testResult.value) {
+          testResult.value = { ...testResult.value, refreshFailure: { error } };
+        }
+      }
     } catch (error) {
-  console.error("[original-error]", error);
-testResult.value = {
-        success: false,
-        latencyMs: 0,
-        message: "请求失败",
-        reply: "",
-      };
+      if (testAttempt !== attempt) return;
+      testResult.value = { success: false, message: "", reply: "", failure: { error } };
       testResultVisible.value = true;
     } finally {
-      testingId.value = null;
+      if (testAttempt === attempt) {
+        testAttempt = undefined;
+        testingId.value = null;
+      }
     }
   }
 
@@ -530,12 +553,13 @@ await fetchRoutes();
     if (withScenario) fetchRoutes();
   });
 
-  async function blockIndependentVision() {
+  async function blockIndependentVision(expected?: string) {
     if (apiBase !== "/api/vision") return false;
     const wasSuspended = visionSuspended.value;
     const status = await get<{ mainModelVision: boolean }>("/api/vision/status");
+    if (expected !== undefined && access.contextKey.value !== expected) return true;
     visionSuspended.value = status?.mainModelVision === true;
-    if (wasSuspended !== visionSuspended.value) await fetchConfigs();
+    if (wasSuspended !== visionSuspended.value) await fetchConfigs(expected);
     if (!visionSuspended.value) return false;
     await ElMessageBox.alert("主模型已开启视觉模式，如需单独启用视觉模型，请先关闭文本模型的支持识图功能", "主模型已接管视觉识别", { confirmButtonText: "知道了" }).catch((error) => {
   console.error("[original-error]", error);

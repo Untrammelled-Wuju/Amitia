@@ -13,6 +13,11 @@ SPDX-License-Identifier: AGPL-3.0-only
     />
 
         <div class="composer-stack" data-amitia-ui="chat.composer" data-amitia-surface="chat.composer">
+      <div v-if="preferenceError != null" class="chat-input-preference-error" role="alert">
+        <p>无法确认回车发送设置，请使用发送按钮，或重新加载设置。</p>
+        <details><summary>查看原始错误</summary><pre>{{ originalErrorText(preferenceError) }}</pre></details>
+        <button type="button" @click="reloadPreference">重新加载设置</button>
+      </div>
       <ComposerCommandPalette
         v-if="!voiceMode && slashMenuOpen"
         :mode="pickerMode"
@@ -618,7 +623,7 @@ SPDX-License-Identifier: AGPL-3.0-only
               "
               @click="generating && !hasSendableContent ? $emit('stop') : handleSendClick()"
               data-amitia-ui="chat.composer.send"
-              :title="generating && !hasSendableContent ? '停止生成' : (generating ? '加入队列' : (sendOnEnter ? '发送 (Enter)' : '发送'))"
+              :title="generating && !hasSendableContent ? '停止生成' : (generating ? '加入队列' : (preferenceError == null && sendOnEnter ? '发送 (Enter)' : '发送'))"
               :aria-label="generating && !hasSendableContent ? '停止生成' : (generating ? '加入队列' : '发送消息')"
             >
               <span v-if="generating && !hasSendableContent" class="composer-stop-square"></span>
@@ -669,6 +674,7 @@ import {
 } from "@element-plus/icons-vue";
 import { useTextInput } from "../composables/useTextInput";
 import { useChatInputPreference, shouldEnterSend } from "../composables/useChatInputPreference";
+import { originalErrorText } from "../runtime/original-error";
 import { convertImageToPng, isVisionImageTypeSupported } from "../composables/useMediaUpload";
 import { ownedAttachmentKindOf } from "@/runtime/device-owned-attachments";
 import { useVoiceInput } from "../composables/useVoiceInput";
@@ -686,7 +692,7 @@ import {
 } from "../composables/useConversationWorkspace";
 
 const env = resolveHostEnvironment();
-const { sendOnEnter } = useChatInputPreference();
+const { sendOnEnter, preferenceError, reloadPreference } = useChatInputPreference();
 const props = withDefaults(defineProps<{
   disabled?: boolean;
   disabledReason?: string;
@@ -1594,7 +1600,7 @@ function handleComposerKeydown(event: KeyboardEvent) {
       return;
     }
   }
-  if (shouldEnterSend(event, sendOnEnter.value)) {
+  if (preferenceError.value == null && shouldEnterSend(event, sendOnEnter.value)) {
     handleEnterSend(event);
   }
 }
@@ -1775,6 +1781,8 @@ defineExpose({ focus, setText, getText: () => text.value, insertText: insertComp
 </script>
 
 <style scoped>
+.chat-input-preference-error { width: 100%; color: var(--text-secondary); font-size: 13px; }
+.chat-input-preference-error pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .chat-input-bar {
   display: flex;
   align-items: flex-end;

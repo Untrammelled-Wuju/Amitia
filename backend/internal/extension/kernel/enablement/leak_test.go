@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -234,6 +236,76 @@ func TestPluginReleaseUninstallCloses(t *testing.T) {
 		t.Fatalf("plugins=%d stops=%d", installer.Snapshot().Plugins, spawner.Stops())
 	}
 	releaseLog(t, "uninstall entries=0 stops=1")
+}
+
+func TestPluginReleaseUninstallActivatedCloses(t *testing.T) {
+	ctx := context.Background()
+	spawner := &leakSpawner{}
+	installer := releaseInstaller(t, spawner, 1)
+	if _, err := installer.Execute(ctx, "plugin-0000", ExecuteRequest{ID: "req-direct-uninstall"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if err := installer.Uninstall(ctx, "plugin-0000", 3); err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	if spawner.Stops() != 1 || installer.Snapshot().Processes != 0 || installer.Snapshot().Workers != 0 {
+		t.Fatalf("stops=%d snapshot=%+v", spawner.Stops(), installer.Snapshot())
+	}
+	t.Logf("m06-s11 uninstall_activated entries=0 stops=1 processes=0 workers=0")
+}
+
+type resourceRuntime struct {
+	*executeRuntime
+	file          *os.File
+	subscriptions atomic.Int32
+}
+
+func (r *resourceRuntime) Close() error {
+	r.subscriptions.Store(0)
+	if r.file != nil {
+		if err := r.file.Close(); err != nil {
+			return err
+		}
+	}
+	return r.executeRuntime.Close()
+}
+
+type resourceSpawner struct {
+	runtime *resourceRuntime
+	starts  atomic.Int32
+}
+
+func (s *resourceSpawner) Spawn(context.Context, Metadata) (RuntimeHandle, error) {
+	s.starts.Add(1)
+	return s.runtime, nil
+}
+
+func TestPluginReleaseUninstallActivatedReleasesResources(t *testing.T) {
+	ctx := context.Background()
+	file, err := os.CreateTemp(t.TempDir(), "plugin-runtime-")
+	if err != nil {
+		t.Fatalf("create resource: %v", err)
+	}
+	runtimeHandle := &resourceRuntime{
+		executeRuntime: &executeRuntime{id: "plugin-0000", workers: 1},
+		file:           file,
+	}
+	runtimeHandle.subscriptions.Store(3)
+	spawner := &resourceSpawner{runtime: runtimeHandle}
+	installer := releaseInstaller(t, spawner, 1)
+	if _, err := installer.Execute(ctx, "plugin-0000", ExecuteRequest{ID: "req-resource-uninstall"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if err := installer.Uninstall(ctx, "plugin-0000", 3); err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	if runtimeHandle.subscriptions.Load() != 0 || !runtimeHandle.Closed() {
+		t.Fatalf("subscriptions=%d closed=%t", runtimeHandle.subscriptions.Load(), runtimeHandle.Closed())
+	}
+	if _, err := runtimeHandle.file.Read(make([]byte, 1)); err == nil {
+		t.Fatal("runtime file handle remained open")
+	}
+	t.Logf("m06-s11 uninstall_resources entries=0 stops=%d subscriptions=0 file=closed", spawner.starts.Load())
 }
 
 func TestPluginReleaseThousandCyclesStable(t *testing.T) {

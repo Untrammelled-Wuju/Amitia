@@ -345,3 +345,88 @@ func TestPluginHotDenialKeepsErrorChain(t *testing.T) {
 	}
 	hotLog(t, "reason_visible=true chain=true")
 }
+
+func TestPluginHotGrantExpiresAndCannotSelfExtend(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	spawner := &leakSpawner{}
+	installer := releaseInstaller(t, spawner, 1)
+	if _, err := installer.Execute(ctx, "plugin-0000", ExecuteRequest{ID: "req-hot-grant"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	residency, err := NewHotResidency(installer, HotPolicy{
+		AllowedCategories: map[string]bool{"resident": true},
+		MinMemoryBytes:    64,
+		MinConcurrent:     1,
+		MaxHot:            1,
+	})
+	if err != nil {
+		t.Fatalf("new residency: %v", err)
+	}
+	residency.WithClock(func() time.Time { return now })
+	grant, err := residency.IssueGrant("plugin-0000", "resident", "host-approved background subscription", time.Minute)
+	if err != nil {
+		t.Fatalf("issue grant: %v", err)
+	}
+	request := HotRequest{
+		PluginID: "plugin-0000",
+		Category: "resident",
+		Profile:  HotProfile{MaxMemoryBytes: 128, MaxConcurrent: 1, Source: ProfileSourceHost},
+	}
+	if err := residency.AcquireWithGrant(ctx, request, grant); err != nil {
+		t.Fatalf("acquire grant: %v", err)
+	}
+	now = now.Add(2 * time.Minute)
+	if residency.IsHot("plugin-0000") {
+		t.Fatal("expired grant remained hot")
+	}
+	if reason, ok := residency.Denial("plugin-0000"); !ok || reason != "grant_expired" {
+		t.Fatalf("denial=%q ok=%t want grant_expired", reason, ok)
+	}
+	if err := residency.AcquireWithGrant(ctx, request, grant); !errors.Is(err, ErrHotDenied) {
+		t.Fatalf("expired grant err=%v want ErrHotDenied", err)
+	}
+	t.Logf("m06-s12 grant_expired hot=false denial=grant_expired reuse=denied")
+}
+
+func TestPluginHotGrantRejectsTamperAndScopeMismatch(t *testing.T) {
+	ctx := context.Background()
+	spawner := &leakSpawner{}
+	installer := releaseInstaller(t, spawner, 1)
+	if _, err := installer.Execute(ctx, "plugin-0000", ExecuteRequest{ID: "req-hot-tamper"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	residency, err := NewHotResidency(installer, HotPolicy{
+		AllowedCategories: map[string]bool{"resident": true},
+		MinMemoryBytes:    64,
+		MinConcurrent:     1,
+		MaxHot:            1,
+	})
+	if err != nil {
+		t.Fatalf("new residency: %v", err)
+	}
+	grant, err := residency.IssueGrant("plugin-0000", "resident", "host approval", time.Minute)
+	if err != nil {
+		t.Fatalf("issue grant: %v", err)
+	}
+	request := HotRequest{
+		PluginID: "plugin-0000",
+		Category: "resident",
+		Profile:  HotProfile{MaxMemoryBytes: 128, MaxConcurrent: 1, Source: ProfileSourceHost},
+	}
+	if err := residency.AcquireWithGrant(ctx, request, HotGrant{
+		PluginID:  grant.PluginID,
+		Category:  grant.Category,
+		Reason:    grant.Reason,
+		ExpiresAt: grant.ExpiresAt.Add(time.Hour),
+		signature: grant.signature,
+	}); !errors.Is(err, ErrHotDenied) {
+		t.Fatalf("tampered grant err=%v want ErrHotDenied", err)
+	}
+	mismatch := request
+	mismatch.Category = "other"
+	if err := residency.AcquireWithGrant(ctx, mismatch, grant); !errors.Is(err, ErrHotDenied) {
+		t.Fatalf("scope mismatch err=%v want ErrHotDenied", err)
+	}
+	t.Logf("m06-s12 grant_tamper denied=true scope_mismatch=true")
+}

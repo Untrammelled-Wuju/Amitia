@@ -112,7 +112,7 @@ func (s *service) GetActiveApiKey() (string, error) {
 func (s *service) GetActiveConfig() (*AsrConfig, error) {
 	cfg, err := s.repo.GetActive()
 	if err != nil {
-		return nil, fmt.Errorf("没有激活的ASR配置")
+		return nil, fmt.Errorf("没有激活的ASR配置: %w", err)
 	}
 	return cfg, nil
 }

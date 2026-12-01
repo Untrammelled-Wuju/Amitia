@@ -361,10 +361,10 @@ func (s *DefaultSupervisor) restartInstance(ctx context.Context, instanceID stri
 }
 
 func (s *DefaultSupervisor) Invoke(ctx context.Context, request InvocationRequest) InvocationResult {
-	s.mu.RLock()
+	s.mu.Lock()
 	entry, ok := s.instances[request.InstanceID]
-	s.mu.RUnlock()
 	if !ok {
+		s.mu.Unlock()
 		return InvocationResult{
 			InvocationID: request.InvocationID,
 			Status:       "failed",
@@ -372,6 +372,7 @@ func (s *DefaultSupervisor) Invoke(ctx context.Context, request InvocationReques
 		}
 	}
 	if entry.circuit == CircuitOpen {
+		s.mu.Unlock()
 		return InvocationResult{
 			InvocationID: request.InvocationID,
 			Status:       "rejected",
@@ -379,6 +380,7 @@ func (s *DefaultSupervisor) Invoke(ctx context.Context, request InvocationReques
 		}
 	}
 	if entry.actual == ActualDraining {
+		s.mu.Unlock()
 		return InvocationResult{
 			InvocationID: request.InvocationID,
 			Status:       "rejected",
@@ -386,23 +388,27 @@ func (s *DefaultSupervisor) Invoke(ctx context.Context, request InvocationReques
 		}
 	}
 	if entry.generation != request.Generation && request.Generation != 0 {
+		gen := entry.generation
+		s.mu.Unlock()
 		return InvocationResult{
 			InvocationID: request.InvocationID,
 			Status:       "failed",
-			Error:        fmt.Errorf("%w: instance=%d request=%d", ErrGenerationMismatch, entry.generation, request.Generation),
+			Error:        fmt.Errorf("%w: instance=%d request=%d", ErrGenerationMismatch, gen, request.Generation),
 		}
 	}
 	if entry.actual != ActualReady && entry.actual != ActualDegraded {
+		actual := entry.actual
+		s.mu.Unlock()
 		return InvocationResult{
 			InvocationID: request.InvocationID,
 			Status:       "failed",
-			Error:        fmt.Errorf("runtime_supervisor: instance not ready (state=%s)", entry.actual),
+			Error:        fmt.Errorf("runtime_supervisor: instance not ready (state=%s)", actual),
 		}
 	}
-	s.mu.Lock()
 	entry.activeCalls++
+	runtime := entry.runtime
 	s.mu.Unlock()
-	result := entry.runtime.Invoke(ctx, request)
+	result := runtime.Invoke(ctx, request)
 	s.mu.Lock()
 	entry.activeCalls--
 	if entry.activeCalls < 0 {

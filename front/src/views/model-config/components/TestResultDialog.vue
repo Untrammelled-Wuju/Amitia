@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <span>{{ testResult.success ? "连接成功" : "连接失败" }}</span>
       </div>
       <div class="tr-meta">
-        <div class="tr-row">
+        <div class="tr-row" v-if="testResult.latencyMs !== undefined">
           <span class="trl">延迟</span>
           <span class="trv">{{ testResult.latencyMs }}ms</span>
         </div>
@@ -26,6 +26,14 @@ SPDX-License-Identifier: AGPL-3.0-only
           <span class="trv reply">{{ testResult.reply }}</span>
         </div>
       </div>
+      <details v-if="testResult.failure">
+        <summary>查看原始错误</summary>
+        <pre class="tr-error">{{ originalErrorText(testResult.failure.error) }}</pre>
+      </details>
+      <details v-if="testResult.refreshFailure">
+        <summary>刷新配置列表失败，查看原始错误</summary>
+        <pre class="tr-error">{{ originalErrorText(testResult.refreshFailure.error) }}</pre>
+      </details>
     </div>
   </el-dialog>
 </template>
@@ -33,10 +41,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup lang="ts">
 import { computed } from "vue";
 import { CircleCheckFilled, CircleCloseFilled } from "@element-plus/icons-vue";
+import { originalErrorText } from "@/runtime/original-error";
+import type { TestResultData } from "../composables/useModelConfig";
 
 const props = defineProps<{
   modelValue: boolean;
-  testResult: any;
+  testResult: TestResultData | null;
 }>();
 
 const emit = defineEmits<{
@@ -90,6 +100,14 @@ const visible = computed({
 
 .trv {
   color: var(--ac-color-text);
+}
+
+.tr-error {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .trv.reply {

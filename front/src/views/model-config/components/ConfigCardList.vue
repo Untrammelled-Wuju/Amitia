@@ -74,6 +74,7 @@ SPDX-License-Identifier: AGPL-3.0-only
           <el-button
             size="small"
             :loading="testingId === cfg.id"
+            :disabled="testingId !== null && testingId !== cfg.id"
             @click="emit('test', cfg.id)"
           >
             {{ testingId === cfg.id ? "测试中..." : "测试连接" }}

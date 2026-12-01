@@ -26,6 +26,31 @@ type CreateAsrConfigRequest struct {
 	IsActive   int    `json:"isActive"`
 }
 
+type updateAsrConfigRequest struct {
+	Name       *string `json:"name"`
+	ApiType    *string `json:"apiType"`
+	ApiKey     *string `json:"apiKey"`
+	BaseURL    *string `json:"baseUrl"`
+	ResourceId *string `json:"resourceId"`
+	IsActive   *int    `json:"isActive" binding:"omitempty,oneof=0 1"`
+}
+
+func (r updateAsrConfigRequest) columns() map[string]interface{} {
+	updates := make(map[string]interface{})
+	for column, value := range map[string]*string{
+		"name": r.Name, "api_type": r.ApiType, "api_key": r.ApiKey,
+		"base_url": r.BaseURL, "resource_id": r.ResourceId,
+	} {
+		if value != nil {
+			updates[column] = *value
+		}
+	}
+	if r.IsActive != nil {
+		updates["is_active"] = *r.IsActive
+	}
+	return updates
+}
+
 type ProviderInfo struct {
 	ID             string `json:"id"`
 	Name           string `json:"name"`

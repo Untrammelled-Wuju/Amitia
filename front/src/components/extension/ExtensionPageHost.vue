@@ -12,6 +12,7 @@ import { resolvePluginSurface } from "@/ui-runtime/pluginSurfaceResolver";
 import PluginPageFrame from "./PluginPageFrame.vue";
 import ExtensionLoadingOverlay from "./ExtensionLoadingOverlay.vue";
 import ClientModulePage from "./ClientModulePage.vue";
+import ExtensionErrorBoundary from "./ExtensionErrorBoundary.vue";
 
 const SchemaUIRenderer = defineAsyncComponent({ loader: () => import("./SchemaUIRenderer.vue"), loadingComponent: ExtensionLoadingOverlay, delay: 0 });
 
@@ -338,7 +339,11 @@ watch([extensionId, pageId], async () => {
         <ExtensionLoadingOverlay />
       </template>
       <template v-else-if="pageContribution">
-        <div class="extension-page-host__page-content">
+        <ExtensionErrorBoundary
+          slot-id="extension.page.main"
+          :contribution-id="pageContribution.contributionId"
+        >
+          <div class="extension-page-host__page-content">
           <SchemaUIRenderer
             v-if="isSchemaPage"
             :contribution="pageContribution"
@@ -360,7 +365,8 @@ watch([extensionId, pageId], async () => {
           <div v-else class="extension-page-host__placeholder">
             未知页面类型: {{ pageSpec?.entryKind }}
           </div>
-        </div>
+          </div>
+        </ExtensionErrorBoundary>
       </template>
     </main>
 

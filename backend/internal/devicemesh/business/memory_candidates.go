@@ -87,6 +87,36 @@ func (e *Engine) memoryCandidateCommit(ctx context.Context, scope coordination.E
 	return response, nil
 }
 
+func (e *Engine) pendingEvolutionCandidate(ctx context.Context, scope coordination.ExecutionScope, dedupeKey string) (*coordination.Resource, error) {
+	if dedupeKey == "" {
+		return nil, errors.New("演进意图去重键为空")
+	}
+	snapshot, err := e.memoryManagementSnapshot(ctx, scope, "checkpoint", "")
+	if err != nil {
+		return nil, fmt.Errorf("读取候选记忆快照失败: %w", err)
+	}
+	var picked *coordination.Resource
+	for index := range snapshot.Resources {
+		row := snapshot.Resources[index]
+		if !strings.HasPrefix(row.ID, "memory-candidate/") {
+			continue
+		}
+		var candidate OwnedMemoryCandidate
+		if json.Unmarshal(row.Body, &candidate) != nil || candidate.Type != "owned-memory-candidate" || candidate.ID != row.ID || candidate.State != "pending" {
+			continue
+		}
+		if EvolutionIntentDedupeKey(candidate.Value) != dedupeKey {
+			continue
+		}
+		if picked != nil && picked.ID <= row.ID {
+			continue
+		}
+		selected := row
+		picked = &selected
+	}
+	return picked, nil
+}
+
 func (e *Engine) ListOwnedMemoryCandidates(ctx context.Context, request Request, input MemoryManagementQuery) (MemoryManagementResponse, error) {
 	if input.Limit < 0 || input.Limit > 128 || len(input.Cursor) > 4096 {
 		return MemoryManagementResponse{}, errors.New("候选记忆分页参数无效")

@@ -62,6 +62,12 @@ func MemoryText(document map[string]json.RawMessage, key string) string {
 	return value
 }
 
+var memoryContentMetadataKeys = []string{"metadata", "evolution", "executionScope", "conversationId", "source", "sourceRef", "reflection", "userCorrection", "createdAt", "updatedAt", "createdAtUtc", "updatedAtUtc", "importance", "confidence", "verifiedStatus", "lastVerifiedAt", "correctionReason", "previousContentHash", "correctedAt", "disputedAt", "helpfulRetrievalCount", "unhelpfulRetrievalCount", "retrievalUtility", "lastRetrievalFeedbackAt", "lastRetrievalFeatures", "memoryType", "memorySubtype", "category", "attributeName", "retentionLevel", "memoryStrength", "pinned", "reinforceCount", "strengthUpdatedAt", "lastReinforcedAt", "decayState", "occurredAtUtc", "endedAtUtc", "validFromUtc", "validToUtc", "localDate", "timezone", "temporalPrecision", "allowContextUse"}
+
+func MemoryContentMetadataKeys() []string {
+	return append([]string(nil), memoryContentMetadataKeys...)
+}
+
 func MemoryValue(content map[string]json.RawMessage) string {
 	for _, key := range []string{"value", "text", "attributeValue", "content", "summary"} {
 		if value := MemoryText(content, key); value != "" {
@@ -72,7 +78,7 @@ func MemoryValue(content map[string]json.RawMessage) string {
 	for key, value := range content {
 		facts[key] = value
 	}
-	for _, key := range []string{"metadata", "executionScope", "conversationId", "source", "createdAt", "updatedAt", "createdAtUtc", "updatedAtUtc", "importance", "confidence", "verifiedStatus", "lastVerifiedAt", "correctionReason", "previousContentHash", "correctedAt", "disputedAt", "helpfulRetrievalCount", "unhelpfulRetrievalCount", "retrievalUtility", "lastRetrievalFeedbackAt", "lastRetrievalFeatures", "memoryType", "memorySubtype", "category", "attributeName", "retentionLevel", "memoryStrength", "pinned", "reinforceCount", "strengthUpdatedAt", "lastReinforcedAt", "decayState", "occurredAtUtc", "endedAtUtc", "validFromUtc", "validToUtc", "localDate", "timezone", "temporalPrecision", "allowContextUse"} {
+	for _, key := range memoryContentMetadataKeys {
 		delete(facts, key)
 	}
 	if len(facts) > 0 {

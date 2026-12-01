@@ -120,11 +120,16 @@ func (i *Installer) ensureRuntime(ctx context.Context, pluginID string) (bool, R
 	switch state {
 	case LifecycleActivated, LifecycleWarm, LifecycleRunning:
 		handle, ok := i.handles[pluginID]
+		if ok {
+			i.mu.Unlock()
+			return false, handle, nil
+		}
+		flight := i.activations[pluginID]
 		i.mu.Unlock()
-		if !ok {
+		if flight == nil {
 			return false, nil, fmt.Errorf("%w: %s is %s without a runtime", ErrExecuteDenied, pluginID, state)
 		}
-		return false, handle, nil
+		return waitActivation(ctx, pluginID, flight)
 	case LifecycleEnabled:
 	default:
 		i.mu.Unlock()
@@ -143,9 +148,21 @@ func (i *Installer) ensureRuntime(ctx context.Context, pluginID string) (bool, R
 		i.mu.Unlock()
 		return false, nil, err
 	}
+	flight := &activationFlight{done: make(chan struct{})}
+	i.activations[pluginID] = flight
 	i.mu.Unlock()
 
 	handle, spawnErr := i.spawner.Spawn(ctx, metadata)
+	i.mu.Lock()
+	if spawnErr == nil {
+		i.handles[pluginID] = handle
+		i.spawns++
+	}
+	flight.handle = handle
+	flight.err = spawnErr
+	delete(i.activations, pluginID)
+	close(flight.done)
+	i.mu.Unlock()
 	if spawnErr != nil {
 		i.rollbackActivated(pluginID, machine)
 		if errors.Is(spawnErr, context.DeadlineExceeded) {
@@ -153,11 +170,22 @@ func (i *Installer) ensureRuntime(ctx context.Context, pluginID string) (bool, R
 		}
 		return false, nil, fmt.Errorf("%w: %w", ErrExecuteFailed, spawnErr)
 	}
-	i.mu.Lock()
-	i.handles[pluginID] = handle
-	i.spawns++
-	i.mu.Unlock()
 	return true, handle, nil
+}
+
+func waitActivation(ctx context.Context, _ string, flight *activationFlight) (bool, RuntimeHandle, error) {
+	select {
+	case <-ctx.Done():
+		return false, nil, ctx.Err()
+	case <-flight.done:
+		if flight.err != nil {
+			if errors.Is(flight.err, context.DeadlineExceeded) {
+				return false, nil, fmt.Errorf("%w: %w", ErrActivationTimeout, flight.err)
+			}
+			return false, nil, fmt.Errorf("%w: %w", ErrExecuteFailed, flight.err)
+		}
+		return false, flight.handle, nil
+	}
 }
 
 func (i *Installer) rollbackActivated(pluginID string, machine *Machine) {

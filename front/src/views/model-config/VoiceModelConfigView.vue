@@ -260,7 +260,6 @@ const modelConfig = useModelConfig({
   },
   testResultMapper: (result: any) => ({
     success: true,
-    latencyMs: 0,
     message: result?.msg || "连接测试成功",
     reply: "",
   }),

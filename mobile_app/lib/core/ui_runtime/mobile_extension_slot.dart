@@ -9,6 +9,7 @@ import '../../features/extensions/schema_ui/engine/data_source_loader.dart';
 import '../../features/extensions/schema_ui/models/schema_ui_types.dart';
 import '../../features/extensions/schema_ui/renderer/schema_ui_renderer.dart';
 import 'mobile_dynamic_runtime.dart';
+import 'mobile_page_failure_boundary.dart';
 import 'mobile_ui_host_actions.dart';
 import 'mobile_ui_visibility.dart';
 import 'mobile_web_runtime_layout.dart';
@@ -535,7 +536,22 @@ class _ContributionHostState extends ConsumerState<_ContributionHost> {
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
               );
             }
-            final document = SchemaUIDocument.fromJson(snapshot.data!);
+            final SchemaUIDocument document;
+            try {
+              document = SchemaUIDocument.fromJson(snapshot.data!);
+            } catch (error, stack) {
+              MobilePageFailureJournal.record(
+                MobilePageFailureReceipt.capture(
+                  pageKey: 'slot:${widget.contribution.slotId}',
+                  contributionId: _sourceContributionId,
+                  providerId: widget.contribution.extensionId,
+                  phase: MobilePageFailurePhase.schema,
+                  error: error,
+                  stack: stack,
+                ),
+              );
+              return widget.fallback;
+            }
             return SchemaUIRenderer(
               document: document,
               extensionId: contribution.extensionId,

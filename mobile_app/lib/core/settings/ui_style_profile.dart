@@ -169,22 +169,29 @@ return <Map<String, dynamic>>[];
     }
   }
 
-  Future<void> pushHistory(Map<String, dynamic> snapshot) async {
+  Future<void> pushHistory(
+    Map<String, dynamic> snapshot, {
+    void Function()? beforeWrite,
+  }) async {
     final history = await loadHistory();
     history.add(snapshot);
     while (history.length > maxHistory) {
       history.removeAt(0);
     }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_historyKey, jsonEncode(history));
+    final encoded = jsonEncode(history);
+    beforeWrite?.call();
+    await prefs.setString(_historyKey, encoded);
   }
 
-  Future<Map<String, dynamic>?> popHistory() async {
+  Future<Map<String, dynamic>?> popHistory({void Function()? beforeWrite}) async {
     final history = await loadHistory();
     if (history.isEmpty) return null;
     final snapshot = history.removeLast();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_historyKey, jsonEncode(history));
+    final encoded = jsonEncode(history);
+    beforeWrite?.call();
+    await prefs.setString(_historyKey, encoded);
     return snapshot;
   }
 }

@@ -283,13 +283,13 @@
   ],
   "handlerKinds": {
     "closure": 108,
-    "delegation": 63,
+    "delegation": 65,
     "factory": 23,
-    "function": 8,
+    "function": 6,
     "method": 999
   },
   "sideEffects": {
-    "db.read": 186,
+    "db.read": 184,
     "db.write": 52,
     "file.write": 7,
     "stream.write": 10
@@ -297,9 +297,9 @@
   "uiHosts": [
     {
       "host": "web",
-      "files": 178,
-      "calls": 849,
-      "linked": 770,
+      "files": 182,
+      "calls": 869,
+      "linked": 790,
       "prefixes": 66,
       "unlinked": 13,
       "unlinkedPaths": [
@@ -317,7 +317,7 @@
         "/api/public/auth/login",
         "/api/reminders-archive"
       ],
-      "digest": "bec0622892e72379de3ba2d95388e0d749026ed92ced79cc87f7184e5b3d02a4"
+      "digest": "c2503df8a38bf933db39a947b473a675e2ebd82e3bb6c230aea0532101d2c150"
     },
     {
       "host": "flutter",
@@ -343,7 +343,7 @@
         "/api/extensions/workshop/sessions/:param/tests",
         "/api/local/workspaces"
       ],
-      "digest": "07c127fd4f0f281d844b6e551711d65a47206c1b1481b0049df54dae1a6b5f25"
+      "digest": "e0d438236ff2cc3067219ac9dba150e59dfdaaccc67cf650298ba8e0af1040f4"
     }
   ],
   "digest": "99ebd9c7c88c7b3397526deff5caf7ad94781d542b63d94ad057cc949185e585"

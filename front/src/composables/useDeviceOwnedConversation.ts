@@ -20,6 +20,7 @@ interface MeshRole {
   name: string;
   avatar?: string;
   revision: number;
+  isDefault?: boolean;
   roleAuthority?: string;
   modelConfigId?: number;
   reasoningEffort?: string;
@@ -292,7 +293,8 @@ export function useDeviceOwnedConversation() {
     for (const requested of [saved, policy.value?.selectedRole]) {
       if (requested && roles.value.some((role) => role.id === requested)) return requested;
     }
-    return roles.value[0]?.id || "";
+    const preferred = roles.value.find((role) => role.isDefault);
+    return preferred?.id || roles.value[0]?.id || "";
   }
 
   const historyKey = (conversationId: string, characterId: string, keyword = "") => JSON.stringify([conversationId, characterId, keyword]);

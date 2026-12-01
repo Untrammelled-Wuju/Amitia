@@ -11,7 +11,8 @@ import (
 )
 
 type Handler struct {
-	service Service
+	service   Service
+	testTasks providerTestTasks
 }
 
 func NewHandler(svc Service) *Handler {
@@ -57,13 +58,17 @@ func (h *Handler) Create(c *gin.Context) {
 }
 
 func (h *Handler) Update(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	var updates map[string]interface{}
-	if err := c.ShouldBindJSON(&updates); err != nil {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
 		util.ErrorResponse(c, response.InvalidParams, err.Error(), nil)
 		return
 	}
-	cfg, err := h.configurationService(c.Request.Context()).Update(id, updates)
+	var req updateAsrConfigRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		util.ErrorResponse(c, response.InvalidParams, err.Error(), nil)
+		return
+	}
+	cfg, err := h.configurationService(c.Request.Context()).Update(id, req.columns())
 	if err != nil {
 		util.ErrorResponse(c, response.OperationFailed, err.Error(), nil)
 		return

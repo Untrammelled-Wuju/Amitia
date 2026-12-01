@@ -55,6 +55,8 @@ class _FakeOwnedService extends DeviceOwnedChatService {
     String? characterId,
     bool older = false,
     String keyword = '',
+    ConversationListCursor? listPage,
+    ConversationListFilter listFilter = const ConversationListFilter(),
   }) async => {
     'conversationId': conversationId,
     'executionScope': scope(),

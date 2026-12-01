@@ -13,6 +13,7 @@ type ReflectionApprovalConfig struct {
 	MinConfidenceForApproval float64
 	MaxBeliefAdjustPerCycle  int
 	MaxAbstractionsPerCycle  int
+	MaxProposalsPerCycle     int
 	RequireManualReview      bool
 	AutoApproveThreshold     float64
 }
@@ -83,6 +84,10 @@ func (rs *ReflectionSupervisor) ApproveReflectionCandidateAt(candidate Reflectio
 	}
 	if len(candidate.MemoryAbstractions) > rs.Config.MaxAbstractionsPerCycle {
 		reasons = append(reasons, fmt.Sprintf("抽象数量 %d 超出限制 %d", len(candidate.MemoryAbstractions), rs.Config.MaxAbstractionsPerCycle))
+		approved = false
+	}
+	if rs.Config.MaxProposalsPerCycle > 0 && len(candidate.Proposals) > rs.Config.MaxProposalsPerCycle {
+		reasons = append(reasons, fmt.Sprintf("改进建议数量 %d 超出限制 %d", len(candidate.Proposals), rs.Config.MaxProposalsPerCycle))
 		approved = false
 	}
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,6 +19,7 @@ class UIStyleCommandService {
 
   final Ref _ref;
   String? _currentPage;
+  Future<void> _commandQueue = Future<void>.value();
 
   UIStylePatchNotifier get _patch => _ref.read(uiStylePatchProvider.notifier);
   AppearancePreferencesNotifier get _appearance =>
@@ -45,19 +48,42 @@ class UIStyleCommandService {
     required String action,
     required int expectedRevision,
     required Map<String, dynamic> changes,
-  }) async {
+    DateTime? expiresAt,
+  }) {
+    final previous = _commandQueue;
+    final completed = Completer<void>();
+    _commandQueue = completed.future;
+    return previous
+        .then((_) => _execute(action, expectedRevision, changes, expiresAt))
+        .whenComplete(completed.complete);
+  }
+
+  Future<Map<String, dynamic>> _execute(
+    String action,
+    int expectedRevision,
+    Map<String, dynamic> changes,
+    DateTime? expiresAt,
+  ) async {
+    void checkDeadline() {
+      if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
+        throw StateError('style command expired (deadline: $expiresAt)');
+      }
+    }
+
+    checkDeadline();
     await init();
+    checkDeadline();
     switch (action) {
       case 'inspect':
         return _inspect(changes);
       case 'apply':
-        return _apply(expectedRevision, changes);
+        return _apply(expectedRevision, changes, checkDeadline);
       case 'remove':
-        return _remove(expectedRevision, changes);
+        return _remove(expectedRevision, changes, checkDeadline);
       case 'reset':
-        return _reset(expectedRevision, changes);
+        return _reset(expectedRevision, changes, checkDeadline);
       case 'undo':
-        return _undo(expectedRevision);
+        return _undo(expectedRevision, checkDeadline);
       default:
         throw StateError('unsupported style action: $action');
     }
@@ -100,16 +126,17 @@ class UIStyleCommandService {
   Future<Map<String, dynamic>> _apply(
     int expectedRevision,
     Map<String, dynamic> changes,
+    void Function() checkDeadline,
   ) async {
     if (changes.isEmpty) throw StateError('style patch is empty');
     final current = _patchState;
-    if (expectedRevision > 0 && expectedRevision != current.revision) {
+    if (expectedRevision != current.revision) {
       throw StateError(
         'style revision conflict: expected $expectedRevision, current ${current.revision}',
       );
     }
     final snapshot = _snapshot(current.revision);
-    await _patch.pushHistory(snapshot);
+    await _patch.pushHistory(snapshot, beforeWrite: checkDeadline);
     try {
       final applied = await _applyChanges(current.patch, changes);
       final rules = _rulesFromChanges(changes, revision: current.revision + 1);
@@ -148,9 +175,10 @@ await _restoreSnapshot(snapshot);
   Future<Map<String, dynamic>> _remove(
     int expectedRevision,
     Map<String, dynamic> changes,
+    void Function() checkDeadline,
   ) async {
     final current = _patchState;
-    if (expectedRevision > 0 && expectedRevision != current.revision) {
+    if (expectedRevision != current.revision) {
       throw StateError(
         'style revision conflict: expected $expectedRevision, current ${current.revision}',
       );
@@ -159,7 +187,7 @@ await _restoreSnapshot(snapshot);
       throw StateError('style remove filter is empty');
     }
     final snapshot = _snapshot(current.revision);
-    await _patch.pushHistory(snapshot);
+    await _patch.pushHistory(snapshot, beforeWrite: checkDeadline);
     try {
       final result = _removeMatchingRules(current.rules, changes);
       final nextDocument = AmitiaStyleDocument(
@@ -186,15 +214,16 @@ await _restoreSnapshot(snapshot);
   Future<Map<String, dynamic>> _reset(
     int expectedRevision,
     Map<String, dynamic> changes,
+    void Function() checkDeadline,
   ) async {
     final current = _patchState;
-    if (expectedRevision > 0 && expectedRevision != current.revision) {
+    if (expectedRevision != current.revision) {
       throw StateError(
         'style revision conflict: expected $expectedRevision, current ${current.revision}',
       );
     }
     final snapshot = _snapshot(current.revision);
-    await _patch.pushHistory(snapshot);
+    await _patch.pushHistory(snapshot, beforeWrite: checkDeadline);
     try {
       if (_hasRuleFilter(changes)) {
         final result = _removeMatchingRules(current.rules, changes);
@@ -234,14 +263,17 @@ await _restoreSnapshot(snapshot);
     }
   }
 
-  Future<Map<String, dynamic>> _undo(int expectedRevision) async {
+  Future<Map<String, dynamic>> _undo(
+    int expectedRevision,
+    void Function() checkDeadline,
+  ) async {
     final current = _patchState;
-    if (expectedRevision > 0 && expectedRevision != current.revision) {
+    if (expectedRevision != current.revision) {
       throw StateError(
         'style revision conflict: expected $expectedRevision, current ${current.revision}',
       );
     }
-    final snapshot = await _patch.popHistory();
+    final snapshot = await _patch.popHistory(beforeWrite: checkDeadline);
     if (snapshot == null) throw StateError('no style revision to undo');
     try {
       await _restoreSnapshot(snapshot);

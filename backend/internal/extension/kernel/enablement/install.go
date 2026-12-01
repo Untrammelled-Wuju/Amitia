@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -142,12 +143,19 @@ type BatchReport struct {
 	Skipped   int
 }
 
+type activationFlight struct {
+	done   chan struct{}
+	handle RuntimeHandle
+	err    error
+}
+
 type Installer struct {
 	mu          sync.Mutex
 	reqMu       sync.Mutex
 	index       *MetadataIndex
 	machines    map[string]*Machine
 	handles     map[string]RuntimeHandle
+	activations map[string]*activationFlight
 	inflight    map[string]bool
 	results     map[string]ExecuteResult
 	activeCalls map[string]int
@@ -166,6 +174,7 @@ func NewInstaller(spawner RuntimeSpawner) *Installer {
 		index:       NewMetadataIndex(),
 		machines:    map[string]*Machine{},
 		handles:     map[string]RuntimeHandle{},
+		activations: map[string]*activationFlight{},
 		inflight:    map[string]bool{},
 		results:     map[string]ExecuteResult{},
 		activeCalls: map[string]int{},
@@ -279,17 +288,25 @@ func (i *Installer) Uninstall(ctx context.Context, id string, epoch uint64) erro
 		return fmt.Errorf("%w: installer is nil", ErrInstallerState)
 	}
 	i.mu.Lock()
-	defer i.mu.Unlock()
 	machine, err := i.machineFor(id)
 	if err != nil {
+		i.mu.Unlock()
 		return err
 	}
 	if _, err := machine.Apply(ctx, EventUninstall, epoch); err != nil {
+		i.mu.Unlock()
 		return err
 	}
+	handle := i.handles[id]
 	i.index.remove(id)
 	delete(i.machines, id)
 	delete(i.handles, id)
+	i.mu.Unlock()
+	if closer, ok := handle.(io.Closer); ok {
+		if err := closer.Close(); err != nil {
+			return fmt.Errorf("close runtime for %s: %w", id, err)
+		}
+	}
 	return nil
 }
 

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'mobile_page_failure_boundary.dart';
+
 import '../../features/characters/presentation/pages/character_create_page.dart';
 import '../../features/characters/presentation/pages/character_detail_page.dart';
 import '../../features/characters/presentation/pages/character_list_page.dart';
@@ -231,7 +233,7 @@ class MobileNativePageHost extends StatelessWidget {
     if (path.startsWith('/characters/')) {
       return CharacterDetailPage(characterId: _parameter('id'));
     }
-    return const CharacterDetailPage(characterId: '');
+    return MobileNativePageUnavailable(route: path);
   }
 
   @override

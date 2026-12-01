@@ -9,9 +9,14 @@ SPDX-License-Identifier: AGPL-3.0-only
     </el-alert>
 
     <div class="toolbar">
-      <el-button type="primary" :icon="Plus" @click="openCreate">新增 ASR 配置</el-button>
-      <el-button :loading="loading" @click="loadAll">刷新</el-button>
+      <el-button type="primary" :icon="Plus" :disabled="loading || saving" @click="openCreate">新增 ASR 配置</el-button>
+      <el-button :loading="loading" :disabled="saving" @click="loadAll">刷新</el-button>
     </div>
+
+    <details v-if="configFailure && !dialogVisible" role="alert">
+      <summary>{{ configFailure.operation }}失败，查看原始错误</summary>
+      <pre class="error-detail">{{ originalErrorText(configFailure.error) }}</pre>
+    </details>
 
     <el-table :data="configs" v-loading="loading" border style="width: 100%">
       <el-table-column prop="name" label="名称" min-width="150" />
@@ -28,12 +33,12 @@ SPDX-License-Identifier: AGPL-3.0-only
           <el-tag :type="isActive(row) ? 'success' : 'info'">{{ isActive(row) ? '启用' : '未启用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="300" fixed="right">
+      <el-table-column label="操作" width="330" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" @click="openEdit(row)">编辑</el-button>
-          <el-button size="small" :loading="testingId === String(row.id)" @click="testConfig(row)">测试</el-button>
-          <el-button v-if="!isActive(row)" size="small" type="primary" plain @click="activate(row)">启用</el-button>
-          <el-button size="small" type="danger" plain @click="remove(row)">删除</el-button>
+          <el-button size="small" :disabled="saving" @click="openEdit(row)">编辑</el-button>
+          <el-button size="small" :loading="testingId === String(row.id)" :disabled="!!testingId || saving" @click="testConfig(row)">检查配置</el-button>
+          <el-button v-if="!isActive(row)" size="small" type="primary" plain :disabled="saving" @click="activate(row)">启用</el-button>
+          <el-button size="small" type="danger" plain :disabled="saving" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -55,7 +60,7 @@ SPDX-License-Identifier: AGPL-3.0-only
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :loading="recognizing" :disabled="!audioFile" @click="recognize">上传并识别</el-button>
+          <el-button type="primary" :loading="recognizing" :disabled="!audioFile || recognizing" @click="recognize">上传并识别</el-button>
         </el-form-item>
       </el-form>
       <el-descriptions v-if="taskId" :column="2" border style="margin-top: 12px">
@@ -63,10 +68,14 @@ SPDX-License-Identifier: AGPL-3.0-only
         <el-descriptions-item label="状态">{{ taskStatus || 'processing' }}</el-descriptions-item>
       </el-descriptions>
       <el-input v-if="resultText" v-model="resultText" type="textarea" :rows="6" readonly style="margin-top: 12px" />
+      <details v-if="recognitionFailure" role="alert">
+        <summary>{{ recognitionFailure.operation }}失败，查看原始错误</summary>
+        <pre class="error-detail">{{ originalErrorText(recognitionFailure.error) }}</pre>
+      </details>
     </el-card>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 ASR 配置' : '新增 ASR 配置'" width="560px">
-      <el-form label-width="120px">
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 ASR 配置' : '新增 ASR 配置'" width="560px" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="!saving">
+      <el-form label-width="120px" :disabled="saving">
         <el-form-item label="名称" required><el-input v-model="form.name" /></el-form-item>
         <el-form-item label="Provider" required>
           <el-select v-model="form.apiType" style="width: 100%" @change="applyProviderDefaults">
@@ -78,10 +87,14 @@ SPDX-License-Identifier: AGPL-3.0-only
         </el-form-item>
         <el-form-item label="Base URL"><el-input v-model="form.baseUrl" /></el-form-item>
         <el-form-item label="Resource ID"><el-input v-model="form.resourceId" /></el-form-item>
-        <el-form-item label="创建后启用"><el-switch v-model="form.activateAfterSave" /></el-form-item>
+        <el-form-item label="保存并启用"><el-switch v-model="form.activateAfterSave" /></el-form-item>
       </el-form>
+      <details v-if="configFailure" role="alert">
+        <summary>{{ configFailure.operation }}失败，查看原始错误</summary>
+        <pre class="error-detail">{{ originalErrorText(configFailure.error) }}</pre>
+      </details>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :disabled="saving" @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
@@ -89,19 +102,24 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Plus } from "@element-plus/icons-vue";
 import { apiClient, useApi } from "@/composables/useApi";
+import { coreConfigurationRequestConfig, useCoreConfigurationAccess } from "@/composables/useCoreConfigurationAccess";
+import { originalErrorText } from "@/runtime/original-error";
 
 type AsrProvider = { id: string; name: string; defaultBaseUrl?: string; defaultModel?: string };
 type AsrConfig = { id: number | string; name: string; apiType: string; baseUrl?: string; resourceId?: string; isActive?: number | boolean; hasApiKey?: boolean };
+type OperationFailure = { operation: string; error: unknown };
 
 const { get, post, put, del } = useApi();
+const access = useCoreConfigurationAccess();
 const configs = ref<AsrConfig[]>([]);
 const providers = ref<AsrProvider[]>([]);
 const loading = ref(false);
 const testingId = ref("");
+const configFailure = shallowRef<OperationFailure | null>(null);
 const dialogVisible = ref(false);
 const editingId = ref<number | string | null>(null);
 const saving = ref(false);
@@ -112,7 +130,11 @@ const recognizing = ref(false);
 const taskId = ref("");
 const taskStatus = ref("");
 const resultText = ref("");
+const recognitionFailure = shallowRef<OperationFailure | null>(null);
 let pollTimer: number | null = null;
+let collectionContext = "";
+let editorContext = "";
+let scopeRevision = 0;
 
 const form = reactive({
   name: "",
@@ -128,16 +150,26 @@ function isActive(row: AsrConfig) {
 }
 
 async function loadAll() {
+  if (loading.value) return;
+  const revision = scopeRevision;
   loading.value = true;
+  configFailure.value = null;
   try {
+    const context = await access.requireAccess();
+    if (revision !== scopeRevision) return;
+    const requestConfig = coreConfigurationRequestConfig(context);
     const [configData, providerData] = await Promise.all([
-      get<AsrConfig[]>("/api/asr/configs"),
-      get<AsrProvider[]>("/api/asr/providers"),
+      get<AsrConfig[]>("/api/asr/configs", undefined, requestConfig),
+      get<AsrProvider[]>("/api/asr/providers", undefined, requestConfig),
     ]);
+    if (revision !== scopeRevision) return;
+    collectionContext = context;
     configs.value = Array.isArray(configData) ? configData : [];
     providers.value = Array.isArray(providerData) ? providerData : [];
+  } catch (error) {
+    if (revision === scopeRevision) configFailure.value = { operation: "读取 ASR 配置", error };
   } finally {
-    loading.value = false;
+    if (revision === scopeRevision) loading.value = false;
   }
 }
 
@@ -153,12 +185,16 @@ function resetForm() {
 }
 
 function openCreate() {
+  configFailure.value = null;
+  editorContext = collectionContext;
   editingId.value = null;
   resetForm();
   dialogVisible.value = true;
 }
 
 function openEdit(row: AsrConfig) {
+  configFailure.value = null;
+  editorContext = collectionContext;
   editingId.value = row.id;
   Object.assign(form, {
     name: row.name || "",
@@ -178,57 +214,92 @@ function applyProviderDefaults(id: string) {
   form.resourceId = p.defaultModel || form.resourceId;
 }
 
-async function save() {
+function save() {
   if (!form.name.trim() || !form.apiType.trim()) {
     ElMessage.warning("请填写名称和 Provider");
     return;
   }
-  saving.value = true;
-  try {
-    const payload: Record<string, unknown> = {
-      name: form.name.trim(),
-      apiType: form.apiType,
-      baseUrl: form.baseUrl.trim(),
-      resourceId: form.resourceId.trim(),
-      isActive: form.activateAfterSave ? 1 : 0,
-    };
-    if (form.apiKey.trim()) payload.apiKey = form.apiKey.trim();
-    if (editingId.value != null) {
-      await put(`/api/asr/configs/${editingId.value}`, payload);
-      if (form.activateAfterSave) await post(`/api/asr/configs/${editingId.value}/activate`);
-    } else {
-      const created = await post<any>("/api/asr/configs", payload);
-      if (form.activateAfterSave && created?.id != null) await post(`/api/asr/configs/${created.id}/activate`);
-    }
-    dialogVisible.value = false;
-    ElMessage.success("ASR 配置已保存");
-    await loadAll();
-  } finally {
-    saving.value = false;
-  }
+  const id = editingId.value;
+  const payload = {
+    name: form.name.trim(),
+    apiType: form.apiType,
+    baseUrl: form.baseUrl.trim(),
+    resourceId: form.resourceId.trim(),
+    isActive: form.activateAfterSave ? 1 : 0,
+    ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+  };
+  return writeConfiguration(editorContext, "保存 ASR 配置", "ASR 配置已保存", (requestConfig) =>
+    id == null ? post("/api/asr/configs", payload, requestConfig) : put(`/api/asr/configs/${id}`, payload, requestConfig),
+  );
 }
 
-async function activate(row: AsrConfig) {
-  await post(`/api/asr/configs/${row.id}/activate`);
-  ElMessage.success("ASR 配置已启用");
-  await loadAll();
+function activate(row: AsrConfig) {
+  return writeConfiguration(collectionContext, "启用 ASR 配置", "ASR 配置已启用", (requestConfig) =>
+    post(`/api/asr/configs/${row.id}/activate`, undefined, requestConfig),
+  );
 }
 
 async function testConfig(row: AsrConfig) {
+  if (testingId.value) return;
+  const revision = scopeRevision;
+  const context = collectionContext;
   testingId.value = String(row.id);
+  configFailure.value = null;
   try {
-    await post(`/api/asr/configs/${row.id}/test`);
-    ElMessage.success("ASR 连接测试通过");
+    await access.requireAccess(context);
+    if (revision !== scopeRevision) return;
+    await post(`/api/asr/configs/${row.id}/test`, undefined, coreConfigurationRequestConfig(context));
+    if (revision === scopeRevision) ElMessage.success("ASR 配置检查通过");
+  } catch (error) {
+    if (revision === scopeRevision) configFailure.value = { operation: "检查 ASR 配置", error };
   } finally {
-    testingId.value = "";
+    if (revision === scopeRevision) testingId.value = "";
   }
 }
 
-async function remove(row: AsrConfig) {
-  await ElMessageBox.confirm(`确定删除 ASR 配置“${row.name}”吗？`, "删除配置", { type: "warning" });
-  await del(`/api/asr/configs/${row.id}`);
-  ElMessage.success("ASR 配置已删除");
-  await loadAll();
+function remove(row: AsrConfig) {
+  return writeConfiguration(collectionContext, "删除 ASR 配置", "ASR 配置已删除", (requestConfig) =>
+    del(`/api/asr/configs/${row.id}`, requestConfig), `确定删除 ASR 配置“${row.name}”吗？`,
+  );
+}
+
+async function confirmRemoval(message: string) {
+  try {
+    await ElMessageBox.confirm(message, "删除配置", { type: "warning" });
+    return true;
+  } catch (error) {
+    if (error === "cancel" || error === "close") return false;
+    throw error;
+  }
+}
+
+async function writeConfiguration(
+  context: string,
+  operation: string,
+  success: string,
+  request: (config: ReturnType<typeof coreConfigurationRequestConfig>) => Promise<unknown>,
+  confirmation?: string,
+) {
+  if (saving.value || loading.value) return;
+  const revision = scopeRevision;
+  saving.value = true;
+  try {
+    if (confirmation && !(await confirmRemoval(confirmation))) return;
+    if (revision !== scopeRevision) return;
+    configFailure.value = null;
+    await access.requireAccess(context);
+    if (revision !== scopeRevision) return;
+    await request(coreConfigurationRequestConfig(context));
+    if (revision !== scopeRevision) return;
+    dialogVisible.value = false;
+    form.apiKey = "";
+    ElMessage.success(success);
+    await loadAll();
+  } catch (error) {
+    if (revision === scopeRevision) configFailure.value = { operation, error };
+  } finally {
+    if (revision === scopeRevision) saving.value = false;
+  }
 }
 
 function onAudioSelected(event: Event) {
@@ -237,61 +308,122 @@ function onAudioSelected(event: Event) {
 }
 
 async function recognize() {
-  if (!audioFile.value) return;
+  const audio = audioFile.value;
+  if (!audio || recognizing.value) return;
+  const selectedLanguage = language.value;
+  const revision = scopeRevision;
   recognizing.value = true;
   taskId.value = "";
   taskStatus.value = "";
   resultText.value = "";
-  stopPolling();
+  recognitionFailure.value = null;
+  let operation = "确认识别权限";
   try {
-    const uploadForm = new FormData();
-    uploadForm.append("audio", audioFile.value);
-    const upload = await apiClient.post("/api/asr/upload", uploadForm, { headers: { "Content-Type": "multipart/form-data" } });
-    const audioUrl = String(upload.data?.url || "");
-    if (!audioUrl) throw new Error("后端未返回音频地址");
+    const context = await access.requireAccess();
+    if (revision !== scopeRevision) return;
+    const requestConfig = coreConfigurationRequestConfig(context);
+    const multipartConfig = { headers: { ...requestConfig.headers, "Content-Type": "multipart/form-data" } };
 
+    operation = "上传音频";
+    const uploadForm = new FormData();
+    uploadForm.append("audio", audio);
+    const upload = await apiClient.post("/api/asr/upload", uploadForm, multipartConfig);
+    if (revision !== scopeRevision) return;
+    const audioUrl = upload.data?.url;
+    if (typeof audioUrl !== "string" || !audioUrl) throw new Error("后端未返回音频地址", { cause: upload.data });
+
+    operation = "提交识别任务";
+    await access.requireAccess(context);
+    if (revision !== scopeRevision) return;
     const submitForm = new FormData();
     submitForm.append("audioUrl", audioUrl);
-    if (language.value) submitForm.append("language", language.value);
-    const submit = await apiClient.post("/api/asr/submit", submitForm, { headers: { "Content-Type": "multipart/form-data" } });
-    taskId.value = String(submit.data?.taskId || "");
-    if (!taskId.value) throw new Error("后端未返回 ASR 任务 ID");
+    if (selectedLanguage) submitForm.append("language", selectedLanguage);
+    const submit = await apiClient.post("/api/asr/submit", submitForm, multipartConfig);
+    if (revision !== scopeRevision) return;
+    const submittedTaskId = submit.data?.taskId;
+    if (typeof submittedTaskId !== "string" || !submittedTaskId) throw new Error("后端未返回 ASR 任务 ID", { cause: submit.data });
+    taskId.value = submittedTaskId;
     taskStatus.value = "processing";
-    await pollResult();
-    pollTimer = window.setInterval(pollResult, 2000);
-  } catch (error: any) {
-    ElMessage.error(error?.message || "ASR 识别失败");
-    recognizing.value = false;
+    await pollResult(revision, context);
+  } catch (error) {
+    if (revision === scopeRevision) {
+      recognitionFailure.value = { operation, error };
+      recognizing.value = false;
+    }
   }
 }
 
-async function pollResult() {
-  if (!taskId.value) return;
+async function pollResult(revision: number, context: string) {
+  if (revision !== scopeRevision) return;
   try {
-    const data = await get<any>("/api/asr/query", { taskId: taskId.value });
-    taskStatus.value = String(data?.status || taskStatus.value || "processing");
-    if (data?.result) resultText.value = String(data.result);
-    if (["success", "completed", "failed", "error"].includes(taskStatus.value.toLowerCase())) {
-      stopPolling();
+    await access.requireAccess(context);
+    if (revision !== scopeRevision) return;
+    const data = await get<{ status: string; result?: string }>("/api/asr/query", { taskId: taskId.value }, coreConfigurationRequestConfig(context));
+    if (revision !== scopeRevision) return;
+    if (typeof data?.status !== "string" || !data.status) throw new Error("后端未返回识别任务状态", { cause: data });
+    taskStatus.value = data.status;
+    if (typeof data.result === "string") resultText.value = data.result;
+    const status = data.status.toLowerCase();
+    if (status === "success" || status === "completed") {
       recognizing.value = false;
-      if (["success", "completed"].includes(taskStatus.value.toLowerCase())) ElMessage.success("ASR 识别完成");
+      ElMessage.success("ASR 识别完成");
+      return;
     }
+    if (status === "failed" || status === "error") {
+      recognitionFailure.value = { operation: "识别任务", error: data };
+      recognizing.value = false;
+      return;
+    }
+    pollTimer = window.setTimeout(() => {
+      pollTimer = null;
+      void pollResult(revision, context);
+    }, 2000);
   } catch (error) {
-  console.error("[original-error]", error);
-stopPolling();
-    recognizing.value = false;
+    if (revision === scopeRevision) {
+      recognitionFailure.value = { operation: "查询识别结果", error };
+      recognizing.value = false;
+    }
   }
 }
 
 function stopPolling() {
   if (pollTimer != null) {
-    window.clearInterval(pollTimer);
+    window.clearTimeout(pollTimer);
     pollTimer = null;
   }
 }
 
-onMounted(loadAll);
-onBeforeUnmount(stopPolling);
+function onScopeChange() {
+  scopeRevision++;
+  stopPolling();
+  collectionContext = "";
+  editorContext = "";
+  configs.value = [];
+  providers.value = [];
+  loading.value = false;
+  saving.value = false;
+  testingId.value = "";
+  recognizing.value = false;
+  taskId.value = "";
+  taskStatus.value = "";
+  resultText.value = "";
+  recognitionFailure.value = null;
+  dialogVisible.value = false;
+  form.apiKey = "";
+  void loadAll();
+}
+
+onMounted(() => {
+  window.addEventListener("amitia:runtime-connection-changed", onScopeChange);
+  window.addEventListener("amitia:execution-scope-changed", onScopeChange);
+  void loadAll();
+});
+onBeforeUnmount(() => {
+  scopeRevision++;
+  stopPolling();
+  window.removeEventListener("amitia:runtime-connection-changed", onScopeChange);
+  window.removeEventListener("amitia:execution-scope-changed", onScopeChange);
+});
 </script>
 
 <style scoped>
@@ -299,4 +431,5 @@ onBeforeUnmount(stopPolling);
 .toolbar { display: flex; gap: 8px; margin-bottom: 14px; }
 .recognition-card { margin-top: 18px; }
 .file-name { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 13px; }
+.error-detail { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 </style>

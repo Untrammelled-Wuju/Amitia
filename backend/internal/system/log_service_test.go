@@ -1,12 +1,76 @@
 package system
 
 import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/u-ai/backend/internal/auth"
+	"github.com/u-ai/backend/pkg/app"
 )
+
+func TestLogsFileEndpointPreservesFilesystemFailure(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("AMITIA_LOG_DIR", directory)
+	const contents = "test log\n"
+	if err := os.WriteFile(filepath.Join(directory, "app.log"), []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "empty.log"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(directory, "directory.log"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, missingError := os.Lstat(filepath.Join(directory, "missing.log"))
+	svc := newSetupServiceTest(t)
+	var actor *auth.ActorContext
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("actorContext", actor)
+		c.Next()
+	})
+	RegisterSystemRouter(router.Group("/api"), &app.AppContext{DB: svc.db}, svc, nil, nil, nil, nil, nil, nil, nil, nil)
+	get := func(name string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/logs/files/"+name, nil))
+		return recorder
+	}
+	if got := get("missing.log"); got.Code != http.StatusForbidden || strings.Contains(got.Body.String(), directory) {
+		t.Fatalf("unauthorized read: status=%d body=%s", got.Code, got.Body.String())
+	}
+	actor = &auth.ActorContext{PrincipalType: auth.PrincipalLocalUI, Permissions: []string{auth.PermSystemAdmin}, IsLocalTrusted: true}
+	if got := get("app.log"); got.Code != http.StatusOK || got.Body.String() != contents {
+		t.Fatalf("read: status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := get("empty.log"); got.Code != http.StatusOK || got.Body.Len() != 0 {
+		t.Fatalf("empty file: status=%d body=%s", got.Code, got.Body.String())
+	}
+	for _, tc := range []struct {
+		name string
+		code int
+		err  error
+	}{
+		{"missing.log", http.StatusNotFound, missingError},
+		{"directory.log", http.StatusForbidden, os.ErrPermission},
+		{"..%5Coutside.log", http.StatusBadRequest, errInvalidLogFileName},
+	} {
+		got := get(tc.name)
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(got.Body.Bytes(), &failure); err != nil || got.Code != tc.code || failure.Error != tc.err.Error() {
+			t.Errorf("%s: status=%d body=%s want=%v decode=%v", tc.name, got.Code, got.Body.String(), tc.err, err)
+		}
+	}
+}
 
 func TestLogServicesUseRuntimeDirectory(t *testing.T) {
 	root := t.TempDir()
@@ -35,8 +99,8 @@ func TestLogServicesUseRuntimeDirectory(t *testing.T) {
 	if len(s.GetLogsPromptTraces(10)["traces"].([]interface{})) != 1 {
 		t.Fatal("spaced JSON prompt trace was lost")
 	}
-	if s.GetLogsFileContent("app.log") != content {
-		t.Fatal("file content missing")
+	if got, err := s.GetLogsFileContent("app.log"); err != nil || got != content {
+		t.Fatalf("file content=%q err=%v", got, err)
 	}
 }
 
@@ -70,13 +134,13 @@ func TestLogFilePreviewReadsBoundedTailAndRejectsTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &service{}
-	preview := s.GetLogsFileContent("large.log")
-	if len(preview) > 50000 || !strings.HasSuffix(preview, "latest entry\n") {
-		t.Fatal("preview did not use bounded tail")
+	preview, err := s.GetLogsFileContent("large.log")
+	if err != nil || len(preview) > 50000 || !strings.HasSuffix(preview, "latest entry\n") {
+		t.Fatalf("preview did not use bounded tail: size=%d err=%v", len(preview), err)
 	}
 	for _, name := range []string{"..", "../outside.log", `..\outside.log`, ""} {
-		if s.GetLogsFileContent(name) != "Invalid log file name" {
-			t.Fatalf("unsafe name accepted: %q", name)
+		if _, err := s.GetLogsFileContent(name); !errors.Is(err, errInvalidLogFileName) {
+			t.Fatalf("unsafe name %q: err=%v", name, err)
 		}
 	}
 }

@@ -63,12 +63,13 @@ func (r *executeRuntime) Closed() bool {
 }
 
 type executeSpawner struct {
-	mu     sync.Mutex
-	calls  int
-	fail   error
-	block  bool
-	last   *executeRuntime
-	handle RuntimeHandle
+	mu        sync.Mutex
+	calls     int
+	fail      error
+	block     bool
+	spawnGate <-chan struct{}
+	last      *executeRuntime
+	handle    RuntimeHandle
 }
 
 func (s *executeSpawner) Spawn(ctx context.Context, metadata Metadata) (RuntimeHandle, error) {
@@ -76,8 +77,12 @@ func (s *executeSpawner) Spawn(ctx context.Context, metadata Metadata) (RuntimeH
 	s.calls++
 	block := s.block
 	fail := s.fail
+	spawnGate := s.spawnGate
 	handle := s.handle
 	s.mu.Unlock()
+	if spawnGate != nil {
+		<-spawnGate
+	}
 	if block {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -278,6 +283,46 @@ func TestPluginExecuteDuplicateInFlight(t *testing.T) {
 		t.Fatalf("first request failed: %v", err)
 	}
 	executeLog(t, "in_flight rejected=ErrRequestInFlight invokes=1")
+}
+
+func TestPluginExecuteConcurrentActivationMerged(t *testing.T) {
+	gate := make(chan struct{})
+	spawner := &executeSpawner{spawnGate: gate}
+	installer := executeInstaller(t, spawner, true)
+	const workers = 20
+	done := make(chan error, workers)
+	for index := 0; index < workers; index++ {
+		go func(index int) {
+			_, err := installer.Execute(context.Background(), "plugin-0000", ExecuteRequest{
+				ID:      fmt.Sprintf("req-%02d", index),
+				Payload: []byte{byte(index)},
+			})
+			done <- err
+		}(index)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for spawner.Calls() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("activation never reached spawner")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(gate)
+	for index := 0; index < workers; index++ {
+		if err := <-done; err != nil {
+			t.Fatalf("worker %d: %v", index, err)
+		}
+	}
+	if spawner.Calls() != 1 {
+		t.Fatalf("spawn calls=%d want 1", spawner.Calls())
+	}
+	if spawner.Last().Invocations() != workers {
+		t.Fatalf("invocations=%d want %d", spawner.Last().Invocations(), workers)
+	}
+	if snapshot := installer.Snapshot(); snapshot.Processes != 1 || snapshot.Workers != 1 {
+		t.Fatalf("snapshot=%+v", snapshot)
+	}
+	t.Logf("m06-s10 concurrent workers=20 spawn_calls=1 invokes=20")
 }
 
 func TestPluginExecuteCanceledBeforeStart(t *testing.T) {

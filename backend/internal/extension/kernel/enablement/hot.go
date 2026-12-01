@@ -4,9 +4,14 @@ package enablement
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 var (
@@ -51,12 +56,23 @@ type HotRequest struct {
 	Profile  HotProfile
 }
 
+type HotGrant struct {
+	PluginID  string
+	Category  string
+	Reason    string
+	ExpiresAt time.Time
+	signature string
+}
+
 type HotResidency struct {
 	installer *Installer
 	policy    HotPolicy
 	mu        sync.Mutex
 	hot       map[string]HotRequest
 	denials   map[string]string
+	grants    map[string]HotGrant
+	grantKey  []byte
+	now       func() time.Time
 }
 
 func NewHotResidency(installer *Installer, policy HotPolicy) (*HotResidency, error) {
@@ -66,12 +82,109 @@ func NewHotResidency(installer *Installer, policy HotPolicy) (*HotResidency, err
 	if err := policy.Validate(); err != nil {
 		return nil, err
 	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("plugin hot: generate grant key: %w", err)
+	}
 	return &HotResidency{
 		installer: installer,
 		policy:    policy,
 		hot:       map[string]HotRequest{},
 		denials:   map[string]string{},
+		grants:    map[string]HotGrant{},
+		grantKey:  key,
+		now:       func() time.Time { return time.Now().UTC() },
 	}, nil
+}
+
+func (h *HotResidency) WithClock(now func() time.Time) *HotResidency {
+	if h != nil && now != nil {
+		h.now = now
+	}
+	return h
+}
+
+func (h *HotResidency) grantSignature(grant HotGrant) string {
+	mac := hmac.New(sha256.New, h.grantKey)
+	mac.Write([]byte(grant.PluginID))
+	mac.Write([]byte{0})
+	mac.Write([]byte(grant.Category))
+	mac.Write([]byte{0})
+	mac.Write([]byte(grant.Reason))
+	mac.Write([]byte{0})
+	mac.Write([]byte(grant.ExpiresAt.UTC().Format(time.RFC3339Nano)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (h *HotResidency) IssueGrant(pluginID, category, reason string, ttl time.Duration) (HotGrant, error) {
+	if h == nil {
+		return HotGrant{}, fmt.Errorf("%w: residency is nil", ErrHotInvalid)
+	}
+	if pluginID == "" || category == "" || reason == "" || ttl <= 0 {
+		return HotGrant{}, fmt.Errorf("%w: plugin, category, reason and positive ttl are required", ErrHotInvalid)
+	}
+	grant := HotGrant{
+		PluginID:  pluginID,
+		Category:  category,
+		Reason:    reason,
+		ExpiresAt: h.now().UTC().Add(ttl),
+	}
+	grant.signature = h.grantSignature(grant)
+	return grant, nil
+}
+
+func (h *HotResidency) validateGrant(grant HotGrant) error {
+	if grant.PluginID == "" || grant.Category == "" || grant.Reason == "" || grant.ExpiresAt.IsZero() {
+		return fmt.Errorf("%w: incomplete hot grant", ErrHotDenied)
+	}
+	expected := h.grantSignature(grant)
+	if !hmac.Equal([]byte(expected), []byte(grant.signature)) {
+		return fmt.Errorf("%w: hot grant signature mismatch", ErrHotDenied)
+	}
+	if !h.now().UTC().Before(grant.ExpiresAt.UTC()) {
+		return fmt.Errorf("%w: hot grant expired at %s", ErrHotDenied, grant.ExpiresAt.UTC().Format(time.RFC3339Nano))
+	}
+	return nil
+}
+
+func (h *HotResidency) AcquireWithGrant(ctx context.Context, request HotRequest, grant HotGrant) error {
+	if h == nil {
+		return fmt.Errorf("%w: residency is nil", ErrHotInvalid)
+	}
+	if request.PluginID != grant.PluginID || request.Category != grant.Category {
+		return h.deny(request.PluginID, "grant_scope_mismatch", nil)
+	}
+	if err := h.validateGrant(grant); err != nil {
+		return h.deny(request.PluginID, "grant_invalid", err)
+	}
+	request.Granted = true
+	if err := h.Acquire(ctx, request); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.grants[request.PluginID] = grant
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *HotResidency) Expire() int {
+	if h == nil {
+		return 0
+	}
+	now := h.now().UTC()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	expired := 0
+	for pluginID, grant := range h.grants {
+		if now.Before(grant.ExpiresAt.UTC()) {
+			continue
+		}
+		delete(h.hot, pluginID)
+		delete(h.grants, pluginID)
+		h.denials[pluginID] = "grant_expired"
+		expired++
+	}
+	return expired
 }
 
 func (h *HotResidency) deny(pluginID string, reason string, cause error) error {
@@ -146,6 +259,7 @@ func (h *HotResidency) IsHot(pluginID string) bool {
 	if h == nil {
 		return false
 	}
+	h.Expire()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, ok := h.hot[pluginID]
@@ -156,6 +270,7 @@ func (h *HotResidency) Len() int {
 	if h == nil {
 		return 0
 	}
+	h.Expire()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.hot)

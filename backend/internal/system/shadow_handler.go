@@ -1,13 +1,14 @@
 package system
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/mindruntime"
-	amitialog "log"
 )
 
 func (h *Handler) ShadowModeStatus(c *gin.Context) {
@@ -26,12 +27,32 @@ func validShadowPhase(raw string) (mindruntime.ShadowPhase, bool) {
 	return "", false
 }
 
+func readOptionalShadowBody[T any](c *gin.Context, target *T) error {
+	if c.Request.Body == nil || c.Request.Body == http.NoBody {
+		return nil
+	}
+	raw, err := c.GetRawData()
+	if err != nil || len(raw) == 0 {
+		return err
+	}
+	var body *T
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return err
+	}
+	if body == nil {
+		return errors.New("shadow request body must be a JSON object")
+	}
+	*target = *body
+	return nil
+}
+
 func (h *Handler) ShadowModeStart(c *gin.Context) {
 	var body struct {
 		Phase string `json:"phase"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		amitialog.Printf("[original-error] %v", err)
+	if err := readOptionalShadowBody(c, &body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 	if body.Phase == "" {
 		body.Phase = string(mindruntime.ShadowPhaseInteraction)
@@ -188,8 +209,9 @@ func (h *Handler) ShadowModeLoadSim(c *gin.Context) {
 		SustainedRPS    int    `json:"sustainedRps"`
 		BurstRate       int    `json:"burstRate"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		amitialog.Printf("[original-error] %v", err)
+	if err := readOptionalShadowBody(c, &body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 	cfg := mindruntime.DefaultLoadInjectorConfig()
 	if body.Profile != "" {

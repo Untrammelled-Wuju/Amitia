@@ -88,15 +88,23 @@ func (n *SSEUIHostNotifier) ExecuteAppearanceCommand(ctx context.Context, action
 		"platform":         string(selected.Platform),
 		"deviceId":         string(actor.DeviceID),
 	}
-	envelope := NewSSEEventEnvelope("ui_style_command", "com.amitia.builtin.uiagent", payload, 90*time.Second)
+	wait, cancel := context.WithTimeout(ctx, 85*time.Second)
+	defer cancel()
+	if err := wait.Err(); err != nil {
+		return nil, fmt.Errorf("appearance command response unavailable: %w", err)
+	}
+	deadline, _ := wait.Deadline()
+	envelope := NewSSEEventEnvelope("ui_style_command", "com.amitia.builtin.uiagent", payload, time.Until(deadline))
+	envelope.ExpiresAt = deadline.UTC().Format(time.RFC3339Nano)
 	envelopeMap := envelope.ToMap()
 	envelopeMap["hostClientId"] = selected.HostClientID
 	envelopeMap["hostSessionId"] = selected.HostSessionID
 	n.hub.SendToClient(selected.HostClientID, "ui_style_command", envelopeMap)
-	wait, cancel := context.WithTimeout(ctx, 85*time.Second)
-	defer cancel()
 	select {
 	case response := <-pending.responseCh:
+		if err := wait.Err(); err != nil {
+			return nil, fmt.Errorf("appearance command response unavailable: %w", err)
+		}
 		if response.Error != "" {
 			return nil, fmt.Errorf("appearance command failed: %s", response.Error)
 		}

@@ -12,6 +12,8 @@ import {
   captureStyleDocument,
   clearStylePatch,
   listStyleRules,
+  peekStyleHistory,
+  peekStyleTransaction,
   popStyleHistory,
   popStyleTransaction,
   pushStyleHistory,
@@ -32,8 +34,24 @@ import {
 import { applyStyleRuntime, applyStyleRules } from "./styleRuntime";
 import { inspectDomTargets } from "./styleEngine";
 import { normalizeStylePageId } from "./stylePage";
+import { diffStyleState, previewStyleCommand, validateStyleCommand, type StylePreview } from "./stylePreview";
+import { LayoutActivation } from "./layoutActivation";
 
 type Json = Record<string, unknown>;
+
+let styleCommandQueue: Promise<unknown> = Promise.resolve();
+
+function serializeStyleCommand<T>(run: () => Promise<T>): Promise<T> {
+  const queued = styleCommandQueue.then(run, run);
+  styleCommandQueue = queued;
+  return queued;
+}
+
+function requireStyleCommandDeadline(expiresAt?: number) {
+  if (expiresAt !== undefined && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) {
+    throw new Error(`style command expired (deadline: ${expiresAt})`);
+  }
+}
 
 function isRecord(value: unknown): value is Json {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -114,6 +132,15 @@ async function restore(snapshotValue: Json) {
     const media = mediaKey ? await readBackgroundHistoryMedia(mediaKey) : null;
     await background.replace(normalizeBackground(backgroundValue), media);
   }
+}
+
+async function restoreAfterFailure(previous: Json, error: unknown): Promise<never> {
+  try {
+    await restore(previous);
+  } catch (restoreError) {
+    throw new AggregateError([error, restoreError], "样式操作失败，且无法恢复原样式", { cause: error });
+  }
+  throw error;
 }
 
 function applyThemeChanges(changes: Json) {
@@ -258,18 +285,85 @@ function hasPartialReset(filters: StyleRuleFilters): boolean {
   );
 }
 
-export async function executeStyleCommand(
+export function executeStyleCommand(
   action: string,
   expectedRevision: number,
   changes: Json,
+  previewAction: "apply" | "reset" | "undo" = "apply",
+  expiresAt?: number,
 ): Promise<Record<string, unknown>> {
+  return serializeStyleCommand(() => runStyleCommand(action, expectedRevision, changes, previewAction, expiresAt));
+}
+
+async function runStyleCommand(
+  action: string,
+  expectedRevision: number,
+  changes: Json,
+  previewAction: "apply" | "reset" | "undo" = "apply",
+  expiresAt?: number,
+): Promise<Record<string, unknown>> {
+  requireStyleCommandDeadline(expiresAt);
   const revision = styleRevision.value;
-  if (expectedRevision > 0 && expectedRevision !== revision) {
+  const mutating = action === "apply" || action === "reset" || action === "undo";
+  if ((mutating || expectedRevision > 0) && expectedRevision !== revision) {
     throw new Error(`style revision conflict: expected ${expectedRevision}, current ${revision}`);
+  }
+  if (action === "preview" && previewAction === "undo") {
+    const transactionId = String(changes.transactionId ?? "").trim();
+    let patch = captureStyleDocument().patch;
+    let rules = listStyleRules({});
+    if (transactionId) {
+      rules = rules.filter((rule) => rule.transactionId !== transactionId);
+    } else {
+      const transaction = peekStyleTransaction();
+      if (transaction) {
+        rules = rules.filter((rule) => !transaction.ruleIds.includes(rule.id));
+      } else {
+        const snapshotValue = peekStyleHistory();
+        if (!snapshotValue) throw new Error("no style revision to undo");
+        patch = (snapshotValue.patch ?? {}) as StylePatch;
+        rules = Array.isArray(snapshotValue.rules) ? (snapshotValue.rules as StyleRule[]) : [];
+      }
+    }
+    const diff = diffStyleState({ revision, patch: stylePatch.value, rules: listStyleRules({}) }, { patch, rules });
+    const changed = diff.addedFields.length + diff.changedFields.length + diff.removedFields.length + diff.addedRules.length + diff.changedRules.length + diff.removedRules.length;
+    if (changed === 0) throw new Error("style undo preview has no changes");
+    return {
+      ok: true,
+      applied: false,
+      action: "undo",
+      revision: revision + 1,
+      expectedUiRevision: expectedRevision,
+      diff,
+      patch,
+      rules,
+    };
+  }
+  if (action === "preview") {
+    const preview = previewStyleCommand(previewAction, expectedRevision, changes, {
+      revision,
+      patch: stylePatch.value,
+      rules: listStyleRules({}),
+    });
+    return {
+      ok: true,
+      applied: false,
+      revision: preview.revision,
+      expectedUiRevision: expectedRevision,
+      action: previewAction,
+      diff: preview.diff,
+      patch: preview.patch,
+      rules: preview.rules,
+    };
+  }
+  if (mutating) {
+    const problems = validateStyleCommand(action, changes);
+    if (problems.length > 0) throw new Error(problems.join("; "));
   }
   const theme = useTheme();
   const background = useBackgroundPreference();
-  await Promise.all([theme.loadFromServer(), background.init()]);
+  await background.init();
+  requireStyleCommandDeadline(expiresAt);
   if (action === "inspect") {
     const scope = isRecord(changes.scope) ? changes.scope : {
       platform: changes.platform,
@@ -300,6 +394,7 @@ export async function executeStyleCommand(
     const hasThemeChanges = Object.keys(changes).some((key) => !["targets", "rules"].includes(key) && key !== "transactionId");
     if (inputs.length === 0 && !hasThemeChanges) throw new Error("style command is empty");
     const previous = await snapshot(revision);
+    requireStyleCommandDeadline(expiresAt);
     pushStyleHistory(previous);
     try {
       applyThemeChanges(changes);
@@ -333,14 +428,14 @@ export async function executeStyleCommand(
         ruleCount: rules.length,
       };
     } catch (error) {
-      await restore(previous);
-      throw error;
+      return restoreAfterFailure(previous, error);
     }
   }
   if (action === "reset") {
     const filters = readFilters(changes);
     if (hasPartialReset(filters) && !filters.source) filters.source = "ai";
     const previous = await snapshot(revision);
+    requireStyleCommandDeadline(expiresAt);
     pushStyleHistory(previous);
     try {
       if (hasPartialReset(filters)) {
@@ -367,14 +462,14 @@ export async function executeStyleCommand(
       applyStyleRuntime({}, []);
       return { ok: true, revision: nextRevision, previousRevision: revision, reset: true, partial: false };
     } catch (error) {
-      await restore(previous);
-      throw error;
+      return restoreAfterFailure(previous, error);
     }
   }
   if (action === "undo") {
     const transactionId = String(changes.transactionId ?? "").trim();
     if (transactionId) {
       const previous = await snapshot(revision);
+      requireStyleCommandDeadline(expiresAt);
       pushStyleHistory(previous);
       const result = removeStyleRules({ transactionId });
       const nextRevision = revision + 1;
@@ -390,9 +485,11 @@ export async function executeStyleCommand(
         changedRules: result.changedRules,
       };
     }
-    const transaction = popStyleTransaction();
+    const transaction = peekStyleTransaction();
     if (transaction) {
       const previous = await snapshot(revision);
+      requireStyleCommandDeadline(expiresAt);
+      popStyleTransaction();
       pushStyleHistory(previous);
       const result = removeStyleRules({ ruleIds: transaction.ruleIds });
       const nextRevision = revision + 1;
@@ -424,4 +521,65 @@ export async function executeStyleCommand(
     }
   }
   throw new Error(`unsupported style action: ${action}`);
+}
+
+export function commitStyleCommandPreview(
+  preview: Pick<StylePreview, "patch" | "rules" | "expectedUiRevision">,
+  expectedRevision: number,
+  expiresAt?: number,
+): Promise<Record<string, unknown>> {
+  return serializeStyleCommand(() => activateStyleCommandPreview(preview, expectedRevision, expiresAt));
+}
+
+async function activateStyleCommandPreview(
+  preview: Pick<StylePreview, "patch" | "rules" | "expectedUiRevision">,
+  expectedRevision: number,
+  expiresAt?: number,
+): Promise<Record<string, unknown>> {
+  requireStyleCommandDeadline(expiresAt);
+  if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+    throw new Error("style commit requires a positive expected revision");
+  }
+  if (preview.expectedUiRevision !== expectedRevision) {
+    throw new Error(`style preview was built for revision ${preview.expectedUiRevision}, commit asked for ${expectedRevision}`);
+  }
+  const revision = styleRevision.value;
+  if (expectedRevision !== revision) {
+    throw new Error(`style revision conflict: expected ${expectedRevision}, current ${revision}`);
+  }
+  const previous = captureStyleDocument();
+  let mutationStarted = false;
+  const activation = new LayoutActivation(
+    { revision, patch: previous.patch, rules: previous.rules as unknown as Record<string, unknown>[], schema: null },
+    {
+      apply: async (candidate) => {
+        requireStyleCommandDeadline(expiresAt);
+        mutationStarted = true;
+        replaceStyleDocument({ ...previous, revision: candidate.revision, patch: candidate.patch, rules: candidate.rules as unknown as StyleRule[] });
+        applyStyleRuntime(stylePatch.value, styleRules.value);
+      },
+      verify: (candidate) => (
+        styleRevision.value === candidate.revision &&
+        JSON.stringify(stylePatch.value) === JSON.stringify(candidate.patch) &&
+        JSON.stringify(styleRules.value) === JSON.stringify(candidate.rules)
+      ),
+      restore: async (snapshotValue) => {
+        if (!mutationStarted) return;
+        replaceStyleDocument({ ...previous, revision: snapshotValue.revision, patch: snapshotValue.patch, rules: snapshotValue.rules as unknown as StyleRule[] });
+        applyStyleRuntime(stylePatch.value, styleRules.value);
+      },
+    },
+  );
+  const result = await activation.activate(
+    { patch: preview.patch, rules: preview.rules as unknown as Record<string, unknown>[], schema: null },
+    revision,
+  );
+  return {
+    ok: true,
+    applied: true,
+    revision: result.revision,
+    previousRevision: result.previousRevision,
+    snapshotHash: result.snapshotHash,
+    ruleCount: preview.rules.length,
+  };
 }

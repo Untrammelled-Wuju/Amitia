@@ -13,6 +13,7 @@ type Role struct {
 	Avatar           string          `json:"avatar,omitempty"`
 	Description      string          `json:"description,omitempty"`
 	Disabled         bool            `json:"disabled,omitempty"`
+	IsDefault        bool            `json:"isDefault,omitempty"`
 	ID               string          `json:"id"`
 	Name             string          `json:"name"`
 	Revision         int64           `json:"revision"`

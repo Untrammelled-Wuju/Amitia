@@ -15,6 +15,9 @@ describe("owned memory lifecycle labels", () => {
   it("explains verification and retrieval scores", () => {
     expect(ownedMemoryVerificationLabel({ verifiedStatus: "user_corrected" })).toBe("用户已更正");
     expect(ownedMemoryVerificationLabel({ verifiedStatus: "disputed" })).toBe("有争议");
+    expect(ownedMemoryVerificationLabel({ verifiedStatus: "invalidated" })).toBe("已失效");
+    expect(ownedMemoryVerificationLabel({ verifiedStatus: "expired" })).toBe("已过期");
+    expect(ownedMemoryVerificationLabel({ verifiedStatus: "unverified" })).toBe("待确认");
     expect(ownedMemoryScoreSummary({ finalScore: .82, semanticScore: .73, keywordMatch: true, importance: .8, confidence: 1, strength: .68, validity: 1, verification: 1 })).toContain("关键词 命中");
     expect(ownedMemoryScoreSummary({ finalScore: .82, semanticScore: .73, keywordMatch: true, importance: .8, confidence: 1, strength: .68, validity: 1, verification: 1 })).toContain("时效 100");
   });

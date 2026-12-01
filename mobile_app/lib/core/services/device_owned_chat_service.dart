@@ -672,21 +672,34 @@ class DeviceOwnedChatService {
     }
   }
 
+  String _rememberRole(String value) {
+    if (_selectedRole != value) {
+      _selectedRole = value;
+      unawaited(_saveProviderState());
+    }
+    return value;
+  }
+
   String selectRole(String? requested) {
-    final selected =
-        (requested?.trim().isNotEmpty == true
-                ? requested
-                : policy?['selectedRole'] ?? _selectedRole)
-            .toString();
-    if (selected.isNotEmpty) {
-      if (!roles.any((role) => role['id'] == selected))
+    final explicit = requested?.trim() ?? '';
+    if (explicit.isNotEmpty) {
+      if (!roles.any((role) => role['id'] == explicit))
         throw StateError('所选角色不存在或已停用，请重新选择角色');
-      _selectedRole = selected;
-      return selected;
+      return _rememberRole(explicit);
+    }
+    for (final candidate in [
+      policy?['selectedRole'],
+      _selectedRole,
+    ]) {
+      final value = (candidate ?? '').toString().trim();
+      if (value.isNotEmpty && roles.any((role) => role['id'] == value)) {
+        return _rememberRole(value);
+      }
     }
     if (roles.isEmpty) throw StateError('没有可用角色，拒绝调用');
-    if (roles.length != 1) throw StateError('存在多个角色，请先选择角色');
-    return roles.single['id'].toString();
+    final defaults = roles.where((role) => role['isDefault'] == true).toList();
+    final fallback = defaults.length == 1 ? defaults.single : roles.first;
+    return _rememberRole(fallback['id'].toString());
   }
 
   String _localRequestId() =>

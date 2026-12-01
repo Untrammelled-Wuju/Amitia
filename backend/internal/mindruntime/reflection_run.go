@@ -30,6 +30,7 @@ type VerifiedMemory struct {
 	ID         string
 	Topic      string
 	Content    string
+	Tags       []string
 	Importance float64
 	CreatedAt  time.Time
 }
@@ -46,6 +47,7 @@ type ReflectionCandidate struct {
 	BeliefAdjustments  []BeliefAdjustment
 	RelationUpdates    []RelationNarrative
 	MemoryAbstractions []MemoryAbstraction
+	Proposals          []ImprovementProposal
 	EvidenceRefs       []string
 	Confidence         float64
 	CreatedAt          time.Time
@@ -72,9 +74,11 @@ type MemoryAbstraction struct {
 }
 
 type ReflectionRunConfig struct {
-	MinEvidenceForAdjustment int
-	MinConfidenceForAdopt    float64
-	MaxAbstractionsPerRun    int
+	MinEvidenceForAdjustment   int
+	MinConfidenceForAdopt      float64
+	MaxAbstractionsPerRun      int
+	EnableImprovementProposals bool
+	ImprovementProposalConfig  ImprovementProposalConfig
 }
 
 func DefaultReflectionRunConfig() ReflectionRunConfig {
@@ -109,6 +113,9 @@ func RunReflection(characterID string, evidence ReflectionEvidence, config Refle
 	totalOutputs := len(candidate.BeliefAdjustments) + len(candidate.RelationUpdates) + len(candidate.MemoryAbstractions)
 	if totalOutputs > 0 {
 		candidate.Confidence = computeReflectionConfidence(evidence, totalOutputs)
+	}
+	if config.EnableImprovementProposals {
+		candidate.Proposals = DeriveImprovementProposals(candidate, evidence, config.ImprovementProposalConfig)
 	}
 	return candidate
 }
@@ -208,6 +215,9 @@ func IsReflectionCandidateSignificant(candidate ReflectionCandidate, config Refl
 	if len(candidate.MemoryAbstractions) > 0 {
 		return true
 	}
+	if len(candidate.Proposals) > 0 {
+		return true
+	}
 	return false
 }
 
@@ -216,6 +226,7 @@ func MergeReflectionCandidates(candidates []ReflectionCandidate) ReflectionCandi
 		BeliefAdjustments:  make([]BeliefAdjustment, 0),
 		RelationUpdates:    make([]RelationNarrative, 0),
 		MemoryAbstractions: make([]MemoryAbstraction, 0),
+		Proposals:          make([]ImprovementProposal, 0),
 		EvidenceRefs:       make([]string, 0),
 	}
 	totalConf := 0.0
@@ -223,6 +234,7 @@ func MergeReflectionCandidates(candidates []ReflectionCandidate) ReflectionCandi
 		merged.BeliefAdjustments = append(merged.BeliefAdjustments, c.BeliefAdjustments...)
 		merged.RelationUpdates = append(merged.RelationUpdates, c.RelationUpdates...)
 		merged.MemoryAbstractions = append(merged.MemoryAbstractions, c.MemoryAbstractions...)
+		merged.Proposals = append(merged.Proposals, c.Proposals...)
 		merged.EvidenceRefs = append(merged.EvidenceRefs, c.EvidenceRefs...)
 		totalConf += c.Confidence
 	}
@@ -241,6 +253,7 @@ func MergeReflectionCandidates(candidates []ReflectionCandidate) ReflectionCandi
 		}
 	}
 	merged.EvidenceRefs = unique
+	merged.Proposals = MergeImprovementProposals(merged.Proposals)
 	return merged
 }
 

@@ -26,6 +26,8 @@ type ReflectionProcessInput struct {
 type ReflectionProcessResult struct {
 	Triggered     bool
 	TriggerKinds  []mindruntime.ReflectionTriggerKind
+	Suppressed    bool
+	TriggerReason string
 	CandidateID   string
 	Significant   bool
 	Approved      bool
@@ -152,6 +154,12 @@ func (s *ReflectionService) ProcessReflection(
 		nil,
 	)
 	state.Trigger = triggerResult.State
+
+	if triggerResult.Suppressed {
+		result.Suppressed = true
+		result.TriggerReason = triggerResult.Reason
+		return result, nil
+	}
 
 	if !triggerResult.Fired {
 		result.TriggerKinds = triggerResult.Kinds
@@ -285,12 +293,26 @@ func (s *ReflectionService) appendApprovedEvent(
 		RequestID:          input.Scope.RequestID,
 		Confidence:         candidate.Confidence,
 		MemoryAbstractions: make([]reflectionMemoryAbstractionPayload, 0, len(candidate.MemoryAbstractions)),
+		Proposals:          make([]reflectionImprovementProposalPayload, 0, len(candidate.Proposals)),
 	}
 	for _, ab := range candidate.MemoryAbstractions {
 		payload.MemoryAbstractions = append(payload.MemoryAbstractions, reflectionMemoryAbstractionPayload{
 			SourceIDs: ab.SourceIDs,
 			Topic:     ab.Topic,
 			Abstract:  ab.Abstract,
+		})
+	}
+	for _, proposal := range candidate.Proposals {
+		payload.Proposals = append(payload.Proposals, reflectionImprovementProposalPayload{
+			ID:           proposal.ID,
+			CandidateID:  proposal.CandidateID,
+			Kind:         string(proposal.Kind),
+			Subject:      proposal.Subject,
+			Action:       proposal.Action,
+			Summary:      proposal.Summary,
+			EvidenceRefs: proposal.EvidenceRefs,
+			Confidence:   proposal.Confidence,
+			Status:       string(proposal.Status),
 		})
 	}
 	payloadBytes, err := json.Marshal(payload)
@@ -319,12 +341,25 @@ func (s *ReflectionService) appendApprovedEvent(
 }
 
 type reflectionCandidateApprovedPayload struct {
-	CandidateID        string                               `json:"candidateId"`
-	CharacterID        string                               `json:"characterId"`
-	ConversationID     string                               `json:"conversationId"`
-	RequestID          string                               `json:"requestId"`
-	Confidence         float64                              `json:"confidence"`
-	MemoryAbstractions []reflectionMemoryAbstractionPayload `json:"memoryAbstractions"`
+	CandidateID        string                                 `json:"candidateId"`
+	CharacterID        string                                 `json:"characterId"`
+	ConversationID     string                                 `json:"conversationId"`
+	RequestID          string                                 `json:"requestId"`
+	Confidence         float64                                `json:"confidence"`
+	MemoryAbstractions []reflectionMemoryAbstractionPayload   `json:"memoryAbstractions"`
+	Proposals          []reflectionImprovementProposalPayload `json:"proposals"`
+}
+
+type reflectionImprovementProposalPayload struct {
+	ID           string   `json:"id"`
+	CandidateID  string   `json:"candidateId"`
+	Kind         string   `json:"kind"`
+	Subject      string   `json:"subject"`
+	Action       string   `json:"action"`
+	Summary      string   `json:"summary"`
+	EvidenceRefs []string `json:"evidenceRefs"`
+	Confidence   float64  `json:"confidence"`
+	Status       string   `json:"status"`
 }
 
 type reflectionMemoryAbstractionPayload struct {

@@ -481,6 +481,7 @@ func DefaultTaskRuntimeConfig() TaskRuntimeConfig {
 
 type EnqueueTaskRequest struct {
 	DeduplicateOwnedRequest bool                           `json:"-"`
+	TaskRunID               string                         `json:"taskRunId,omitempty"`
 	TaskDefinitionID        string                         `json:"taskDefinitionId"`
 	ExtensionID             string                         `json:"extensionId"`
 	ModuleID                string                         `json:"moduleId"`

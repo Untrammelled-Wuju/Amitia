@@ -10,6 +10,7 @@ import '../artifact/artifact_providers.dart' show createAuthenticatedDio;
 import '../backend_connection/backend_connection_availability.dart';
 import '../backend_connection/backend_connection_config.dart';
 import '../backend_transport/providers/backend_transport_providers.dart';
+import '../errors/original_error.dart';
 import '../services/extension_service.dart';
 import '../services/mcp_interaction_events.dart';
 import '../services/providers.dart';
@@ -72,13 +73,14 @@ final mobileUIHostEventClientProvider = Provider<MobileUIHostEventClient?>((
   final client = MobileUIHostEventClient(
     config: availability.config,
     extensionService: ref.read(extensionServiceProvider),
-    applyStyleCommand: (action, expectedRevision, changes) {
+    applyStyleCommand: (action, expectedRevision, changes, expiresAt) {
       return ref
           .read(uiStyleCommandServiceProvider)
           .execute(
             action: action,
             expectedRevision: expectedRevision,
             changes: changes,
+            expiresAt: expiresAt,
           );
     },
     refreshConversations: () {
@@ -112,6 +114,7 @@ class MobileUIHostEventClient {
       String action,
       int expectedRevision,
       Map<String, dynamic> changes,
+      DateTime expiresAt,
     )
     applyStyleCommand,
     required void Function() refreshConversations,
@@ -135,6 +138,7 @@ class MobileUIHostEventClient {
     String action,
     int expectedRevision,
     Map<String, dynamic> changes,
+    DateTime expiresAt,
   )
   _applyStyleCommand;
   final void Function() _refreshConversations;
@@ -444,10 +448,13 @@ class MobileUIHostEventClient {
         ? rawChanges.cast<String, dynamic>()
         : <String, dynamic>{};
     try {
+      final expiresAtText = (envelope['expiresAt'] ?? '').toString();
+      final expiresAt = DateTime.parse(expiresAtText);
       final result = await _applyStyleCommand(
         action,
         expectedRevision,
         changes,
+        expiresAt,
       );
       await _extensionService.sendClientRuntimeResponse(
         commandId: commandId,
@@ -455,12 +462,12 @@ class MobileUIHostEventClient {
         hostSessionId: hostSessionId,
         result: result,
       );
-    } catch (error) {
+    } catch (error, stackTrace) {
       await _extensionService.sendClientRuntimeResponse(
         commandId: commandId,
         hostClientId: hostClientId,
         hostSessionId: hostSessionId,
-        error: error.toString(),
+        error: '${originalErrorText(error)}\n$stackTrace',
       );
     }
   }

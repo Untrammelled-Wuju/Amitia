@@ -43,7 +43,7 @@ type Service interface {
 	GetAuditSettings() map[string]interface{}
 	GetAuditStats() map[string]interface{}
 	GetAbout() map[string]interface{}
-	GetLogsFileContent(name string) string
+	GetLogsFileContent(name string) (string, error)
 	GetLogsFiles() map[string]interface{}
 	GetLogsModelErrors() map[string]interface{}
 	GetLogsPromptTraces(limit int) map[string]interface{}

@@ -66,6 +66,11 @@ function snapshot(generated: string) {
   };
 }
 
+function profileEnvelope(scope: "space" | "device", revision: number) {
+  const profile = { profileId: "default", name: "Default", selections: { "ui.theme": "fixture.theme" }, revision };
+  return { profile, scopeProfile: profile, scope, layers: [], scopeExists: true, context: { platform: "macos", deviceId: "device" } };
+}
+
 describe("extension snapshot refresh queue", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -95,5 +100,31 @@ describe("extension snapshot refresh queue", () => {
 
     expect(mocks.fetchUISnapshot).toHaveBeenCalledTimes(2);
     expect(store.snapshot?.generatedAt).toBe("after-event");
+  });
+
+  it("保存使用当前页面看到的版本，冲突后不重新取版本再提交", async () => {
+    const store = useExtensionUIStore();
+    const conflict = new Error("profile revision conflict");
+    mocks.fetchUIProfile.mockResolvedValueOnce(profileEnvelope("space", 4)).mockResolvedValue(profileEnvelope("space", 5));
+    mocks.updateUIProfile.mockRejectedValueOnce(conflict);
+    await store.loadProfileScope("space");
+    await expect(store.selectProvider("ui.theme", "next.theme")).rejects.toBe(conflict);
+    expect(mocks.fetchUIProfile).toHaveBeenCalledTimes(1);
+    expect(mocks.updateUIProfile).toHaveBeenCalledWith(expect.objectContaining({ revision: 4, selections: { "ui.theme": "next.theme" } }), expect.objectContaining({ scope: "space" }));
+    await expect(store.selectProvider("ui.theme", "next.theme")).rejects.toThrow();
+    expect(mocks.updateUIProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("配置层切换后，慢回执不会把页面切回旧层", async () => {
+    const store = useExtensionUIStore();
+    let finishSpace!: (result: ReturnType<typeof profileEnvelope>) => void;
+    mocks.fetchUIProfile.mockImplementationOnce(() => new Promise(resolve => { finishSpace = resolve; })).mockResolvedValueOnce(profileEnvelope("device", 7));
+    const space = store.loadProfileScope("space");
+    await vi.waitFor(() => expect(mocks.fetchUIProfile).toHaveBeenCalledTimes(1));
+    await store.loadProfileScope("device");
+    finishSpace(profileEnvelope("space", 5));
+    await space;
+    expect(store.profileScope).toBe("device");
+    expect(store.scopeProfile?.revision).toBe(7);
   });
 });

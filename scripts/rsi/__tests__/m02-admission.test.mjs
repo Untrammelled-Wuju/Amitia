@@ -57,8 +57,10 @@ import {
   ROUTE_CONFORMANCE_PACKAGE_DIR,
   ROUTE_CACHE_ENTRY_FILE,
   ROUTE_CACHE_PRODUCTION_SYMBOLS,
+  SANCTIONED_CONSUMER_PACKAGES,
   UNWIRED_SYMBOLS,
   WIRED_BY_ROUTE_CACHE,
+  isSanctionedConsumer,
   computeVerdict,
   invocationBridgeProblems,
   packageSources,
@@ -242,6 +244,7 @@ test('S01 的 InvocationID 传播链只在已冻结的桥接点被引用且门�
     'backend/internal/extension/kernel/capability/provider_invocation.go',
     'backend/internal/devicemesh/executionjournal/ledger.go',
     'backend/internal/devicemesh/executionjournal/ledger_test.go',
+    'backend/internal/devicemesh/executionjournal/ledger_unknown_rsi_trust_test.go',
     'backend/internal/extension/kernel/plugincontract/route_read_fallback.go',
     'backend/internal/extension/kernel/plugincontract/route_read_fallback_test.go',
     'backend/internal/devicemesh/executionjournal/effect_token_test.go',
@@ -282,6 +285,7 @@ test('S01 的结果分类只被 S02、S03、S04、S05 与 S07 消费', () => {
     'backend/internal/devicemesh/executionjournal/effect_token_test.go',
     'backend/internal/devicemesh/executionjournal/fault_matrix_test.go',
     'backend/internal/devicemesh/executionjournal/ledger_test.go',
+    'backend/internal/devicemesh/executionjournal/ledger_unknown_rsi_trust_test.go',
     'backend/internal/extension/kernel/plugincontract/route_read_fallback.go',
     'backend/internal/extension/kernel/plugincontract/route_read_fallback_test.go'
   ])
@@ -821,4 +825,51 @@ test('冻结扫描的正则对包外引用真的命中且守住标识符边界',
   writeFileSync(join(recoveryOut, 'recover.go'), 'package runtime\n\nvar _ = executionjournal.RecoverInFlight\n', 'utf8')
   const recoveryHits = scanRecoverySymbols(dir, ['RecoverInFlight'])
   assert.deepEqual(recoveryHits.map((hit) => hit.symbol), ['RecoverInFlight'])
+})
+
+test('T 系列 24 道可信边界门禁已登记且与卡登记表一致', () => {
+  const registered = GATES.filter((entry) => /^T\d\d_[A-Z0-9_]+$/.test(entry.id))
+  assert.equal(registered.length, 24)
+  const files = registered.map((entry) => entry.args[0])
+  assert.equal(new Set(files).size, 24)
+  for (const entry of registered) {
+    assert.equal(entry.command, 'node')
+    assert.equal(entry.cwd, '.')
+    assert.match(entry.file, /^t\d\d-s\d\d-[a-z0-9-]+\.log$/)
+    assert.ok(existsSync(join(repoRoot, entry.args[0])), `missing gate script ${entry.args[0]}`)
+  }
+  assert.deepEqual(registered.map((entry) => entry.id), [
+    'T01_TRUST_IDENTITY',
+    'T01_TRUST_IDENTITY_ATTACK',
+    'T02_AUDIT_CHAIN',
+    'T02_AUDIT_CHAIN_ATTACK',
+    'T03_HOST_ISOLATION',
+    'T03_HOST_ISOLATION_ATTACK',
+    'T04_SERVICE_GRAPH',
+    'T04_SERVICE_GRAPH_ATTACK',
+    'T05_PROVIDER_CATALOG',
+    'T05_PROVIDER_CATALOG_ATTACK',
+    'T06_HOSTAPI_MINIMAL',
+    'T06_HOSTAPI_MINIMAL_ATTACK',
+    'T07_LEDGER_OWNERSHIP',
+    'T07_LEDGER_OWNERSHIP_ATTACK',
+    'T08_RUNTIME_HEALTH',
+    'T08_RUNTIME_HEALTH_ATTACK',
+    'T09_PACKAGE_TRUST',
+    'T09_PACKAGE_TRUST_ATTACK',
+    'T10_DEVICE_OWNERSHIP',
+    'T10_DEVICE_OWNERSHIP_ATTACK',
+    'T11_RELEASE_UPDATE',
+    'T11_RELEASE_UPDATE_ATTACK',
+    'T12_STORAGE_BOUNDARY',
+    'T12_STORAGE_BOUNDARY_ATTACK'
+  ])
+})
+
+test('豁免消费者只允许 providerrouter，且不放过其他包', () => {
+  assert.deepEqual(SANCTIONED_CONSUMER_PACKAGES, ['backend/internal/extension/kernel/providerrouter/'])
+  assert.equal(isSanctionedConsumer('backend/internal/extension/kernel/providerrouter/router.go'), true)
+  assert.equal(isSanctionedConsumer('backend/internal/extension/kernel/plugincontract/service_graph.go'), false)
+  assert.equal(isSanctionedConsumer('backend/internal/extension/kernel/providerrouterx/router.go'), false)
+  assert.equal(isSanctionedConsumer('backend/cmd/server/router.go'), false)
 })

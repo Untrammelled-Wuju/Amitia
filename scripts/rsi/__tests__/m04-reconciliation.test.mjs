@@ -41,7 +41,7 @@ m04-s05 reconcile definite-failure state=not_delivered retryAllowed=true dispatc
 === RUN   TestReconcileListsOpenCases
 m04-s05 reconcile open-list open=2 scoped=1
 === RUN   TestReconcileConcurrentDispatchSendsOnce
-m04-s05 reconcile concurrent workers=8 dispatches=1 leaders=1 blocked=7
+m04-s05 reconcile concurrent workers=8 dispatches=1 leaders=1 blocked=7 delivered=0
 === RUN   TestReconcileDoesNotTouchKeyedLedger
 m04-s05 reconcile isolation ledger_rows=0 effect_rows=0 reconciliation_rows=1
 === RUN   TestReconcileKeepsErrorTextVerbatim
@@ -108,7 +108,7 @@ test('all thirteen evidence rows are parsed', () => {
   assert.deepEqual(rows.restart, ['true', 'needs_reconciliation', 1, 'true'])
   assert.deepEqual(rows['resolve-guard'], ['true', 'true'])
   assert.deepEqual(rows['definite-failure'], ['not_delivered', 'true', 2])
-  assert.deepEqual(rows.concurrent, [8, 1, 1, 7])
+  assert.deepEqual(rows.concurrent, [8, 1, 1, 7, 0])
   assert.deepEqual(rows.isolation, [0, 0, 1])
   assert.deepEqual(rows['invalid-requests'], [9, 0, 3])
   assert.equal(Object.keys(rows).length, RECONCILE_CASES.length)

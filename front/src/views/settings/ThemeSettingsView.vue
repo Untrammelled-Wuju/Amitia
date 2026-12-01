@@ -117,6 +117,10 @@ SPDX-License-Identifier: AGPL-3.0-only
         <el-button data-amitia-ui="settings.button" :loading="styleBusy" @click="undoStyle">撤销上次修改</el-button>
         <el-button data-amitia-ui="settings.button" type="primary" :loading="styleBusy" @click="resetStyle">恢复默认样式</el-button>
       </div>
+      <details v-if="styleFailure" role="alert">
+        <summary>样式操作失败，查看原始错误</summary>
+        <pre class="style-error">{{ originalErrorText(styleFailure.error) }}</pre>
+      </details>
     </el-card>
 
     <el-card shadow="never" class="section-card" data-amitia-ui="settings.card">
@@ -151,13 +155,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup lang="ts">
 import { Check } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
-import { ref } from "vue";
+import { ref, shallowRef } from "vue";
 import { useTheme } from "../../composables/useTheme";
 import CustomThemeSettings from "../../components/CustomThemeSettings.vue";
 import BackgroundSettings from "../../components/BackgroundSettings.vue";
 import ChatAppearanceSettings from "../../components/ChatAppearanceSettings.vue";
 import { executeStyleCommand } from "../../ui-runtime/styleCommand";
 import { styleRevision } from "../../ui-runtime/styleProfile";
+import { originalErrorText } from "../../runtime/original-error";
 
 const {
   state: themeState,
@@ -182,15 +187,17 @@ function sameAccent(left: string, right: string) {
 }
 
 const styleBusy = ref(false);
+const styleFailure = shallowRef<{ error: unknown } | null>(null);
 
 async function runStyleAction(action: "undo" | "reset") {
   if (styleBusy.value) return;
   styleBusy.value = true;
+  styleFailure.value = null;
   try {
     await executeStyleCommand(action, styleRevision.value, {});
     ElMessage.success(action === "undo" ? "已撤销上次样式修改" : "已恢复默认样式");
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "样式操作失败");
+    styleFailure.value = { error };
   } finally {
     styleBusy.value = false;
   }
@@ -217,6 +224,13 @@ function resetStyle() {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+.style-error {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .theme-preset-list {

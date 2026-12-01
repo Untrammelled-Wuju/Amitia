@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  SLO,
+  buildPlugins,
+  descriptorsOf,
+  measureCatalog,
+  measureFanout,
+  measureLongTask,
+  measureNavigation,
+  runBenchSuite,
+} from "../ui-runtime/pluginCatalogBench";
+import { PluginListChannel } from "../ui-runtime/pluginListWindow";
+
+describe("插件规模基准", () => {
+  it("100/1000/2000 fixture 规模正确", () => {
+    expect(buildPlugins(0)).toHaveLength(0);
+    expect(buildPlugins(100)).toHaveLength(100);
+    expect(buildPlugins(1000)).toHaveLength(1000);
+    expect(buildPlugins(2000)).toHaveLength(2000);
+    expect(() => buildPlugins(-1)).toThrow(/non-negative/);
+  });
+
+  it("插件 ID 唯一", () => {
+    const plugins = buildPlugins(2000);
+    expect(new Set(plugins.map((plugin) => plugin.pluginId)).size).toBe(2000);
+    expect(new Set(plugins.map((plugin) => plugin.route)).size).toBe(2000);
+  });
+
+  it("fixture 覆盖 schema 与模块两类入口", () => {
+    const plugins = buildPlugins(10);
+    expect(plugins.filter((plugin) => plugin.entryType === "schema_renderer")).toHaveLength(5);
+    expect(plugins.filter((plugin) => plugin.entryType === "web_module")).toHaveLength(5);
+  });
+
+  it("只有 web_module 生成惰性描述符", () => {
+    expect(descriptorsOf(buildPlugins(2000))).toHaveLength(1000);
+    expect(descriptorsOf(buildPlugins(0))).toHaveLength(0);
+  });
+
+  it("2000 个插件计划阶段零 import", () => {
+    const measurement = measureCatalog(2000);
+    expect(measurement.planned).toBe(1000);
+    expect(measurement.imported).toBe(0);
+  });
+
+  it("空目录窗口为空", () => {
+    expect(measureCatalog(0).windowItems).toBe(0);
+  });
+
+  it("窗口始终只取 20 条", () => {
+    expect(measureCatalog(100).windowItems).toBe(20);
+    expect(measureCatalog(1000).windowItems).toBe(20);
+    expect(measureCatalog(2000).windowItems).toBe(20);
+  });
+
+  it("计划 2000 条在 SLO 内", () => {
+    expect(measureCatalog(2000).planMs).toBeLessThanOrEqual(SLO.maxPlanMsFor2000);
+  });
+
+  it("路由表 2000 条命中全部目标", () => {
+    const measurement = measureNavigation(2000);
+    expect(measurement.lookups).toBe(10);
+    expect(measurement.hits).toBe(10);
+  });
+
+  it("导航平均耗时在 SLO 内", () => {
+    expect(measureNavigation(2000).averageUs).toBeLessThanOrEqual(SLO.maxNavigationAverageUs);
+  });
+
+  it("路由表构建时间可测", () => {
+    expect(measureNavigation(2000).buildMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("单页事件只投递该页监听器", () => {
+    const measurement = measureFanout(50, 20);
+    expect(measurement.deliveries).toBe(20);
+    expect(measurement.expectedDeliveries).toBe(20);
+    expect(measurement.totalMs).toBeLessThanOrEqual(SLO.maxFanoutMs);
+  });
+
+  it("扇出后订阅清零", () => {
+    const channel = new PluginListChannel();
+    for (let index = 0; index < 20; index += 1) channel.subscribe("page-0", () => undefined);
+    channel.publish({ pageIds: ["page-0"] });
+    channel.disposeAll();
+    expect(channel.listenerCount()).toBe(0);
+  });
+
+  it("超过 50ms 的任务被记为 Long Task", () => {
+    const measurement = measureLongTask(() => {
+      const start = Date.now();
+      while (Date.now() - start < 60) {
+        continue;
+      }
+    });
+    expect(measurement.longTasks).toBe(1);
+  });
+
+  it("轻任务不产生 Long Task", () => {
+    expect(measureLongTask(() => buildPlugins(1)).longTasks).toBe(0);
+  });
+
+  it("基准报告同时记录 SLO 与真实插件阻塞", () => {
+    const report = runBenchSuite();
+    expect(report.environment).toBe("node-simulated");
+    expect(report.catalog.map((entry) => entry.count)).toEqual([0, 100, 1000, 2000]);
+    expect(report.slo.noImports).toBe(true);
+    expect(report.slo.slice).toBe(true);
+    expect(report.slo.fanout).toBe(true);
+    expect(report.slo.longTaskFree).toBe(true);
+    expect(report.realPlugins).toEqual({ observed: 4, required: [1, 3, 5, 10], blocked: [5, 10] });
+  });
+
+  it("基准结果落盘为可审计工件", () => {
+    const report = runBenchSuite();
+    const target = resolve(process.cwd(), "..", "artifacts", "rsi", "m10-s07");
+    mkdirSync(target, { recursive: true });
+    writeFileSync(resolve(target, "bench.json"), `${JSON.stringify(report, null, 2)}\n`);
+    expect(report.catalog).toHaveLength(4);
+    expect(report.navigation).toHaveLength(4);
+  });
+});

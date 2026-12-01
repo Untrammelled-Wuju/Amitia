@@ -74,3 +74,49 @@ test('默认发布组定义覆盖 M01 十二步', () => {
   assert.equal(m01.steps[0], 'M01-S01')
   assert.equal(m01.steps[11], 'M01-S12')
 })
+
+test('G0-G7 发布组覆盖全部 452 项不重不漏且保留前置依赖', () => {
+  const loaded = loadGroups()
+  const releaseIds = ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']
+  const combined = []
+  for (const id of releaseIds) {
+    const item = findGroup(loaded, id)
+    combined.push(...item.steps)
+  }
+  assert.equal(combined.length, 452)
+  assert.equal(new Set(combined).size, 452)
+  assert.deepEqual(findGroup(loaded, 'G0').blockedBy, [])
+  assert.deepEqual(findGroup(loaded, 'G1').blockedBy, ['G0'])
+  assert.deepEqual(findGroup(loaded, 'G7').blockedBy, ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6'])
+})
+
+test('前置发布组未通过时阻塞后续发布组，通过时生成 §35.1 完整审核记录', () => {
+  const chained = {
+    digest: 'chained-digest',
+    groups: [
+      { id: 'G0', name: '底座', steps: ['A'], blockedBy: [] },
+      { id: 'G1', name: '业务', steps: ['B'], blockedBy: ['G0'] }
+    ]
+  }
+  const g1 = findGroup(chained, 'G1')
+  const blockedManifest = { steps: [receipt('A', logFile(), { status: 'IN_PROGRESS' }), receipt('B', logFile())] }
+  const blocked = evaluateGroup(blockedManifest, g1, chained)
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.blockedGroups.length, 1)
+  assert.equal(blocked.blockedGroups[0].group, 'G0')
+
+  const validManifest = { steps: [receipt('A', logFile()), receipt('B', logFile())] }
+  const passed = evaluateGroup(validManifest, g1, chained)
+  assert.equal(passed.ok, true)
+  const permit = buildPermit(passed, JSON.stringify(validManifest), chained, { sourceRevision: 'rev-1' })
+  for (const field of [
+    'groupId', 'orderedTaskIds', 'sourceRevision', 'artifactDigest', 'schemaDigest',
+    'baselineDigest', 'targetDeviceIds', 'approver', 'testReceipts',
+    'cutoverPlan', 'rollbackPlan', 'effectReconciliationPlan',
+    'approvedAt', 'activatedAt', 'healthProof'
+  ]) {
+    assert.ok(field in permit, `missing permit field ${field}`)
+  }
+  assert.equal(permit.groupId, 'G1')
+  assert.deepEqual(permit.orderedTaskIds, ['B'])
+})

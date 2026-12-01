@@ -5,6 +5,7 @@ import 'ui_provider.dart';
 import 'ui_runtime_controller.dart';
 import 'mobile_host_runtime_registry.dart';
 import 'mobile_ui_host_actions.dart';
+import 'mobile_page_failure_boundary.dart';
 import 'renderers/schema_provider_host.dart';
 import 'renderers/sandbox_web_provider_host.dart';
 import 'renderers/mobile_web_runtime_provider_host.dart';
@@ -53,6 +54,16 @@ class _UIProviderHostState extends ConsumerState<UIProviderHost> {
   }
 
   void _advanceFallback(Object error) {
+    MobilePageFailureJournal.record(
+      MobilePageFailureReceipt.capture(
+        pageKey: 'provider:${widget.providerId ?? widget.capability}',
+        capability: widget.capability,
+        providerId: widget.providerId ?? '',
+        phase: MobilePageFailurePhase.runtime,
+        error: error,
+        stack: StackTrace.current,
+      ),
+    );
     final snapshot = ref.read(effectiveUIRuntimeSnapshotProvider);
     final chain =
         snapshot?.fallbackChain(
