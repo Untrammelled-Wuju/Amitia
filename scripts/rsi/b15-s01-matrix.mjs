@@ -19,7 +19,7 @@ export const INVENTORY_FILE = 'backend/internal/extension/kernel/plugincontract/
 export const REFERENCE_ROOTS = ['backend/internal', 'backend/cmd']
 
 export const EXPECTED_SPECS = ['CoreMemorySearchSpec']
-export const UNWIRED_SYMBOLS = ['NewToolExposureManager', 'NewAgentContextBuilder']
+export const UNWIRED_SYMBOLS = ['NewAgentContextBuilder']
 export const ROUTE_FORBIDDEN_DOMAINS = ['tool', 'capability', 'tool-registry', 'tooling']
 
 export const SOURCE_GUARDS = [

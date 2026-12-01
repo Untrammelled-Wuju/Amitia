@@ -61,7 +61,7 @@ test('B15S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
   const coverage = coverageOf(scan)
   assert.ok(coverage.entries > 0)
   assert.equal(coverage.unmapped, coverage.unmappedReasons.length)
-  assert.ok(coverage.unmappedSymbols.includes('NewToolExposureManager'))
+  assert.ok(coverage.unmappedSymbols.includes('(*ToolExposureManager).SelectForTask'))
   for (const reason of coverage.unmappedReasons) assert.ok(reason.length > 0)
   assert.equal(scan.scannedFiles.length, card.anchors.length)
   for (const entry of scan.entries) {
