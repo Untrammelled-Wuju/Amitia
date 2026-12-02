@@ -75,3 +75,12 @@ func registerFeatureGateRoutes(apiGroup *gin.RouterGroup, engine *gin.Engine) {
 		})
 	})
 }
+
+func registerFeatureGateRSIRoutes(apiGroup *gin.RouterGroup, engine *gin.Engine, services *AppServices) {
+	registerFeatureGateRoutes(apiGroup, engine)
+	if !featuregate.Enabled(featuregate.NameRouteInventory) || services == nil || services.RSIRuntime == nil {
+		return
+	}
+	services.RSIRuntime.SetFeatureEnabledFunc(featuregate.Enabled)
+	registerRSIRoutes(apiGroup, services)
+}

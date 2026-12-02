@@ -203,6 +203,7 @@ type AppServices struct {
 	ChampionTable                *promotionlifecycle.ChampionTable
 	BreakerTable                 *promotionlifecycle.BreakerTable
 	MutationJournal              *chat.MutationJournal
+	RSIRuntime                   *rsiOrchestrator
 }
 
 type trackerTaskExperienceSource struct {
@@ -779,6 +780,7 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	championTable := promotionlifecycle.NewChampionTable()
 	breakerTable := promotionlifecycle.NewBreakerTable()
 	mutationJournal := chat.NewMutationJournal()
+	rsiRuntime := newRSIOrchestrator(ctx.DB, reflectionService, evolutionStore, evolutionWorkspace, championTable, breakerTable, mutationJournal, nil, workspaceService, kernelContainer)
 
 	defaultCharProvider := &defaultCharacterProvider{repo: charRepo}
 	resolver := interaction.NewScopeResolverWithDefaultChar(interaction.NewConversationScopeBindingLookup(ctx.DB), defaultCharProvider)
@@ -1219,6 +1221,7 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		ChampionTable:                championTable,
 		BreakerTable:                 breakerTable,
 		MutationJournal:              mutationJournal,
+		RSIRuntime:                   rsiRuntime,
 		GameMode:                     gameModeService,
 	}
 	if services.AgentPlatform != nil && services.KernelContainer != nil {

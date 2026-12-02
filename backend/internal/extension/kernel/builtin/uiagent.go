@@ -29,6 +29,7 @@ func BuildUIAgentExtension(version string) Definition {
 		},
 		Version:         ver,
 		ManifestVersion: 1,
+		Metadata:        map[string]any{"system.defaultEnabled": true},
 		Domain:          domain.ExtensionDomainGeneral,
 		Placement:       domain.ExtensionPlacementCloud,
 		Publisher: domain.PublisherReference{

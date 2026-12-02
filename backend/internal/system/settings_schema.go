@@ -115,6 +115,10 @@ func validateAppSettings(settings map[string]string) (map[string]string, error) 
 	return normalized, nil
 }
 
+func ValidateAppSetting(key, value string) (string, error) {
+	return validateAppSetting(key, value)
+}
+
 func validateAppSetting(key, value string) (string, error) {
 	if strings.TrimSpace(key) == "" {
 		return "", fmt.Errorf("配置项名称不能为空")

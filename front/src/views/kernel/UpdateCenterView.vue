@@ -36,6 +36,7 @@
     </div>
 
     <PromotionStatusPanel :status="promotionSnapshot" />
+    <RsiControlPanel @updated="onRSIStatusUpdated" />
 
     <el-card v-if="updateMeta" class="update-info-card">
       <template #header>
@@ -214,6 +215,8 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { Refresh } from "@element-plus/icons-vue";
 import ExtensionPageHeader from "../extensions/components/ExtensionPageHeader.vue";
 import PromotionStatusPanel from "./PromotionStatusPanel.vue";
+import RsiControlPanel from "./RsiControlPanel.vue";
+import type { RSIStatusResponse } from "./rsi-api";
 import type { PromotionSnapshotInput } from "./promotion-status";
 import {
   cancelExtensionUpdateDownload,
@@ -254,6 +257,11 @@ const preview = ref<PackageImportPreview | null>(null);
 const confirmed = ref(false);
 const operation = ref<PackageOperation | null>(null);
 const versions = ref<PackageVersion[]>([]);
+const rsiStatus = ref<RSIStatusResponse | null>(null);
+
+function onRSIStatusUpdated(next: RSIStatusResponse) {
+  rsiStatus.value = next;
+}
 
 const isDownloadActive = computed(() =>
   download.value ? ["pending", "downloading", "paused"].includes(download.value.status) : false
@@ -265,7 +273,36 @@ const downloadPercent = computed(() => {
 });
 
 const promotionSnapshot = computed<PromotionSnapshotInput | null>(() => {
-  if (!selectedExtension.value) return null;
+  if (!selectedExtension.value) {
+    const live = rsiStatus.value;
+    if (!live) return null;
+    const latestCycle = live.cycleHistory?.[live.cycleHistory.length - 1];
+    const champion = live.champions?.[0];
+    return {
+      goal: latestCycle?.targetId || champion?.ID || "core.strategy",
+      targetMode: "自动",
+      capabilityId: latestCycle?.targetKind || "strategy",
+      version: latestCycle?.champion?.Version || champion?.Version || "1.0.0",
+      submitterId: "planner",
+      publisherId: "local-operator",
+      approverId: "local-operator",
+      evidenceDigest: latestCycle?.evaluationDigest || champion?.Digest || "",
+      receiptCount: live.cycleHistory?.length || 0,
+      candidateId: latestCycle?.candidateId || "",
+      candidateVersion: latestCycle?.champion?.Version || "",
+      championId: champion?.ID || "",
+      championVersion: champion?.Version || "",
+      rolledBack: live.openBreakerCount > 0,
+      rollbackDigest: champion?.Digest || "",
+      events: (live.cycleHistory || []).map((cycle, index) => ({
+        sequence: index + 1,
+        stage: cycle.promoted ? "full" : "rejected",
+        state: cycle.promoted ? "full" : "rejected",
+        digest: cycle.evaluationDigest,
+        percentage: cycle.promoted ? 100 : 0,
+      })),
+    };
+  }
   const active = versions.value.find((item) => item.active) ?? null;
   const candidate = versions.value.find((item) => !item.active) ?? null;
   const rollbackStep = String(operation.value?.currentStep || "");

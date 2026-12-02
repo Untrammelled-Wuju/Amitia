@@ -47,7 +47,7 @@ test('B19S01 证据行与守卫数量固定', () => {
   assert.equal(SOURCE_GUARDS.length, 8)
   assert.equal(ABSENT_GUARDS.length, 3)
   assert.equal(WIRING_POINTS.length, 6)
-  assert.equal(TEST_ONLY_SYMBOLS.length, 7)
+  assert.equal(TEST_ONLY_SYMBOLS.length, 6)
   assert.deepEqual(ACQUISITION_TOOL_IDS, ['acquisition/capability/find', 'acquisition/capability/acquire'])
   assert.deepEqual(ACQUISITION_MODEL_NAMES, ['find_capability', 'acquire_capability'])
 })

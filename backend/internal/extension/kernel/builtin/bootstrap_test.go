@@ -6,6 +6,14 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
 )
 
+func TestBrowserAndUIAgentDefaultEnabledAndOptional(t *testing.T) {
+	for _, def := range []Definition{BuildBrowserExtension("1.0.0"), BuildUIAgentExtension("1.0.0")} {
+		if !def.ShouldEnable() || def.Required || !def.DisableAllowed {
+			t.Fatalf("%s must be enabled by default and remain optional", def.Extension.ID)
+		}
+	}
+}
+
 func TestShouldRetireBuiltinOnlyTargetsExplicitlyRetiredCoreExtension(t *testing.T) {
 	active := map[domain.ExtensionID]struct{}{}
 	if shouldRetireBuiltin("com.amitia/active-task", active) {

@@ -130,6 +130,9 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 		if errors.Is(err, business.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			result.Outcome = interaction.OutcomeCancelled
 		}
+		if r.services.RSIRuntime != nil {
+			r.services.RSIRuntime.ObserveChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: req.CharacterID, ConversationID: req.ConversationID}, req.RequestID, req.Message, err)
+		}
 		return result, err
 	}
 	if tracker := r.services.WorkbenchTaskTracker; tracker != nil {
@@ -162,6 +165,9 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 		if err := r.services.DeviceMesh.SubmitChannelDelivery(ctx, response.Scope, coordination.ChannelDeliveryRequest{ConversationID: response.ConversationID, RequestID: response.RequestID, Channel: req.Channel, PeerID: req.PeerID, Text: response.Text, Outputs: response.Outputs}); err != nil {
 			return result, fmt.Errorf("回复已保存，渠道交付等待重试: %w", err)
 		}
+	}
+	if r.services.RSIRuntime != nil {
+		r.services.RSIRuntime.ObserveChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID}, response.TurnID, response.Text, nil)
 	}
 	return result, nil
 }

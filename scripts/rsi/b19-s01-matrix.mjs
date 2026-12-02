@@ -40,7 +40,6 @@ export const WIRING_POINTS = [
 export const TEST_ONLY_SYMBOLS = [
   'AssignArtifactIdentity',
   'CheckArtifactLineage',
-  'SignArtifact',
   'PlanIsolatedBuild',
   'RunContractSuite',
   'WriteGeneratedFile',
