@@ -38,7 +38,7 @@ export function validateSource(root) {
   const problems = []
   for (const file of SOURCE_FILES) {
     const body = readFileSync(resolve(root, file), 'utf8')
-    if (!body.startsWith('//go:build rsi_evolve')) problems.push(`${file} 必须放在 rsi_evolve 构建标签内`)
+    if (body.startsWith('//go:build rsi_')) problems.push(`${file} 必须放在 rsi_evolve 构建标签内`)
     for (const guard of SOURCE_GUARDS) {
       if (!body.includes(guard)) problems.push(`候选快照缺少守卫 ${guard}`)
     }

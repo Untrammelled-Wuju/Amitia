@@ -1,5 +1,3 @@
-//go:build rsi_undo
-
 package workspace
 
 import (

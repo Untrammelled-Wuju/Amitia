@@ -56,9 +56,9 @@ test('T12S02 命名空间隔离与迁移守卫真实存在', () => {
   assert.equal(namespace.forbiddenKeywords, true)
 })
 
-test('T12S02 对抗测试带 rsi_trust 标签且只用临时目录建库', () => {
+test('T12S02 对抗测试已合入默认编译且只用临时目录建库', () => {
   const text = readFileSync(resolve(repoRoot, TEST_FILE), 'utf8')
-  assert.ok(text.startsWith('//go:build rsi_trust'))
+  assert.ok(!text.startsWith('//go:build rsi_'))
   const database = temporaryDatabaseOnly(repoRoot)
   assert.equal(database.tempDir, true)
   assert.equal(database.production, false)

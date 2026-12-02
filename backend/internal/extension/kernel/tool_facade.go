@@ -15,6 +15,7 @@ import (
 	"github.com/u-ai/backend/internal/auth"
 	coreexec "github.com/u-ai/backend/internal/execution"
 	"github.com/u-ai/backend/internal/extension/kernel/agent_skill"
+	"github.com/u-ai/backend/internal/extension/kernel/agentcontext"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
 	"github.com/u-ai/backend/internal/extension/kernel/execution"
@@ -47,6 +48,7 @@ const (
 type ToolFacade struct {
 	toolRegistry          *capability.ToolRegistry
 	exposureManager       *capability.ToolExposureManager
+	agentContext          *agentcontext.AgentContextBuilder
 	executionKernel       *execution.ExecutionPipeline
 	capabilityResolver    capability.CapabilityResolver
 	hookService           *hook.Service
@@ -77,12 +79,17 @@ func NewToolFacade(toolRegistry *capability.ToolRegistry, executionKernel *execu
 		}
 	}
 	var exposureManager *capability.ToolExposureManager
+	var agentCtx *agentcontext.AgentContextBuilder
 	if toolRegistry != nil {
 		exposureManager = capability.NewTaskScopedExposureManager(toolRegistry, nil)
+		if built, err := agentcontext.NewAgentContextBuilder(exposureManager); err == nil {
+			agentCtx = built
+		}
 	}
 	return &ToolFacade{
 		toolRegistry:    toolRegistry,
 		exposureManager: exposureManager,
+		agentContext:    agentCtx,
 		executionKernel: executionKernel,
 		counters:        NewToolFacadeCounters(),
 		config:          config,
@@ -481,30 +488,89 @@ func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScop
 	}
 	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
 	trimmedQuery := strings.TrimSpace(query)
-	if f.exposureManager != nil && trimmedQuery != "" && (limit > 0 || tokenBudget > 0 || len(defs) > 64) {
+	if f.agentContext != nil && trimmedQuery != "" && (limit > 0 || tokenBudget > 0 || len(defs) > 64) {
 		effectiveLimit := limit
 		if effectiveLimit <= 0 && len(defs) > 64 {
 			effectiveLimit = 12
 		}
-		invocation := capability.NewToolInvocationContext(capability.ToolInvocationOptions{
-			SpaceID:        scope.SpaceID,
-			CharacterID:    scope.CharacterID,
-			ConversationID: scope.ConversationID,
-			UserMessage:    trimmedQuery,
-			Channel:        scope.Channel,
-			SessionID:      scope.SessionID,
-			ExecContext:    scope.ExecContext,
+		invocation := buildToolInvocationContext(scope, trimmedQuery)
+		builtCtx, err := f.agentContext.Build(ctx, agentcontext.AgentContextRequest{
+			Session:     invocation,
+			Query:       trimmedQuery,
+			Limit:       effectiveLimit,
+			TokenBudget: tokenBudget,
 		})
-		if scope.DeviceID != "" {
-			invocation.ExecutionTarget.DeviceID = runtimeidentity.DeviceID(scope.DeviceID)
-		}
-		selected, err := f.exposureManager.SelectDefinitionsForTask(ctx, invocation, trimmedQuery, tokenBudget, effectiveLimit)
 		if err != nil {
 			return nil, err
+		}
+		byModelName := make(map[string]capability.ToolDefinition, len(defs))
+		for _, def := range defs {
+			byModelName[def.ModelToolView().Name] = def
+		}
+		selected := make([]capability.ToolDefinition, 0, len(builtCtx.Tools))
+		for _, view := range builtCtx.Tools {
+			if def, ok := byModelName[view.Name]; ok {
+				selected = append(selected, def)
+			}
 		}
 		return f.modelToolsFromKernelDefs(ctx, scope, selected), nil
 	}
 	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
+}
+
+func (f *ToolFacade) BuildAgentContext(ctx context.Context, scope InvocationScope, query string, tokenBudget int, limit int, detail bool) (agentcontext.AgentContext, error) {
+	if f == nil || f.agentContext == nil {
+		return agentcontext.AgentContext{}, fmt.Errorf("%w: agent context builder unavailable", agentcontext.ErrAgentContextInvalid)
+	}
+	return f.agentContext.Build(ctx, agentcontext.AgentContextRequest{
+		Session:     buildToolInvocationContext(scope, strings.TrimSpace(query)),
+		Query:       strings.TrimSpace(query),
+		Limit:       limit,
+		TokenBudget: tokenBudget,
+		Detail:      detail,
+	})
+}
+
+type facadeToolExecutor struct {
+	facade *ToolFacade
+}
+
+func (e facadeToolExecutor) Execute(ctx context.Context, toolDef capability.ToolDefinition, invocation capability.ToolInvocationContext, input json.RawMessage) capability.UnifiedToolResult {
+	if e.facade == nil || e.facade.executionKernel == nil {
+		return capability.UnifiedToolResult{
+			InvocationID: invocation.InvocationID,
+			Status:       capability.ToolResultStatusFailed,
+			Error: &capability.ToolError{
+				Code:    capability.ErrorCodeRuntimeUnavailable,
+				Message: "canonical execution kernel unavailable",
+			},
+		}
+	}
+	return e.facade.executionKernel.Execute(ctx, execution.ToolExecutionRequest{
+		ToolID:     capability.CapabilityID(toolDef.ID),
+		Invocation: invocation,
+		Input:      input,
+	})
+}
+
+func (f *ToolFacade) AsToolExecutor() capability.ToolExecutor {
+	return capability.NewDefaultToolExecutor(facadeToolExecutor{facade: f}, f.toolRegistry)
+}
+
+func buildToolInvocationContext(scope InvocationScope, userMessage string) capability.ToolInvocationContext {
+	invocation := capability.NewToolInvocationContext(capability.ToolInvocationOptions{
+		SpaceID:        scope.SpaceID,
+		CharacterID:    scope.CharacterID,
+		ConversationID: scope.ConversationID,
+		UserMessage:    userMessage,
+		Channel:        scope.Channel,
+		SessionID:      scope.SessionID,
+		ExecContext:    scope.ExecContext,
+	})
+	if scope.DeviceID != "" {
+		invocation.ExecutionTarget.DeviceID = runtimeidentity.DeviceID(scope.DeviceID)
+	}
+	return invocation
 }
 
 func (f *ToolFacade) modelToolsFromKernelDefs(ctx context.Context, scope InvocationScope, defs []capability.ToolDefinition) []tool.Tool {

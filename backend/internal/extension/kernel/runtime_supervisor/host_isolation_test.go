@@ -1,5 +1,3 @@
-//go:build rsi_lifecycle
-
 package runtime_supervisor
 
 import (

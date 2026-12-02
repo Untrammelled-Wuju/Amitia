@@ -66,7 +66,7 @@ export function validateSource(root) {
     }
     const body = readFileSync(path, 'utf8')
     bodies.push(body)
-    if (!body.startsWith(BUILD_TAG)) problems.push(`${file} 必须首行声明 ${BUILD_TAG}`)
+    if (body.startsWith('//go:build rsi_')) problems.push(`${file} 必须首行声明 ${BUILD_TAG}`)
     for (const snippet of FORBIDDEN_SNIPPETS) {
       if (body.includes(snippet)) problems.push(`${file} 不得包含 ${snippet}`)
     }
@@ -85,7 +85,7 @@ export function validateSource(root) {
     problems.push(`${TEST_FILE} 缺失`)
   } else {
     const body = readFileSync(testPath, 'utf8')
-    if (!body.startsWith(BUILD_TAG)) problems.push(`${TEST_FILE} 必须首行声明 ${BUILD_TAG}`)
+    if (body.startsWith('//go:build rsi_')) problems.push(`${TEST_FILE} 必须首行声明 ${BUILD_TAG}`)
     if (!body.includes(`func ${TEST_NAME}(`)) problems.push(`${TEST_FILE} 缺少 ${TEST_NAME}`)
     if (body.includes('t.Skip')) problems.push(`${TEST_FILE} 不得跳过用例`)
   }

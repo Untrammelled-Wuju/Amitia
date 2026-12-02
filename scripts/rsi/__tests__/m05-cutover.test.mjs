@@ -69,11 +69,11 @@ test('S08 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), failed: 1 }).some((p) => p.includes('failed=1')))
 })
 
-test('S08 构建标签把门槛单元挡在默认构建外', () => {
+test('S08 默认构建包含门槛单元 gate.go 与 doc.go', () => {
   assert.equal(BUILD_TAG, 'rsi_cutover')
   assert.ok(GO_TEST_FLAGS.includes(BUILD_TAG))
   assert.ok(GO_TEST_FLAGS.includes('-race'))
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['doc.go', 'gate.go'] })
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['doc.go'] })
   assert.ok(leaked.some((p) => p.includes('default build files')))
   const noTests = validateIsolation({ ...isolation(), taggedTests: [] })
   assert.ok(noTests.some((p) => p.includes('tagged tests')))

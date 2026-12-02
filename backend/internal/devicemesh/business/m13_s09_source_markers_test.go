@@ -127,10 +127,10 @@ func TestM13S09SingleConstructor(t *testing.T) {
 	}
 }
 
-func TestM13S09MarkerWritesDefaultOff(t *testing.T) {
-	SetMemorySourceMarkerWrites(false)
-	if MemorySourceMarkerWriteDefault {
-		t.Fatal("来源标记写入默认开启")
+func TestM13S09MarkerWritesDefaultOn(t *testing.T) {
+	SetMemorySourceMarkerWrites(MemorySourceMarkerWriteDefault)
+	if !MemorySourceMarkerWriteDefault {
+		t.Fatal("来源标记写入默认未开启")
 	}
 	if MemorySourceMarkerWritesEnabled() != MemorySourceMarkerWriteDefault {
 		t.Fatal("运行时开关与默认值不一致")
@@ -141,7 +141,7 @@ func TestM13S09MarkerWrittenOnlyWhenEnabled(t *testing.T) {
 	engine, _, _ := a13EngineHarness(t)
 	request := Request{SpaceID: "core", DeviceID: "a", CoreID: "core", RoleID: "role", RequestID: "m13-s09-on"}
 	SetMemorySourceMarkerWrites(true)
-	t.Cleanup(func() { SetMemorySourceMarkerWrites(false) })
+	t.Cleanup(func() { SetMemorySourceMarkerWrites(MemorySourceMarkerWriteDefault) })
 	enabled := a13CreateMemory(t, engine, &request, "饮品", "喜欢茶")
 	if MemoryText(enabled, MemorySourceKey) != "manual" || MemoryText(enabled, MemorySourceRefKey) != "m13-s09-on" {
 		t.Fatalf("开启后缺少来源标记: %v", enabled)
@@ -187,7 +187,7 @@ func TestM13S09MarkersEnterEmbeddingInputOnlyWhenEnabled(t *testing.T) {
 		t.Fatalf("默认关闭时向量输入含来源标记: %s", input)
 	}
 	SetMemorySourceMarkerWrites(true)
-	t.Cleanup(func() { SetMemorySourceMarkerWrites(false) })
+	t.Cleanup(func() { SetMemorySourceMarkerWrites(MemorySourceMarkerWriteDefault) })
 	request.RequestID = "m13-s09-vector-on"
 	a13CreateMemory(t, engine, &request, "饮品三", "喜欢红茶")
 	if input := model.lastInput(); !strings.Contains(input, MemorySourceRefKey) {

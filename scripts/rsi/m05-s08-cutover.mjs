@@ -9,7 +9,7 @@ export const BUILD_TAG = 'rsi_cutover'
 export const EXIT_CUTOVER = 60
 export const EXPECTED_PASSED = 8
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAG, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
-export const DEFAULT_SOURCES = ['doc.go']
+export const DEFAULT_SOURCES = ['doc.go', 'gate.go']
 export const TAGGED_SOURCES = ['doc.go', 'gate.go']
 export const TAGGED_TESTS = ['gate_test.go']
 export const BASELINE_PATH = 'backend/internal/extension/kernel/retrievalcutover/testdata/cutover_baseline.json'

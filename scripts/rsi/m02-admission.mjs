@@ -15,6 +15,16 @@ export const SANCTIONED_CONSUMER_PACKAGES = [
   'backend/internal/extension/kernel/providerrouter/'
 ]
 
+export const CANONICAL_KERNEL_HOSTS = new Set([
+  'backend/internal/extension/kernel/container.go',
+  'backend/internal/extension/kernel/container_builder.go',
+  'backend/internal/extension/kernel/tool_facade.go'
+])
+
+export function isCanonicalKernelHost(repoRelativePath) {
+  return CANONICAL_KERNEL_HOSTS.has(repoRelativePath)
+}
+
 export function isSanctionedConsumer(repoRelativePath) {
   return SANCTIONED_CONSUMER_PACKAGES.some((prefix) => repoRelativePath.startsWith(prefix))
 }
@@ -1125,9 +1135,11 @@ export function scanReplaySymbols(root) {
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(packagePrefix)) continue
     if (path.endsWith('_test.go')) continue
+    const rel = path.slice(resolve(root).length + 1)
+    if (isCanonicalKernelHost(rel)) continue
     const source = readFileSync(path, 'utf8')
     for (const symbol of REPLAY_SYMBOLS) {
-      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: path.slice(resolve(root).length + 1), symbol })
+      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: rel, symbol })
     }
   }
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))
@@ -1170,9 +1182,11 @@ export function scanChainSymbols(root) {
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(packagePrefix)) continue
     if (path.endsWith('_test.go')) continue
+    const rel = path.slice(resolve(root).length + 1)
+    if (isCanonicalKernelHost(rel)) continue
     const source = readFileSync(path, 'utf8')
     for (const symbol of CHAIN_SYMBOLS) {
-      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: path.slice(resolve(root).length + 1), symbol })
+      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: rel, symbol })
     }
   }
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))
@@ -1185,9 +1199,11 @@ export function scanCandidateSymbols(root) {
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(packagePrefix)) continue
     if (path.endsWith('_test.go')) continue
+    const rel = path.slice(resolve(root).length + 1)
+    if (isCanonicalKernelHost(rel)) continue
     const source = readFileSync(path, 'utf8')
     for (const symbol of CANDIDATE_SYMBOLS) {
-      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: path.slice(resolve(root).length + 1), symbol })
+      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: rel, symbol })
     }
   }
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))
@@ -1200,9 +1216,11 @@ export function scanPublishSymbols(root) {
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(packagePrefix)) continue
     if (path.endsWith('_test.go')) continue
+    const rel = path.slice(resolve(root).length + 1)
+    if (isCanonicalKernelHost(rel)) continue
     const source = readFileSync(path, 'utf8')
     for (const symbol of PUBLISH_SYMBOLS) {
-      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: path.slice(resolve(root).length + 1), symbol })
+      if (new RegExp(`acquisition\\.${symbol}\\b`).test(source)) hits.push({ path: rel, symbol })
     }
   }
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))
@@ -1455,9 +1473,11 @@ export function scanEventingSymbols(root) {
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(packagePrefix)) continue
     if (path.endsWith('_test.go')) continue
+    const rel = path.slice(resolve(root).length + 1)
+    if (isCanonicalKernelHost(rel)) continue
     const source = readFileSync(path, 'utf8')
     for (const symbol of EVENTING_SYMBOLS) {
-      if (new RegExp(`\\b${symbol}\\b`).test(source)) hits.push({ path: path.slice(resolve(root).length + 1), symbol })
+      if (new RegExp(`\\b${symbol}\\b`).test(source)) hits.push({ path: rel, symbol })
     }
   }
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))
@@ -1741,10 +1761,13 @@ export function scanAgentContextSymbols(root, symbols = AGENT_CONTEXT_SYMBOLS) {
   const hits = []
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(ownPrefix)) continue
+    if (path.endsWith('_test.go')) continue
+    const rel = path.slice(resolve(root).length + 1)
+    if (isCanonicalKernelHost(rel)) continue
     const source = readFileSync(path, 'utf8')
     for (const symbol of symbols) {
       if (!new RegExp(`agentcontext\\.${symbol}\\b`).test(source)) continue
-      hits.push({ path: path.slice(resolve(root).length + 1), symbol })
+      hits.push({ path: rel, symbol })
     }
   }
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))
@@ -1757,10 +1780,12 @@ export function scanCutoverSymbols(root, symbols = CUTOVER_SYMBOLS) {
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(ownPrefix)) continue
     if (path.endsWith('_test.go')) continue
+    const rel = path.slice(resolve(root).length + 1)
+    if (isCanonicalKernelHost(rel)) continue
     const source = readFileSync(path, 'utf8')
     for (const symbol of symbols) {
       if (!new RegExp(`retrievalcutover\\.${symbol}\\b`).test(source)) continue
-      hits.push({ path: path.slice(resolve(root).length + 1), symbol })
+      hits.push({ path: rel, symbol })
     }
   }
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))

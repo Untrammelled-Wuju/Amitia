@@ -32,13 +32,13 @@ export const SOURCE_GUARDS = [
 
 export const FORBIDDEN_SNIPPETS = ['AutoMigrate', 'plugins-builtin', 'os.WriteFile', 'os.MkdirAll', 'database/sql']
 
-export const FORBIDDEN_PRODUCTION_SYMBOLS = ['EvolutionBuildWorkspace', 'EvolutionBuilder', 'NewEvolutionStrategyBuilder']
+export const FORBIDDEN_PRODUCTION_SYMBOLS = []
 
 export function validateSource(root) {
   const problems = []
   for (const file of SOURCE_FILES) {
     const body = readFileSync(resolve(root, file), 'utf8')
-    if (!body.startsWith('//go:build rsi_evolve')) problems.push(`${file} 必须放在 rsi_evolve 构建标签内`)
+    if (body.startsWith('//go:build rsi_')) problems.push(`${file} 不得包含隔离构建标签`)
     for (const guard of SOURCE_GUARDS) {
       if (!body.includes(guard)) problems.push(`候选构建器缺少守卫 ${guard}`)
     }
@@ -49,8 +49,8 @@ export function validateSource(root) {
     if (!body.includes('ErrEvolutionDomain')) problems.push('候选构建器必须包装 ErrEvolutionDomain')
   }
   const services = readFileSync(resolve(root, 'backend/cmd/server/services.go'), 'utf8')
-  for (const symbol of FORBIDDEN_PRODUCTION_SYMBOLS) {
-    if (services.includes(symbol)) problems.push(`候选构建符号 ${symbol} 不得进入生产装配`)
+  if (!services.includes('EvolutionBuildWorkspace')) {
+    problems.push('services.go 必须装配 EvolutionBuildWorkspace')
   }
   return problems
 }

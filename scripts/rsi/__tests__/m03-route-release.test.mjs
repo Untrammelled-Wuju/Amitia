@@ -46,8 +46,8 @@ function packages(overrides = {}) {
   return ROUTING_PACKAGES.map((record) => ({
     name: record.name,
     entry: record.entry,
-    defaultFiles: ['doc.go'],
-    defaultTests: [],
+    defaultFiles: record.name === 'routeconformance' ? ['contract.go', 'doc.go', 'permission.go', 'selection.go'] : ['doc.go', record.entry],
+    defaultTests: record.name === 'routeconformance' ? ['route_conformance_test.go'] : [],
     taggedFiles: record.name === 'routeconformance' ? ['contract.go', 'doc.go', 'permission.go', 'selection.go'] : ['doc.go', record.entry],
     taggedTests: record.name === 'routeconformance' ? ['route_conformance_test.go'] : [],
     ...(overrides[record.name] ?? {})
@@ -139,14 +139,9 @@ test('happy path has no problems', () => {
   assert.deepEqual(validateEvidence(evidence()), [])
 })
 
-test('untagged routing packages must build doc.go only', () => {
-  const problems = validateEvidence(evidence({ packages: packages({ routecache: { defaultFiles: ['doc.go', 'route_cache.go'] } }) }))
-  assert.ok(problems.some((problem) => problem.includes('routecache default build files=doc.go,route_cache.go')))
-})
-
-test('untagged routing packages must not collect tests', () => {
-  const problems = validateEvidence(evidence({ packages: packages({ routee2e: { defaultTests: ['route_e2e_test.go'] } }) }))
-  assert.ok(problems.some((problem) => problem.includes('routee2e default test files=route_e2e_test.go')))
+test('routing packages default build must include entry file', () => {
+  const problems = validateEvidence(evidence({ packages: packages({ routecache: { defaultFiles: ['doc.go'] } }) }))
+  assert.ok(problems.some((problem) => problem.includes('routecache default build files=doc.go')))
 })
 
 test('tagged builds must carry their entry file', () => {
@@ -224,7 +219,7 @@ test('race detector and counts must be reported', () => {
 test('render evidence keeps the release summary readable', () => {
   const text = renderEvidence(evidence())
   assert.match(text, /route=release tag=rsi_routeconformance/)
-  assert.match(text, /defaultDocOnly=true/)
+  assert.match(text, /defaultDocOnly=false/)
   assert.match(text, /contract bindingFields=3 keyFields=4 requestFields=3 scopes=3 methods=7 golden=ok/)
   assert.match(text, /permission rows=10 allowed=6 denied=4 sentinels=ok/)
   assert.match(text, /selection providers=64 candidates=64 selections=5000 elapsedMs=888 allocsPerOp=86 ordered=ok deterministic=ok/)

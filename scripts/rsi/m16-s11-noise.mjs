@@ -47,7 +47,7 @@ export const FORBIDDEN_SERVER_TOKENS = ['RegisterDomain', 'IsolatedRunner']
 export function validateSource(root) {
   const problems = []
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_bench')) problems.push(`${SOURCE_FILE} 必须以 rsi_bench 构建标签开头`)
+  if (body.startsWith('//go:build rsi_')) problems.push(`${SOURCE_FILE} 必须以 rsi_bench 构建标签开头`)
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`噪声估计缺少守卫 ${guard}`)
   }
@@ -66,7 +66,7 @@ export function validateSource(root) {
 export function validateCases(root) {
   const problems = []
   const body = readFileSync(resolve(root, TEST_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_bench')) problems.push('M16 测试文件必须以 rsi_bench 构建标签开头')
+  if (body.startsWith('//go:build rsi_')) problems.push('M16 测试文件必须以 rsi_bench 构建标签开头')
   for (const name of CASE_NAMES) {
     if (!body.includes(`func ${name}(t *testing.T) {`)) problems.push(`缺少用例 ${name}`)
   }

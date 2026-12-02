@@ -1,5 +1,3 @@
-//go:build rsi_genwhitelist && rsi_workspace
-
 package acquisition
 
 import (

@@ -32,7 +32,7 @@ export const SOURCE_GUARDS = [
 export function validateSource(root) {
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
   const problems = SOURCE_GUARDS.filter((guard) => !body.includes(guard)).map((guard) => `领域评估缺少守卫 ${guard}`)
-  if (!body.startsWith('//go:build rsi_bench')) problems.push('领域评估必须放在 rsi_bench 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('领域评估必须放在 rsi_bench 构建标签内')
   for (const kind of ['knowledge', 'capability', 'strategy']) {
     if (!body.includes(`"${kind}"`)) problems.push(`领域枚举缺少 ${kind}`)
   }

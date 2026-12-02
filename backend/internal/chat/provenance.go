@@ -1,5 +1,3 @@
-//go:build rsi_provenance
-
 package chat
 
 import (

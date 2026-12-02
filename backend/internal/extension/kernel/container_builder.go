@@ -64,6 +64,9 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
 	"github.com/u-ai/backend/internal/extension/kernel/providerrouter"
+	"github.com/u-ai/backend/internal/extension/kernel/resource"
+	"github.com/u-ai/backend/internal/extension/kernel/retrievalcutover"
+	"github.com/u-ai/backend/internal/extension/kernel/routecache"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/schedule"
 	"github.com/u-ai/backend/internal/extension/kernel/schema_ui"
@@ -2349,6 +2352,28 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		ChannelResolver: capabilityChannelResolver,
 
 		EventBridgePublisher: eventBridgePublisher,
+
+		ToolExecutor: toolFacade.AsToolExecutor(),
+		RouteCache: routecache.New(func() (plugincontract.ServiceGraphResolution, error) {
+			if pluginServices == nil {
+				return plugincontract.ServiceGraphResolution{}, nil
+			}
+			return plugincontract.ServiceGraphResolver{}.Resolve(pluginServices.GraphRequest()), nil
+		}),
+		RetrievalCutover: func() *retrievalcutover.Unit {
+			unit, _ := retrievalcutover.NewUnit(retrievalcutover.DefaultThresholds())
+			return unit
+		}(),
+		EnablementMetadata:  enablement.NewMetadataIndex(),
+		ScopedEventRegistry: event.NewScopedRegistry(),
+		ResourceGovernor:    resource.NewGovernor(),
+		CreationChain:       acquisition.NewCreationChain(),
+		CandidateCatalog:    acquisition.NewCandidateCatalog(),
+		ReplayRegistry:      acquisition.NewReplayRegistry(),
+		ReleaseRegistry: func() *acquisition.ReleaseRegistry {
+			reg, _ := acquisition.NewReleaseRegistry(nil)
+			return reg
+		}(),
 	}
 	agentSkillRuntime.BindContainer(container)
 

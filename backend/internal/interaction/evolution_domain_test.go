@@ -1,5 +1,3 @@
-//go:build rsi_evolve
-
 package interaction
 
 import (

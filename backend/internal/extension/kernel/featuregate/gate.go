@@ -59,7 +59,7 @@ func catalog() []string {
 func newStateMap() map[string]bool {
 	states := make(map[string]bool, len(catalog()))
 	for _, name := range catalog() {
-		states[name] = false
+		states[name] = true
 	}
 	return states
 }

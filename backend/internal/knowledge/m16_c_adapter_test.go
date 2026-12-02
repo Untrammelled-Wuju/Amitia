@@ -1,5 +1,3 @@
-//go:build rsi_bench
-
 package knowledge
 
 import (
@@ -142,8 +140,8 @@ func TestM16CS02AdapterSourceGuard(t *testing.T) {
 		t.Fatalf("读取适配器源码失败: %v", err)
 	}
 	body := string(source)
-	if !strings.HasPrefix(body, "//go:build rsi_bench") {
-		t.Fatal("适配器必须放在 rsi_bench 构建标签内")
+	if strings.Contains(body, "//go:build rsi_") {
+		t.Fatal("适配器必须合入默认构建，不得残留 rsi_* 构建标签")
 	}
 	for _, forbidden := range []string{"RecordBenchmarkRun", "s.repo", "AutoMigrate", "database/sql", "net/http", "RunBenchmark("} {
 		if strings.Contains(body, forbidden) {

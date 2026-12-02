@@ -1,5 +1,3 @@
-//go:build rsi_coreadapter
-
 package coreadapter
 
 import (

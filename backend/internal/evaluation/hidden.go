@@ -1,5 +1,3 @@
-//go:build rsi_bench
-
 package evaluation
 
 import (

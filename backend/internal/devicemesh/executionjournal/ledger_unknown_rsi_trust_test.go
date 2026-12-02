@@ -1,5 +1,3 @@
-//go:build rsi_trust
-
 package executionjournal_test
 
 import (

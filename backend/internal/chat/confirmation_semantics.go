@@ -1,5 +1,3 @@
-//go:build rsi_confirm
-
 package chat
 
 import (

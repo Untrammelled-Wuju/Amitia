@@ -1,5 +1,3 @@
-//go:build rsi_promote
-
 package surface
 
 import (

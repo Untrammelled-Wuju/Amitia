@@ -58,7 +58,7 @@ export function parseImportBlock(body) {
 export function validateSource(root) {
   const problems = []
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_meta')) problems.push(`${SOURCE_FILE} 必须以 rsi_meta 构建标签开头`)
+  if (body.startsWith('//go:build rsi_')) problems.push(`${SOURCE_FILE} 必须以 rsi_meta 构建标签开头`)
   if (!body.includes('package accept')) problems.push(`${SOURCE_FILE} 必须位于 accept 包`)
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`缺口预算缺少守卫 ${guard}`)
@@ -84,7 +84,7 @@ export function validateSource(root) {
 export function validateCases(root) {
   const problems = []
   const body = readFileSync(resolve(root, TEST_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_meta')) problems.push('M18 测试文件必须以 rsi_meta 构建标签开头')
+  if (body.startsWith('//go:build rsi_')) problems.push('M18 测试文件必须以 rsi_meta 构建标签开头')
   for (const name of CASE_NAMES) {
     if (!body.includes(`func ${name}(t *testing.T) {`)) problems.push(`缺少用例 ${name}`)
   }

@@ -1,5 +1,3 @@
-//go:build rsi_scale
-
 package capability_test
 
 import (

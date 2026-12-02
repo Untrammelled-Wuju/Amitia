@@ -106,9 +106,9 @@ func TestM13S02ExplicitPhraseDetected(t *testing.T) {
 	}
 }
 
-func TestM13S02DedupeDefaultOff(t *testing.T) {
-	if MemoryEvolutionIntentDedupeDefault {
-		t.Fatal("演进意图去重默认开启")
+func TestM13S02DedupeDefaultOn(t *testing.T) {
+	if !MemoryEvolutionIntentDedupeDefault {
+		t.Fatal("演进意图去重默认未开启")
 	}
 	if MemoryEvolutionIntentDedupeEnabled() != MemoryEvolutionIntentDedupeDefault {
 		t.Fatal("运行时开关与默认值不一致")
@@ -123,7 +123,7 @@ func TestM13S02DuplicateSubmissionSuppressed(t *testing.T) {
 		t.Fatal(err)
 	}
 	SetMemoryEvolutionIntentDedupe(true)
-	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(false) })
+	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(MemoryEvolutionIntentDedupeDefault) })
 	value := "希望你以后学会先确认再动手"
 	request.RequestID = "m13-s02-first"
 	first, err := engine.SubmitMemoryCandidate(t.Context(), request, MemoryCandidateInput{Key: "协作方式", Value: value, MemoryType: "habit", Importance: 7})
@@ -144,10 +144,11 @@ func TestM13S02DuplicateSubmissionSuppressed(t *testing.T) {
 	}
 }
 
-func TestM13S02SuppressionDefaultOff(t *testing.T) {
+func TestM13S02SuppressionWhenDisabled(t *testing.T) {
 	engine, _, _, model := engineHarness(t)
 	model.extract = func(context.Context, Inference, Generation) ([]DerivedMemory, error) { return nil, nil }
 	SetMemoryEvolutionIntentDedupe(false)
+	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(MemoryEvolutionIntentDedupeDefault) })
 	request := Request{SpaceID: "core", DeviceID: "a", CoreID: "core", RoleID: "role", RequestID: "m13-s02-off-seed", ConversationID: "chat", Message: "以后先确认再动手"}
 	if _, err := engine.Run(t.Context(), request); err != nil {
 		t.Fatal(err)
@@ -179,7 +180,7 @@ func TestM13S02DedupedCandidateKeepsProvenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	SetMemoryEvolutionIntentDedupe(true)
-	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(false) })
+	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(MemoryEvolutionIntentDedupeDefault) })
 	value := "希望你以后学会先确认再动手"
 	request.RequestID = "m13-s02-prov-first"
 	if _, err := engine.SubmitMemoryCandidate(t.Context(), request, MemoryCandidateInput{Key: "协作方式", Value: value, MemoryType: "habit", Importance: 7}); err != nil {
@@ -213,7 +214,7 @@ func TestM13S02DifferentTextNotSuppressed(t *testing.T) {
 		t.Fatal(err)
 	}
 	SetMemoryEvolutionIntentDedupe(true)
-	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(false) })
+	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(MemoryEvolutionIntentDedupeDefault) })
 	request.RequestID = "m13-s02-diff-first"
 	first, err := engine.SubmitMemoryCandidate(t.Context(), request, MemoryCandidateInput{Key: "协作方式", Value: "希望你以后学会先确认再动手", MemoryType: "habit", Importance: 7})
 	if err != nil || len(first.Resources) != 1 {
@@ -240,7 +241,7 @@ func TestM13S02NonIntentChannelUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	SetMemoryEvolutionIntentDedupe(true)
-	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(false) })
+	t.Cleanup(func() { SetMemoryEvolutionIntentDedupe(MemoryEvolutionIntentDedupeDefault) })
 	request.RequestID = "m13-s02-plain-first"
 	first, err := engine.SubmitMemoryCandidate(t.Context(), request, MemoryCandidateInput{Key: "饮品", Value: "喜欢茶", MemoryType: "preference", Importance: 7})
 	if err != nil || len(first.Resources) != 1 {

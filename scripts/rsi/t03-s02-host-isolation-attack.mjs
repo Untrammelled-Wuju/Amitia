@@ -22,7 +22,7 @@ export const GO_PACKAGE = './internal/extension/kernel/trusted_service'
 export const SOURCE_GUARDS = [
   {
     file: 'backend/internal/extension/kernel/trusted_service/t03_s02_host_isolation_attack_rsi_trust_test.go',
-    patterns: ['//go:build rsi_trust', 'func TestRSITrustQuarantineBlocksRecovery', 'func TestRSITrustForeignHostCleanupRefused', 'func TestRSITrustPIDMismatchCleanupRefused'],
+    patterns: ['func TestRSITrustQuarantineBlocksRecovery', 'func TestRSITrustForeignHostCleanupRefused', 'func TestRSITrustPIDMismatchCleanupRefused'],
     why: '对抗用例必须受 rsi_trust 构建标签隔离且覆盖隔离门与所有权清理'
   },
   {

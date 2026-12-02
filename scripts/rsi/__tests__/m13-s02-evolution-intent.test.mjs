@@ -8,9 +8,9 @@ func NormalizeEvolutionText(text string) string { return text }
 func FoldEvolutionText(text string) string { return text }
 func EvolutionIntentDedupeKey(text string) string { return text }
 func matchedEvolutionPhrases(folded, group string, phrases []string) []string { return nil }
-MemoryEvolutionIntentDedupeDefault = false
+MemoryEvolutionIntentDedupeDefault = true
 var memoryEvolutionIntentDedupe atomic.Bool
-func MemoryEvolutionIntentDedupeEnabled() bool { return false }
+func MemoryEvolutionIntentDedupeEnabled() bool { return true }
 memoryEvolutionStrongPhrases memoryEvolutionLearningPhrases memoryEvolutionFramingPhrases memoryEvolutionFailurePhrases memoryEvolutionArtifactPhrases`
 
 const COMPANIONS = {
@@ -35,8 +35,8 @@ test('S02 证据行固定', () => {
   assert.ok(EVIDENCE_ROWS[7].includes('duplicate submission suppressed'))
   assert.ok(EVIDENCE_ROWS[11].includes('non intent channel unchanged'))
 })
-test('S02 默认关闭被守卫', () => {
-  const problems = validateSourceText(SOURCE.replace('MemoryEvolutionIntentDedupeDefault = false', 'MemoryEvolutionIntentDedupeDefault = true'), COMPANIONS)
+test('S02 默认开启被守卫', () => {
+  const problems = validateSourceText(SOURCE.replace('MemoryEvolutionIntentDedupeDefault = true', 'MemoryEvolutionIntentDedupeDefault = false'), COMPANIONS)
   assert.ok(problems.length > 0)
   assert.deepEqual(validateSourceText(SOURCE, COMPANIONS), [])
 })

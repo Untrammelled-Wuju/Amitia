@@ -1,5 +1,3 @@
-//go:build rsi_preauth
-
 package capability_test
 
 import (

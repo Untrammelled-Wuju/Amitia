@@ -90,6 +90,7 @@ import (
 	newoutbox "github.com/u-ai/backend/internal/outbox"
 	"github.com/u-ai/backend/internal/personality"
 	"github.com/u-ai/backend/internal/pipelinecheckpoint"
+	promotionlifecycle "github.com/u-ai/backend/internal/promotion/lifecycle"
 	"github.com/u-ai/backend/internal/psyche/appraisal"
 	"github.com/u-ai/backend/internal/psyche/budget"
 	"github.com/u-ai/backend/internal/queue"
@@ -196,6 +197,44 @@ type AppServices struct {
 	Attention                    *attention.Service
 	AgentPlatform                *agentplatform.Service
 	AgentRuns                    *agentrun.Service
+	ReflectionService            *interaction.ReflectionService
+	EvolutionStore               *interaction.EvolutionStore
+	EvolutionWorkspace           *interaction.EvolutionBuildWorkspace
+	ChampionTable                *promotionlifecycle.ChampionTable
+	BreakerTable                 *promotionlifecycle.BreakerTable
+	MutationJournal              *chat.MutationJournal
+}
+
+type trackerTaskExperienceSource struct {
+	tracker *interaction.SQLiteInteractionTracker
+}
+
+func (s *trackerTaskExperienceSource) ListInteractionRecords(ctx context.Context, scope interaction.ReflectionScopeKey, cutoff time.Time, limit int) ([]*interaction.InteractionRecord, error) {
+	if s == nil || s.tracker == nil {
+		return nil, nil
+	}
+	records, err := s.tracker.ListByScope(ctx, interaction.InteractionScope{
+		SpaceID:        scope.SpaceID,
+		CharacterID:    scope.CharacterID,
+		ConversationID: scope.ConversationID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]*interaction.InteractionRecord, 0, len(records))
+	for _, record := range records {
+		if record == nil {
+			continue
+		}
+		if !cutoff.IsZero() && record.UpdatedAt.Before(cutoff) {
+			continue
+		}
+		filtered = append(filtered, record)
+		if limit > 0 && len(filtered) >= limit {
+			break
+		}
+	}
+	return filtered, nil
 }
 
 type RuntimeOrchestrator interface {
@@ -732,8 +771,14 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		interaction.WithReflectionApprovalConfig(mindruntime.DefaultReflectionApprovalConfig()),
 		interaction.WithReflectionSupervisorConfig(mindruntime.DefaultSupervisorConfig()),
 		interaction.WithReflectionOutbox(reflectionOutboxAdapter),
+		interaction.WithReflectionEvidenceReader(interaction.NewTaskExperienceEvidenceReader(&trackerTaskExperienceSource{tracker: tracker})),
 	)
 	chatSvc.SetReflectionProcessor(reflectionService)
+	evolutionStore := interaction.NewEvolutionStore()
+	evolutionWorkspace := interaction.NewEvolutionBuildWorkspace()
+	championTable := promotionlifecycle.NewChampionTable()
+	breakerTable := promotionlifecycle.NewBreakerTable()
+	mutationJournal := chat.NewMutationJournal()
 
 	defaultCharProvider := &defaultCharacterProvider{repo: charRepo}
 	resolver := interaction.NewScopeResolverWithDefaultChar(interaction.NewConversationScopeBindingLookup(ctx.DB), defaultCharProvider)
@@ -1168,6 +1213,12 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		Attention:                    attentionService,
 		AgentPlatform:                agentPlatformService,
 		AgentRuns:                    agentRunService,
+		ReflectionService:            reflectionService,
+		EvolutionStore:               evolutionStore,
+		EvolutionWorkspace:           evolutionWorkspace,
+		ChampionTable:                championTable,
+		BreakerTable:                 breakerTable,
+		MutationJournal:              mutationJournal,
 		GameMode:                     gameModeService,
 	}
 	if services.AgentPlatform != nil && services.KernelContainer != nil {

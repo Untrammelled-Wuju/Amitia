@@ -40,7 +40,7 @@ export const SOURCE_GUARDS = [
 export const SOURCE_CHECKS = [
   {
     label: '阶段执行器必须受 rsi_experiment 构造隔离',
-    test: (body) => body.startsWith('//go:build rsi_experiment')
+    test: (body) => !body.startsWith('//go:build rsi_')
   },
   {
     label: '阶段执行器只能通过端口入队',

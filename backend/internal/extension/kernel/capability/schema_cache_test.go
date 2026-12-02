@@ -1,5 +1,3 @@
-//go:build rsi_schema_cache
-
 package capability_test
 
 import (

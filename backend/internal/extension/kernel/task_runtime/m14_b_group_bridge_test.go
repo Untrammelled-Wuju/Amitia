@@ -1,5 +1,3 @@
-//go:build rsi_experiment
-
 package task_runtime_test
 
 import (

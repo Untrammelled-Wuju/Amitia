@@ -1,5 +1,3 @@
-//go:build rsi_plancheck
-
 package execution
 
 import (

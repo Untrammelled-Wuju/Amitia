@@ -16,11 +16,15 @@ const (
 )
 
 const (
-	MemorySourceMarkerWriteDefault = false
+	MemorySourceMarkerWriteDefault = true
 	MemorySourceRefLimit           = 512
 )
 
 var memorySourceMarkerWrites atomic.Bool
+
+func init() {
+	memorySourceMarkerWrites.Store(MemorySourceMarkerWriteDefault)
+}
 
 type MemorySource string
 

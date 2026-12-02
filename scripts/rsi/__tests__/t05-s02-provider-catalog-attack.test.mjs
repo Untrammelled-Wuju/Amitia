@@ -32,8 +32,8 @@ test('T05S02 源码守卫在真实仓库全部命中', () => {
   assert.deepEqual(validateSource(repoRoot), [])
 })
 
-test('T05S02 信任闸默认关闭且生产覆盖点未变', () => {
-  assert.equal(gateTagIsolated(repoRoot), '//go:build rsi_trust')
+test('T05S02 信任闸已合入默认编译', () => {
+  assert.ok(!String(gateTagIsolated(repoRoot) ?? '').startsWith('//go:build rsi_'))
   const sites = productionOverrideSites(repoRoot)
   assert.equal(sites.runtimeType, true)
   assert.equal(sites.handlerName, true)

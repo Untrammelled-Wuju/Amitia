@@ -1,5 +1,3 @@
-//go:build rsi_lifecycle && rsi_experiment
-
 package enablement
 
 import (

@@ -1,5 +1,3 @@
-//go:build rsi_promote
-
 package lifecycle
 
 import (

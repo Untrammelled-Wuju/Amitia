@@ -1,5 +1,3 @@
-//go:build rsi_intent
-
 package chat
 
 import (

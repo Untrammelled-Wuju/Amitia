@@ -72,7 +72,7 @@ function realscale() {
 
 function evidence(overrides = {}) {
   return {
-    defaultFiles: ['doc.go'],
+    defaultFiles: ['doc.go', 'route_cache.go'],
     taggedFiles: ['doc.go', 'route_cache.go'],
     taggedTests: ['route_cache_test.go'],
     lookups: { lookups: 1000, graphLoads: 1, computations: 1 },
@@ -147,8 +147,8 @@ test('complete evidence has no problems', () => {
   assert.deepEqual(validateEvidence(evidence()), [])
 })
 
-test('default build must expose doc.go only', () => {
-  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go', 'route_cache.go'] }))
+test('default build must include route_cache.go', () => {
+  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go'] }))
   assert.ok(problems.some((problem) => problem.includes('default build files')), problems.join('; '))
 })
 
@@ -232,9 +232,9 @@ test('failed or short test runs are rejected', () => {
   assert.ok(validateEvidence(evidence({ exitCode: 1 })).some((problem) => problem.includes('exit=1')))
 })
 
-test('rendered evidence reports isolation, counts and tiers', () => {
+test('rendered evidence reports default build, counts and tiers', () => {
   const text = renderEvidence(evidence())
-  assert.ok(text.includes('isolation: default=[doc.go] tagged=[doc.go route_cache.go] tests=[route_cache_test.go]'))
+  assert.ok(text.includes('isolation: default=[doc.go route_cache.go] tagged=[doc.go route_cache.go] tests=[route_cache_test.go]'))
   assert.ok(text.includes('lookups=1000 graphLoads=1 computations=1'))
   assert.ok(text.includes('concurrent=100 revisions=2 mixed=0'))
   assert.ok(text.includes('invalidated=1 carried=1 recomputed=3'))

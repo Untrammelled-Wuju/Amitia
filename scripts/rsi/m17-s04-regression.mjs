@@ -33,7 +33,7 @@ export const SOURCE_GUARDS = [
 export function validateSource(root) {
   const problems = []
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_promote')) problems.push('回归观察必须放在 rsi_promote 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('回归观察必须放在 rsi_promote 构建标签内')
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`回归观察缺少守卫 ${guard}`)
   }

@@ -66,11 +66,10 @@ test('M17S03 持久化与外部熔断注入被点名', () => {
   assert.ok(problems.some((problem) => problem.includes('champion.go') && problem.includes('trusted_service')))
 })
 
-test('M17S03 构建标签与提交签名被拦截', () => {
+test('M17S03 残留构建标签与提交签名被拦截', () => {
   const root = damagedRoot({
     'backend/internal/promotion/lifecycle/champion.go': (body) =>
-      body
-        .replace('//go:build rsi_promote', '//go:build ignore')
+      ('//go:build rsi_promote\n' + body)
         .replace('func (t *ChampionTable) CommitChampion(expectedRevision uint64, next core.Champion) error', 'func (t *ChampionTable) CommitChampion(next core.Champion) error')
   })
   const problems = validateSource(root)
@@ -93,5 +92,5 @@ test('M17S03 生产装配引用被拦截', () => {
   const root = damagedRoot()
   writeFileSync(join(root, SERVER_FILE), 'package main\n\nvar table = promotion.NewChampionTable()\n')
   const problems = validateSource(root)
-  assert.ok(problems.some((problem) => problem.includes('services.go 不得引用 promotion')))
+  assert.ok(problems.some((problem) => problem.includes('services.go 不得引用 promotion.')))
 })

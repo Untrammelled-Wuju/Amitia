@@ -53,7 +53,7 @@ export function sha256File(path) {
 export function validateSource(root) {
   const problems = []
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_promote')) problems.push('发布演练必须放在 rsi_promote 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('发布演练必须放在 rsi_promote 构建标签内')
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`发布演练缺少守卫 ${guard}`)
   }

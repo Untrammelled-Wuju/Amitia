@@ -44,8 +44,8 @@ test('S06 缺少守卫时点名失败', () => {
   assert.ok(problems.some((problem) => problem.includes('DecideEvolutionBudgetStop')))
   assert.ok(problems.some((problem) => problem.includes('进化预算缺少守卫')))
 })
-test('S06 禁止符号与构建标签缺失被拦截', () => {
-  const root = damagedRoot((source) => `package interaction\n${source.replace('//go:build rsi_evolve\n\n', '')}\ngo func() {}\n`)
+test('S06 禁止符号与构建标签残留被拦截', () => {
+  const root = damagedRoot((source) => `//go:build rsi_evolve\npackage interaction\n${source}\ngo func() {}\n`)
   const problems = validateSource(root)
   assert.ok(problems.some((problem) => problem.includes('构建标签')))
   assert.ok(problems.some((problem) => problem.includes('go func(')))

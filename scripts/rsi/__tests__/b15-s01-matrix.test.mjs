@@ -72,14 +72,9 @@ test('B15S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
   }
 })
 
-test('B15S01 未接线符号确实没有生产构造调用点', () => {
-  for (const symbol of UNWIRED_SYMBOLS) {
-    const hits = scanReferences(repoRoot, new RegExp(`(?<![A-Za-z0-9_])${symbol}\\s*\\(`), [
-      'backend/internal/extension/kernel/capability/exposure.go',
-      'backend/internal/extension/kernel/agentcontext/builder.go'
-    ])
-    assert.deepEqual(hits, [], `${symbol} 已出现生产装配点，UNMAPPED 记账过期`)
-  }
+test('B15S01 AgentContextBuilder 已在工具门面接线，其余未接线符号为 0', () => {
+  assert.deepEqual(UNWIRED_SYMBOLS, [])
+  assert.ok(readFileSync(resolve(repoRoot, 'backend/internal/extension/kernel/tool_facade.go'), 'utf8').includes('NewAgentContextBuilder'))
 })
 
 test('B15S01 路由级盘点无工具域且扩展域映射完整', () => {

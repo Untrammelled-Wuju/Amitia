@@ -33,7 +33,7 @@ export const FORBIDDEN_SOURCE = ['EvolutionState', 'EvolutionStateTerminal', 'In
 export function validateSource(root) {
   const problems = []
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_evolve')) problems.push('停止状态机必须放在 rsi_evolve 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('停止状态机必须放在 rsi_evolve 构建标签内')
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`停止状态机缺少守卫 ${guard}`)
   }

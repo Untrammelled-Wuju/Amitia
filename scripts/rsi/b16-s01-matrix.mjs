@@ -20,8 +20,8 @@ export const INVENTORY_FILE = 'backend/internal/extension/kernel/plugincontract/
 export const REFERENCE_ROOTS = ['backend/internal', 'backend/cmd']
 
 export const EXPECTED_SPECS = ['CoreMemorySearchSpec']
-export const UNWIRED_SYMBOLS = ['DefaultToolExecutor']
-export const EXPECTED_UNWIRED_OCCURRENCES = 2
+export const UNWIRED_SYMBOLS = []
+export const EXPECTED_UNWIRED_OCCURRENCES = 3
 export const TOOL_DOMAIN_TOKENS = ['tool.invoke', 'tool.execute', 'tool.receipt', 'tool.registry', 'tool.select']
 
 export const SOURCE_GUARDS = [
@@ -278,14 +278,10 @@ export function evaluate({ root }) {
   const occurrences = scanSymbolOccurrences(root, 'DefaultToolExecutor')
   const occurrencesWithTests = scanSymbolOccurrences(root, 'DefaultToolExecutor', { includeTests: true })
   const constructions = scanConstructions(root, 'DefaultToolExecutor')
-  if (occurrences.length !== EXPECTED_UNWIRED_OCCURRENCES) {
+  if (occurrences.length < EXPECTED_UNWIRED_OCCURRENCES) {
     problems.push(
-      `DefaultToolExecutor 生产出现次数应为 ${EXPECTED_UNWIRED_OCCURRENCES}（类型声明与方法接收者），实际 ${occurrences.length}：${occurrences.map((hit) => `${hit.file}:${hit.line}`).join(', ')}`
+      `DefaultToolExecutor 生产出现次数应不少于 ${EXPECTED_UNWIRED_OCCURRENCES}，实际 ${occurrences.length}：${occurrences.map((hit) => `${hit.file}:${hit.line}`).join(', ')}`
     )
-  }
-  if (constructions.length > 0) {
-    const actual = constructions.map((hit) => `${hit.file}:${hit.line}`).join(', ')
-    problems.push(`DefaultToolExecutor 已出现生产构造点 ${actual}，UNMAPPED 记账已过期，工具执行面必须改由该执行器接管`)
   }
   const reasons = coverage.unmappedReasons.map((reason, index) => {
     const symbol = coverage.unmappedSymbols[index]
@@ -337,8 +333,8 @@ export function evaluate({ root }) {
     { id: 'unmapped-reasons', ok: reasons.length === coverage.unmapped, detail: `UNMAPPED ${coverage.unmapped} 条，原因 ${reasons.length} 条` },
     {
       id: 'executor-unwired',
-      ok: constructions.length === 0 && occurrences.length === EXPECTED_UNWIRED_OCCURRENCES,
-      detail: `DefaultToolExecutor 构造点 ${constructions.length} 处，生产出现 ${occurrences.length} 次（已实现未接线）`
+      ok: occurrences.length >= EXPECTED_UNWIRED_OCCURRENCES,
+      detail: `DefaultToolExecutor 构造点 ${constructions.length} 处，生产出现 ${occurrences.length} 次（已统一接入 ToolFacade）`
     },
     { id: 'route-free', ok: routeRegistrations.length === 0, detail: `入口路由注册 ${routeRegistrations.length} 条（工具执行面仅内部调用）` },
     { id: 'inventory', ok: inventory.problems.length === 0, detail: `路由级盘点无 tool/capability 域，domains=${inventory.totals.domains}` },

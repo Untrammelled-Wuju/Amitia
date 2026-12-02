@@ -1,5 +1,3 @@
-//go:build rsi_tristage
-
 package execution
 
 import (

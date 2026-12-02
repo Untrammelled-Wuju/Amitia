@@ -15,10 +15,18 @@ type ToolExecutor interface {
 }
 
 type DefaultToolExecutor struct {
+	Delegate          ToolExecutor
 	Registry          *ToolRegistry
 	AvailabilityEval  AvailabilityEvaluator
 	AdapterRegistry   *RuntimeAdapterRegistry
 	ExecutionResolver RuntimeExecutionResolver
+}
+
+func NewDefaultToolExecutor(delegate ToolExecutor, registry *ToolRegistry) *DefaultToolExecutor {
+	return &DefaultToolExecutor{
+		Delegate: delegate,
+		Registry: registry,
+	}
 }
 
 func (e *DefaultToolExecutor) Execute(
@@ -27,6 +35,9 @@ func (e *DefaultToolExecutor) Execute(
 	invocation ToolInvocationContext,
 	input json.RawMessage,
 ) UnifiedToolResult {
+	if e != nil && e.Delegate != nil {
+		return e.Delegate.Execute(ctx, tool, invocation, input)
+	}
 	if e.AvailabilityEval != nil {
 		avail := e.AvailabilityEval.Evaluate(ctx, tool, invocation)
 		if !avail.Executable {

@@ -1,5 +1,3 @@
-//go:build rsi_echo
-
 package chat
 
 import (

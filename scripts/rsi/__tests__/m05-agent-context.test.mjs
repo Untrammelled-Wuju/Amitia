@@ -60,9 +60,9 @@ test('S06 未带 race 或退出非零时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), passed: 5 }).some((p) => p.includes('passed=5')))
 })
 
-test('S06 默认构建必须只剩 doc.go', () => {
+test('S06 默认构建包含 builder.go 与 doc.go', () => {
   assert.equal(BUILD_TAG, 'rsi_agentcontext')
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['builder.go', 'doc.go'] })
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['doc.go'] })
   assert.ok(leaked.some((p) => p.includes('default build files')))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['doc.go'] })
   assert.ok(missing.some((p) => p.includes('tagged build files')))

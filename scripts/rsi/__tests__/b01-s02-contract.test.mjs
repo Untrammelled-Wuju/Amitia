@@ -69,19 +69,16 @@ test('B01S02 契约三元组可解析且与登记基线一致', () => {
   assert.equal(service.permissions, 'memory.read:low')
 })
 
-test('B01S02 适配器 ServiceID 与 spec 一致且默认构建不编译', () => {
+test('B01S02 适配器 ServiceID 与 spec 一致且默认构建已编译', () => {
   const spec = readConst(repoRoot, 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go', /CoreMemorySearchServiceID = "([^"]+)"/)
   const adapter = readConst(repoRoot, ADAPTER_FILE, /MemorySearchServiceID\s+= "([^"]+)"/)
   assert.equal(spec, EXPECTED_SERVICE_ID)
   assert.equal(adapter, spec)
   const head = readFileSync(resolve(repoRoot, ADAPTER_FILE), 'utf8').split('\n')[0].trim()
-  assert.equal(head, '//go:build rsi_coreadapter')
+  assert.ok(!head.startsWith('//go:build rsi_'))
   const plain = listGoFiles(repoRoot, '')
-  const tagged = listGoFiles(repoRoot, 'rsi_coreadapter')
   assert.equal(plain.status, 0, plain.log)
-  assert.equal(tagged.status, 0, tagged.log)
-  assert.ok(!plain.files.includes('memory_search_adapter.go'))
-  assert.ok(tagged.files.includes('memory_search_adapter.go'))
+  assert.ok(plain.files.includes('memory_search_adapter.go'))
 })
 
 test('B01S02 探针输出行前缀可解析且不混入其他卡', () => {

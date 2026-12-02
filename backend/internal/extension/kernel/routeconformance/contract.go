@@ -1,5 +1,3 @@
-//go:build rsi_routeconformance
-
 package routeconformance
 
 import (

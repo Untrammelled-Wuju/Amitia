@@ -1,5 +1,3 @@
-//go:build rsi_candidate && rsi_workspace
-
 package acquisition
 
 import (

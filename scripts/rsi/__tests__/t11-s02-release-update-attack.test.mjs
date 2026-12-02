@@ -63,7 +63,7 @@ test('T11S02 守卫对缺失锚点必须报错而不是静默通过', () => {
     'utf8'
   )
   const problems = validateSource(root)
-  assert.ok(problems.some((item) => item.includes('缺少 //go:build rsi_trust')))
+  assert.ok(problems.some((item) => item.includes('TestRSITrustRollbackRejectsUnverifiedSignature') || item.includes('TestRSITrust')))
   assert.ok(problems.some((item) => item.includes('t11_s02_release_update_attack_rsi_trust_test.go')))
 })
 

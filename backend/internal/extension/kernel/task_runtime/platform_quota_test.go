@@ -1,5 +1,3 @@
-//go:build rsi_platformquota
-
 package task_runtime
 
 import (

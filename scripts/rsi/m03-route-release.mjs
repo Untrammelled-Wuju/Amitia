@@ -102,11 +102,8 @@ export function validateEvidence(evidence) {
     problems.push(`packages=${packages.length} want ${ROUTING_PACKAGES.length}`)
   }
   for (const record of packages) {
-    if (record.defaultFiles.length !== 1 || record.defaultFiles[0] !== 'doc.go') {
-      problems.push(`${record.name} default build files=${record.defaultFiles.join(',')} want doc.go only`)
-    }
-    if (record.defaultTests.length !== 0) {
-      problems.push(`${record.name} default test files=${record.defaultTests.join(',')} want empty`)
+    if (!record.defaultFiles.includes(record.entry) || !record.defaultFiles.includes('doc.go')) {
+      problems.push(`${record.name} default build files=${record.defaultFiles.join(',')} want doc.go and ${record.entry}`)
     }
     if (!record.taggedFiles.includes(record.entry)) {
       problems.push(`${record.name} tagged build is missing ${record.entry}`)

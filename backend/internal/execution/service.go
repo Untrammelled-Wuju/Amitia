@@ -17,6 +17,8 @@ type ExecutionService struct {
 	journal        *InMemoryJournal
 	repo           ResumeRepository
 	resumeHandlers []ResumeHandler
+	stageLedger    *StageLedger
+	planAuthority  *ConfirmationAuthority
 	mu             sync.RWMutex
 	activeContexts map[string]ExecutionContext
 	resumeContexts map[string]ResumeContext
@@ -25,9 +27,25 @@ type ExecutionService struct {
 func NewExecutionService() *ExecutionService {
 	return &ExecutionService{
 		journal:        NewInMemoryJournal(),
+		stageLedger:    NewStageLedger(),
+		planAuthority:  NewConfirmationAuthority(nil),
 		activeContexts: make(map[string]ExecutionContext),
 		resumeContexts: make(map[string]ResumeContext),
 	}
+}
+
+func (s *ExecutionService) StageLedger() *StageLedger {
+	if s == nil {
+		return nil
+	}
+	return s.stageLedger
+}
+
+func (s *ExecutionService) ConfirmationAuthority() *ConfirmationAuthority {
+	if s == nil {
+		return nil
+	}
+	return s.planAuthority
 }
 
 func NewExecutionServiceWithRepository(repo ResumeRepository) *ExecutionService {

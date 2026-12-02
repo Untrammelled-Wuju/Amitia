@@ -44,9 +44,9 @@ test('T07S02 UNKNOWN 分支与重放门禁真实存在', () => {
   assert.equal(replay.rejectsWithoutAuthority, true)
 })
 
-test('T07S02 对抗测试带 rsi_trust 标签且只用临时库', () => {
+test('T07S02 对抗测试已合入默认编译且只用临时库', () => {
   const text = readFileSync(resolve(repoRoot, TEST_FILE), 'utf8')
-  assert.ok(text.startsWith('//go:build rsi_trust'))
+  assert.ok(!text.startsWith('//go:build rsi_'))
   const database = temporaryDatabaseOnly(repoRoot)
   assert.equal(database.temp, true)
   assert.equal(database.production, false)

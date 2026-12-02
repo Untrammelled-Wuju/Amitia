@@ -1,5 +1,3 @@
-//go:build rsi_routecache
-
 package routecache
 
 import (

@@ -41,7 +41,6 @@ export const SOURCE_GUARDS = [
   {
     file: TEST_FILE,
     patterns: [
-      '//go:build rsi_trust',
       'func TestRSITrustDeviceOwnershipRejectsStaleRevision(',
       'func TestRSITrustDeviceOwnershipRejectsCrossDeviceAuthority('
     ],

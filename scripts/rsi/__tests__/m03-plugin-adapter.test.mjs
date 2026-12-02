@@ -29,7 +29,7 @@ ok  	github.com/u-ai/backend/internal/extension/kernel/pluginadapter	0.85s
 
 function evidence(overrides = {}) {
   return {
-    defaultFiles: ['doc.go'],
+    defaultFiles: ['doc.go', 'plugin_adapter.go'],
     taggedFiles: ['doc.go', 'plugin_adapter.go'],
     taggedTests: ['plugin_adapter_test.go'],
     guards: { provider: 'com.amitia/emote/emote-runtime/com.amitia/emote/ai', cases: 13, rejected: 10 },
@@ -77,8 +77,8 @@ test('complete evidence has no problems', () => {
   assert.deepEqual(validateEvidence(evidence()), [])
 })
 
-test('default build must expose doc.go only', () => {
-  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go', 'plugin_adapter.go'] }))
+test('default build must include plugin_adapter.go', () => {
+  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go'] }))
   assert.ok(problems.some((problem) => problem.includes('default build files')), problems.join('; '))
 })
 
@@ -117,9 +117,9 @@ test('failed or short test runs are rejected', () => {
   assert.ok(validateEvidence(evidence({ exitCode: 1 })).some((problem) => problem.includes('exit=1')))
 })
 
-test('rendered evidence reports isolation and guard counts', () => {
+test('rendered evidence reports default build and guard counts', () => {
   const text = renderEvidence(evidence())
-  assert.ok(text.includes('isolation: default=[doc.go] tagged=[doc.go plugin_adapter.go] tests=[plugin_adapter_test.go]'))
+  assert.ok(text.includes('isolation: default=[doc.go plugin_adapter.go] tagged=[doc.go plugin_adapter.go] tests=[plugin_adapter_test.go]'))
   assert.ok(text.includes('guards cases=13 rejected=10 passed=17 failed=0 exit=0'))
   assert.ok(text.includes(`tag=${BUILD_TAG}`))
 })

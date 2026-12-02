@@ -1,5 +1,3 @@
-//go:build rsi_backpressure
-
 package task_runtime
 
 import (

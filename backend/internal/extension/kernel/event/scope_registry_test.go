@@ -1,5 +1,3 @@
-//go:build rsi_eventing
-
 package event
 
 import (

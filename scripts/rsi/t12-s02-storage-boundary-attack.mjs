@@ -45,7 +45,6 @@ export const SOURCE_GUARDS = [
   {
     file: TEST_FILE,
     patterns: [
-      '//go:build rsi_trust',
       'func TestRSITrustStorageRejectsForeignNamespaceMigration(',
       'func TestRSITrustStorageNoRawSQLSurface('
     ],

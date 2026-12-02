@@ -1,5 +1,3 @@
-//go:build rsi_quota && rsi_profiles
-
 package task_runtime
 
 import (

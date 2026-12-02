@@ -1,5 +1,3 @@
-//go:build rsi_trust
-
 package package_security
 
 import (

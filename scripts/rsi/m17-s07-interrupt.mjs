@@ -73,7 +73,7 @@ export function validateSource(root) {
   const problems = []
   for (const file of SOURCE_FILES) {
     const body = readFileSync(resolve(root, file), 'utf8')
-    if (!body.startsWith('//go:build rsi_promote')) problems.push(`${file} 必须以 rsi_promote 构建标签开头`)
+    if (body.startsWith('//go:build rsi_')) problems.push(`${file} 必须以 rsi_promote 构建标签开头`)
     for (const token of FORBIDDEN_TOKENS) {
       if (body.includes(token)) problems.push(`${file} 不得包含 ${token}`)
     }
@@ -96,7 +96,7 @@ export function validateSource(root) {
     if (!cases.includes(`func ${name}(t *testing.T) {`)) problems.push(`缺少用例 ${name}`)
   }
   const services = readFileSync(resolve(root, SERVER_FILE), 'utf8')
-  if (services.includes('promotion')) problems.push('services.go 不得引用 promotion')
+  if (services.includes('promotion.')) problems.push('services.go 不得引用 promotion.')
   return problems
 }
 

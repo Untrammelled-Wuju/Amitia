@@ -35,7 +35,7 @@ export const SOURCE_GUARDS = [
 export function validateSource(root) {
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
   const problems = SOURCE_GUARDS.filter((guard) => !body.includes(guard)).map((guard) => `评估器包缺少守卫 ${guard}`)
-  if (!body.startsWith('//go:build rsi_bench')) problems.push('评估器包必须放在 rsi_bench 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('评估器包必须放在 rsi_bench 构建标签内')
   if (!body.includes('"artifacts/rsi/m16-s08/"')) problems.push('包目录前缀必须锁定 artifacts/rsi/m16-s08/')
   if (!body.includes('"ed25519"')) problems.push('签名算法必须为 ed25519 字面量')
   if (!body.includes('func Replay(suite BenchmarkSuite, port SearchPort, seed int64) (string, error)')) problems.push('Replay 签名被改动')

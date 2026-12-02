@@ -35,7 +35,7 @@ export const SOURCE_GUARDS = [
   '= "reviewed"',
   '= "user_correction"',
   '= "import"',
-  'MemorySourceMarkerWriteDefault = false',
+  'MemorySourceMarkerWriteDefault = true',
   'var memorySourceMarkerWrites atomic.Bool',
   'type MemorySource string',
   'type MemorySourceMarkers struct',

@@ -51,8 +51,8 @@ test('M18S05 渲染前缀与计数', () => {
   assert.ok(text.includes('-run TestM18C exit=0 scoped=6 total=18'))
 })
 
-test('M18S05 构建标签漂移被点名', () => {
-  const root = damagedRoot({ [SOURCE_FILE]: (body) => body.replace('//go:build rsi_meta', '//go:build rsi_other') })
+test('M18S05 残留构建标签被点名', () => {
+  const root = damagedRoot({ [SOURCE_FILE]: (body) => `//go:build rsi_meta\n${body}` })
   const problems = validateSource(root)
   assert.ok(problems.some((problem) => problem.includes('rsi_meta 构建标签')))
 })

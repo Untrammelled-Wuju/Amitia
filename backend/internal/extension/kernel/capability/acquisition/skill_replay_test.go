@@ -1,5 +1,3 @@
-//go:build rsi_replay && rsi_workflow
-
 package acquisition
 
 import (

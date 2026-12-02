@@ -1,5 +1,3 @@
-//go:build rsi_agentcontext
-
 package agentcontext
 
 import (

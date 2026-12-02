@@ -9,7 +9,7 @@ export const BUILD_TAG = 'rsi_agentcontext'
 export const RUN_PATTERN = 'TestAgentContext'
 export const EXIT_AGENT_CONTEXT = 58
 export const EXPECTED_PASSED = 6
-export const DEFAULT_SOURCES = ['doc.go']
+export const DEFAULT_SOURCES = ['builder.go', 'doc.go']
 export const TAGGED_SOURCES = ['builder.go', 'doc.go']
 export const TAGGED_TESTS = ['builder_test.go']
 

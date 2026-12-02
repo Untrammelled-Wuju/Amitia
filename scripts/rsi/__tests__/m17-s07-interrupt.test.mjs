@@ -87,7 +87,7 @@ test('M17S07 外部熔断依赖与生产装配被拦截', () => {
   writeFileSync(join(root, SERVER_FILE), 'package main\n\nvar replay = promotion.ReplayInterrupt\n')
   const problems = validateSource(root)
   assert.ok(problems.some((problem) => problem.includes('trusted_service')))
-  assert.ok(problems.some((problem) => problem.includes('services.go 不得引用 promotion')))
+  assert.ok(problems.some((problem) => problem.includes('services.go 不得引用 promotion.')))
 })
 
 test('M17S07 用例缺失被点名', () => {

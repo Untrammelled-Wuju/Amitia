@@ -1,5 +1,3 @@
-//go:build rsi_artifact
-
 package acquisition
 
 import (

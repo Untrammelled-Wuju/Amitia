@@ -1,5 +1,3 @@
-//go:build rsi_memquota
-
 package task_runtime
 
 import (

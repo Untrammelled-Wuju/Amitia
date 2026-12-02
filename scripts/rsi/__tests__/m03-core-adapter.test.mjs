@@ -36,7 +36,7 @@ ok  	github.com/u-ai/backend/internal/extension/kernel/coreadapter	0.51s
 
 function evidence(overrides = {}) {
   return {
-    defaultFiles: ['doc.go'],
+    defaultFiles: ['doc.go', 'memory_search_adapter.go'],
     taggedFiles: ['doc.go', 'memory_search_adapter.go'],
     taggedTests: ['memory_search_adapter_test.go'],
     equivalence: { cases: 100, provider: PROVIDER_ID, tag: BUILD_TAG },
@@ -81,8 +81,8 @@ test('complete evidence has no problems', () => {
   assert.deepEqual(validateEvidence(evidence()), [])
 })
 
-test('default build must expose doc.go only', () => {
-  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go', 'memory_search_adapter.go'] }))
+test('default build must include memory_search_adapter.go', () => {
+  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go'] }))
   assert.ok(problems.some((problem) => problem.includes('default build files')), problems.join('; '))
 })
 
@@ -127,9 +127,9 @@ test('failed or short test runs are rejected', () => {
   assert.ok(validateEvidence(evidence({ exitCode: 1 })).some((problem) => problem.includes('exit=1')))
 })
 
-test('rendered evidence reports isolation and equivalence counts', () => {
+test('rendered evidence reports default build and equivalence counts', () => {
   const text = renderEvidence(evidence())
-  assert.ok(text.includes('isolation: default=[doc.go] tagged=[doc.go memory_search_adapter.go] tests=[memory_search_adapter_test.go]'))
+  assert.ok(text.includes('isolation: default=[doc.go memory_search_adapter.go] tagged=[doc.go memory_search_adapter.go] tests=[memory_search_adapter_test.go]'))
   assert.ok(text.includes('equivalence cases=100 passed=7 failed=0 exit=0'))
   assert.ok(text.includes(`tag=${BUILD_TAG}`))
 })

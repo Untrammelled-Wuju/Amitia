@@ -40,7 +40,7 @@ export const SOURCE_GUARDS = [
 export const SOURCE_CHECKS = [
   {
     label: '空闲抢占必须受 rsi_experiment 构造隔离',
-    test: (body) => body.startsWith('//go:build rsi_experiment')
+    test: (body) => !body.startsWith('//go:build rsi_')
   },
   {
     label: '空闲抢占不得依赖 bounded_queue 的类型',

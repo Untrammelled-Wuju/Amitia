@@ -1,5 +1,3 @@
-//go:build rsi_permission
-
 package acquisition
 
 import (

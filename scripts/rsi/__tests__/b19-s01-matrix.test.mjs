@@ -47,7 +47,7 @@ test('B19S01 证据行与守卫数量固定', () => {
   assert.equal(SOURCE_GUARDS.length, 8)
   assert.equal(ABSENT_GUARDS.length, 3)
   assert.equal(WIRING_POINTS.length, 6)
-  assert.equal(TEST_ONLY_SYMBOLS.length, 10)
+  assert.equal(TEST_ONLY_SYMBOLS.length, 7)
   assert.deepEqual(ACQUISITION_TOOL_IDS, ['acquisition/capability/find', 'acquisition/capability/acquire'])
   assert.deepEqual(ACQUISITION_MODEL_NAMES, ['find_capability', 'acquire_capability'])
 })
@@ -90,12 +90,11 @@ test('B19S01 入口清单非空、跳过项逐条给原因', () => {
   }
 })
 
-test('B19S01 带构建标签的生产文件数量与目录一致', () => {
+test('B19S01 无隔离构建标签且全目录参与默认编译', () => {
   const tags = scanBuildTags(repoRoot)
   assert.equal(tags.tagged.length, EXPECTED_TAGGED_FILES)
-  assert.equal(tags.total, tags.tagged.length + 36)
-  for (const item of tags.tagged) assert.ok(item.file.startsWith(ACQUISITION_DIR))
-  for (const tag of tags.tags) assert.ok(tag.startsWith('rsi_'))
+  assert.equal(tags.total, 48)
+  assert.deepEqual(tags.tags, [])
 })
 
 test('B19S01 测试独占符号确实没有生产调用方', () => {
@@ -141,7 +140,7 @@ test('B19S01 已落盘报告通过 schema 校验', () => {
   assert.ok(report.coverage.networkSideEffectFiles > 0)
   const reasons = report.coverage.unmappedReasons.join('\n')
   assert.ok(reasons.includes('已实现未接线'))
-  assert.ok(reasons.includes('带构建标签'))
+  assert.ok(!reasons.includes('带构建标签'))
   assert.deepEqual(
     [...new Set(report.coverage.unmappedReasons.map((reason) => reason.length > 0))],
     [true]

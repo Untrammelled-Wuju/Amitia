@@ -33,7 +33,7 @@ export const SOURCE_GUARDS = [
 export function validateSource(root) {
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
   const problems = SOURCE_GUARDS.filter((guard) => !body.includes(guard)).map((guard) => `对抗验收缺少守卫 ${guard}`)
-  if (!body.startsWith('//go:build rsi_bench')) problems.push('对抗验收必须放在 rsi_bench 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('对抗验收必须放在 rsi_bench 构建标签内')
   if (!body.includes('"hidden_set_gap"')) problems.push('过拟合失败指标必须为 hidden_set_gap')
   if (!body.includes('"degraded_metric"')) problems.push('劣化失败指标必须为 degraded_metric')
   if (!body.includes('func RunAdversarialAcceptance(suite BenchmarkSuite, gate HardGate) (AdversarialReport, error)')) {

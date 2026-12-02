@@ -1,5 +1,3 @@
-//go:build rsi_settingsplan
-
 package system
 
 import (

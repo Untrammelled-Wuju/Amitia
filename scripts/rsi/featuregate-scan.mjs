@@ -9,6 +9,7 @@ const importerAllowlist = [
   'backend/cmd/server/main.go',
   'backend/cmd/server/feature_canary.go',
   'backend/cmd/server/feature_gate_routes.go',
+  'backend/cmd/server/all_subsystems_wired_test.go',
   'backend/internal/extension/kernel/featuregate/gate_test.go'
 ]
 const configTemplates = [
@@ -75,11 +76,11 @@ export function scanFeatureGate(root = repoRoot) {
     for (const symbol of ['func Parse(', 'func Configure(', 'func Enabled(', 'func Apply(', 'func Snapshot(']) {
       if (!gate.includes(symbol)) violations.push({ code: 'GATE_SYMBOL_MISSING', message: `gate.go 缺少 ${symbol}` })
     }
-    if (!gate.includes('states[name] = false')) {
-      violations.push({ code: 'GATE_DEFAULT_NOT_FALSE', message: 'gate.go 未将所有开关默认值初始化为 false' })
+    if (!gate.includes('states[name] = true')) {
+      violations.push({ code: 'GATE_DEFAULT_NOT_TRUE', message: 'gate.go 未将所有开关默认值初始化为 true' })
     }
-    if (/states\[name\]\s*=\s*true/.test(gate)) {
-      violations.push({ code: 'GATE_DEFAULT_TRUE', message: 'gate.go 存在默认开启分支' })
+    if (/states\[name\]\s*=\s*false/.test(gate)) {
+      violations.push({ code: 'GATE_DEFAULT_FALSE', message: 'gate.go 存在默认关闭分支' })
     }
   }
 

@@ -20,14 +20,14 @@ func resetGlobal(t *testing.T) {
 	globalFingerprint = ""
 }
 
-func TestParseDefaultsDisabled(t *testing.T) {
+func TestParseDefaultsEnabled(t *testing.T) {
 	registry, err := Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse(nil) 返回错误: %v", err)
 	}
 	for _, name := range catalog() {
-		if registry.Enabled(name) {
-			t.Fatalf("%s 默认必须关闭", name)
+		if !registry.Enabled(name) {
+			t.Fatalf("%s 默认必须开启", name)
 		}
 	}
 	snapshot := registry.Snapshot()
@@ -35,8 +35,8 @@ func TestParseDefaultsDisabled(t *testing.T) {
 		t.Fatalf("快照条目数 %d，期望 %d", len(snapshot.Features), len(catalog()))
 	}
 	for _, feature := range snapshot.Features {
-		if feature.Enabled || feature.Applied {
-			t.Fatalf("%s 默认状态必须为未开启未应用: %+v", feature.Name, feature)
+		if !feature.Enabled || feature.Applied {
+			t.Fatalf("%s 默认状态必须为已开启未应用: %+v", feature.Name, feature)
 		}
 	}
 }
@@ -82,7 +82,7 @@ func TestParseNormalizesAndRejectsDuplicate(t *testing.T) {
 }
 
 func TestApplyDisabledRegistersNothing(t *testing.T) {
-	registry, err := Parse(nil)
+	registry, err := Parse(map[string]any{NameRuntimeCanary: false})
 	if err != nil {
 		t.Fatalf("Parse 失败: %v", err)
 	}
@@ -259,18 +259,18 @@ func TestConfigureSingleton(t *testing.T) {
 	}
 }
 
-func TestActiveFailClosedBeforeConfigure(t *testing.T) {
+func TestActiveDefaultsEnabledBeforeConfigure(t *testing.T) {
 	resetGlobal(t)
 	defer resetGlobal(t)
 	var calls atomic.Int64
-	if Enabled(NameRuntimeCanary) || Enabled(NameRouteInventory) {
-		t.Fatalf("未配置时必须默认关闭")
+	if !Enabled(NameRuntimeCanary) || !Enabled(NameRouteInventory) {
+		t.Fatalf("未配置时默认必须全部开启")
 	}
 	outcome, err := Apply(context.Background(), NameRuntimeCanary, Hooks{Provider: func() error { calls.Add(1); return nil }})
 	if err != nil {
-		t.Fatalf("未配置时 Apply 不应报错: %v", err)
+		t.Fatalf("默认开启时 Apply 不应报错: %v", err)
 	}
-	if outcome.Enabled || calls.Load() != 0 {
-		t.Fatalf("未配置时不得注册任何钩子: %+v calls=%d", outcome, calls.Load())
+	if !outcome.Enabled || calls.Load() != 1 {
+		t.Fatalf("默认开启时应注册钩子: %+v calls=%d", outcome, calls.Load())
 	}
 }

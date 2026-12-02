@@ -41,8 +41,8 @@ export function validateEvidence(evidence) {
   const defaultFiles = Array.isArray(evidence?.defaultFiles) ? evidence.defaultFiles : []
   const taggedFiles = Array.isArray(evidence?.taggedFiles) ? evidence.taggedFiles : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (defaultFiles.length !== 1 || defaultFiles[0] !== 'doc.go') {
-    problems.push(`default build files=${defaultFiles.join(',')} want doc.go only`)
+  if (!defaultFiles.includes('plugin_adapter.go') || !defaultFiles.includes('doc.go')) {
+    problems.push(`default build files=${defaultFiles.join(',')} want doc.go and plugin_adapter.go`)
   }
   if (!taggedFiles.includes('plugin_adapter.go')) problems.push('tagged build is missing plugin_adapter.go')
   if (!taggedFiles.includes('doc.go')) problems.push('tagged build dropped doc.go')

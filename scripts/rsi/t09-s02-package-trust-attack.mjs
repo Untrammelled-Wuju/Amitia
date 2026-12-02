@@ -15,7 +15,6 @@ export const SOURCE_GUARDS = [
   {
     file: 'backend/internal/extension/kernel/package_security/rsi_package_trust_test.go',
     patterns: [
-      '//go:build rsi_trust',
       'func TestRSIPackageTrustRejectsBadSignature(',
       'func TestRSIPackageTrustRejectsBadHash(',
       'func TestRSIPackageTrustRejectsPathTraversal(',
@@ -27,7 +26,6 @@ export const SOURCE_GUARDS = [
   {
     file: 'backend/internal/extension/kernel/trust/rsi_package_revocation_test.go',
     patterns: [
-      '//go:build rsi_trust',
       'func TestRSIPackageTrustRevokedPackageDenied(',
       'func TestRSIPackageTrustRevokedKeyDenied(',
       'func TestRSIPackageTrustRevocationIsScoped('

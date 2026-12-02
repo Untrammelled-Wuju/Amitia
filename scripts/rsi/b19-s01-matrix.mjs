@@ -25,7 +25,7 @@ export const REFERENCE_ROOTS = ['backend/internal', 'backend/cmd']
 export const EXPECTED_SPECS = ['CoreMemorySearchSpec']
 export const ACQUISITION_TOOL_IDS = ['acquisition/capability/find', 'acquisition/capability/acquire']
 export const ACQUISITION_MODEL_NAMES = ['find_capability', 'acquire_capability']
-export const EXPECTED_TAGGED_FILES = 12
+export const EXPECTED_TAGGED_FILES = 0
 export const EXPECTED_TEST_FILE_SKIPS = 18
 
 export const WIRING_POINTS = [
@@ -40,12 +40,9 @@ export const WIRING_POINTS = [
 export const TEST_ONLY_SYMBOLS = [
   'AssignArtifactIdentity',
   'CheckArtifactLineage',
-  'NewReleaseRegistry',
   'SignArtifact',
   'PlanIsolatedBuild',
-  'NewCandidateCatalog',
   'RunContractSuite',
-  'NewCreationChain',
   'WriteGeneratedFile',
   'AuditManifest'
 ]
@@ -368,8 +365,8 @@ export function evaluate({ root }) {
     },
     {
       id: 'build-tags',
-      ok: tags.tagged.length === EXPECTED_TAGGED_FILES && tags.tags.length > 0,
-      detail: `带构建标签的生产文件 ${tags.tagged.length} 个，标签集合 ${tags.tags.join(',')}`
+      ok: tags.tagged.length === EXPECTED_TAGGED_FILES && tags.tags.length === 0,
+      detail: `已合入默认编译，带构建标签的生产文件 ${tags.tagged.length} 个`
     },
     {
       id: 'test-only',

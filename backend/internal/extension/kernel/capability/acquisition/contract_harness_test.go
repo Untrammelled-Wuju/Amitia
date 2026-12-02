@@ -1,5 +1,3 @@
-//go:build rsi_harness
-
 package acquisition
 
 import (

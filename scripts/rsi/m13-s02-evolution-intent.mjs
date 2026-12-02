@@ -33,7 +33,7 @@ export const SOURCE_GUARDS = [
   'func FoldEvolutionText(text string) string',
   'func EvolutionIntentDedupeKey(text string) string',
   'func matchedEvolutionPhrases(folded, group string, phrases []string) []string',
-  'MemoryEvolutionIntentDedupeDefault = false',
+  'MemoryEvolutionIntentDedupeDefault = true',
   'var memoryEvolutionIntentDedupe atomic.Bool',
   'func MemoryEvolutionIntentDedupeEnabled() bool',
   'memoryEvolutionStrongPhrases',
@@ -55,7 +55,7 @@ export function validateSourceText(source, companions = {}) {
   if (!candidates.includes('func (e *Engine) pendingEvolutionCandidate(')) missing.push('缺少候选去重查询实现')
   if (!candidates.includes('EvolutionIntentDedupeKey(candidate.Value)')) missing.push('候选去重未使用规范化文本')
   if (!candidates.includes('candidate.State != "pending"')) missing.push('候选去重未限定 pending 状态')
-  if (!/MemoryEvolutionIntentDedupeDefault = false/.test(source)) missing.push('演进意图去重默认必须关闭')
+  if (!/MemoryEvolutionIntentDedupeDefault = true/.test(source)) missing.push('演进意图去重默认必须开启')
   return missing
 }
 

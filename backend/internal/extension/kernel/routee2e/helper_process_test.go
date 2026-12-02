@@ -1,5 +1,3 @@
-//go:build rsi_routee2e
-
 package routee2e
 
 import (

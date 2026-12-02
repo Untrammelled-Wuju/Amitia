@@ -1,5 +1,3 @@
-//go:build rsi_quality && rsi_cutover
-
 package capability_test
 
 import (

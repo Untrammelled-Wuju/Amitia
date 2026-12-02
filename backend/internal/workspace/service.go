@@ -26,6 +26,7 @@ type Service struct {
 	safPicker          SAFBridge
 	remoteCredResolver RemoteCredentialResolver
 	precise            PreciseEditingService
+	undoRegistry       *UndoRegistry
 }
 
 type PhysicalResolverProvider interface {
@@ -37,20 +38,11 @@ type SAFGrantResolver interface {
 }
 
 func NewService(registry *Registry, provider PhysicalResolverProvider) *Service {
-	return &Service{
-		registry:         registry,
-		physicalResolver: provider,
-	}
+	return NewServiceWithRemote(registry, provider, nil, nil, nil)
 }
 
 func NewServiceWithPersistence(registry *Registry, provider PhysicalResolverProvider, mountRepo *MountRepository, safGrantResolver SAFGrantResolver) *Service {
-	return &Service{
-		registry:           registry,
-		physicalResolver:   provider,
-		mountRepo:          mountRepo,
-		safGrantResolver:   safGrantResolver,
-		remoteCredResolver: nil,
-	}
+	return NewServiceWithRemote(registry, provider, mountRepo, safGrantResolver, nil)
 }
 
 func NewServiceWithRemote(registry *Registry, provider PhysicalResolverProvider, mountRepo *MountRepository, safGrantResolver SAFGrantResolver, remoteCredResolver RemoteCredentialResolver) *Service {
@@ -60,7 +52,15 @@ func NewServiceWithRemote(registry *Registry, provider PhysicalResolverProvider,
 		mountRepo:          mountRepo,
 		safGrantResolver:   safGrantResolver,
 		remoteCredResolver: remoteCredResolver,
+		undoRegistry:       NewUndoRegistry(),
 	}
+}
+
+func (s *Service) UndoRegistry() *UndoRegistry {
+	if s == nil {
+		return nil
+	}
+	return s.undoRegistry
 }
 
 func (s *Service) ListMounts(ctx context.Context) ([]WorkspaceMount, error) {

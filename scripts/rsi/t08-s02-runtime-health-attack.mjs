@@ -29,12 +29,12 @@ const HEALTH_TEST_FILE = 'backend/internal/health/t08_s02_runtime_health_attack_
 export const SOURCE_GUARDS = [
   {
     file: RUNTIMEHOST_TEST_FILE,
-    patterns: ['//go:build rsi_trust', 'func TestRSITrustRestrictedHostRejectsProcessControl', 'func TestRSITrustDuplicateProcessIDRejected', 'func TestRSITrustNonLoopbackPortRejected'],
+    patterns: ['func TestRSITrustRestrictedHostRejectsProcessControl', 'func TestRSITrustDuplicateProcessIDRejected', 'func TestRSITrustNonLoopbackPortRejected'],
     why: '宿主侧对抗用例必须受 rsi_trust 隔离且覆盖能力伪造、进程抢占与端口越界'
   },
   {
     file: HEALTH_TEST_FILE,
-    patterns: ['//go:build rsi_trust', 'func TestRSITrustForgedHealthyRejected', 'func TestRSITrustAggregateKeepsOriginalError', 'func TestRSITrustFailureErrorIsNotTruncated'],
+    patterns: ['func TestRSITrustForgedHealthyRejected', 'func TestRSITrustAggregateKeepsOriginalError', 'func TestRSITrustFailureErrorIsNotTruncated'],
     why: '健康侧对抗用例必须覆盖伪造健康、原始错误保留与不截断'
   },
   {

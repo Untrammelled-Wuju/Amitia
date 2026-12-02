@@ -1,5 +1,3 @@
-//go:build rsi_cpuquota
-
 package task_runtime
 
 import (

@@ -32,8 +32,8 @@ test('T04S02 源码守卫在真实仓库全部命中', () => {
   assert.deepEqual(validateSource(repoRoot), [])
 })
 
-test('T04S02 守卫机制默认关闭且构建标签隔离', () => {
-  assert.equal(guardTagIsolated(repoRoot), '//go:build rsi_trust')
+test('T04S02 守卫已合入默认编译', () => {
+  assert.ok(!String(guardTagIsolated(repoRoot) ?? '').startsWith('//go:build rsi_'))
   const production = productionPriorityUntouched(repoRoot)
   assert.equal(production.keepsPrioritySort, true)
   assert.equal(production.wiresGuard, false)

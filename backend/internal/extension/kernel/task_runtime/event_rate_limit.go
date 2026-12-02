@@ -1,5 +1,3 @@
-//go:build rsi_ratelimit
-
 package task_runtime
 
 import (

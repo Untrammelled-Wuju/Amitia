@@ -46,7 +46,7 @@ export const GO_TEST_COMMAND = `go test -tags rsi_meta ./internal/meta/release -
 export function validateSource(root) {
   const problems = []
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_meta')) problems.push('小规模插件性能必须放在 rsi_meta 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('小规模插件性能必须放在 rsi_meta 构建标签内')
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`性能阶梯缺少守卫 ${guard}`)
   }

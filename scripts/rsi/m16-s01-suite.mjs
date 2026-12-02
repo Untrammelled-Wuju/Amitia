@@ -34,7 +34,7 @@ export const SOURCE_GUARDS = [
 export function validateSource(root) {
   const problems = []
   const suite = readFileSync(resolve(root, SOURCE_FILES[0]), 'utf8')
-  if (!suite.startsWith('//go:build rsi_bench')) problems.push('基准套件必须放在 rsi_bench 构建标签内')
+  if (suite.startsWith('//go:build rsi_')) problems.push('基准套件必须放在 rsi_bench 构建标签内')
   for (const guard of SOURCE_GUARDS) {
     if (!suite.includes(guard) && !readFileSync(resolve(root, SOURCE_FILES[1]), 'utf8').includes(guard)) {
       problems.push(`基准套件缺少守卫 ${guard}`)

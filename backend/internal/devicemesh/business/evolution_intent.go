@@ -9,11 +9,15 @@ import (
 )
 
 const (
-	MemoryEvolutionIntentDedupeDefault = false
+	MemoryEvolutionIntentDedupeDefault = true
 	MemoryEvolutionIntentSignalLimit   = 12
 )
 
 var memoryEvolutionIntentDedupe atomic.Bool
+
+func init() {
+	memoryEvolutionIntentDedupe.Store(MemoryEvolutionIntentDedupeDefault)
+}
 
 type EvolutionIntent struct {
 	Detected   bool     `json:"detected"`

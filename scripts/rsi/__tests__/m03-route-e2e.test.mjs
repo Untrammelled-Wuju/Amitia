@@ -37,7 +37,7 @@ ok  	github.com/u-ai/backend/internal/extension/kernel/routee2e	0.945s
 
 function evidence(overrides = {}) {
   return {
-    defaultFiles: ['doc.go'],
+    defaultFiles: ['doc.go', 'route_e2e.go'],
     taggedFiles: ['doc.go', 'route_e2e.go'],
     taggedTests: ['helper_process_test.go', 'route_e2e_test.go'],
     cases: parseCaseSummaries(LOG),
@@ -106,8 +106,8 @@ test('complete evidence has no problems', () => {
   assert.deepEqual(validateEvidence(evidence()), [])
 })
 
-test('default build must expose doc.go only', () => {
-  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go', 'route_e2e.go'] }))
+test('default build must include route_e2e.go', () => {
+  const problems = validateEvidence(evidence({ defaultFiles: ['doc.go'] }))
   assert.ok(problems.some((problem) => problem.includes('default build files')), problems.join('; '))
 })
 
@@ -211,7 +211,7 @@ test('short or failing runs are rejected', () => {
 test('rendered evidence reports isolation, cases and process boundary', () => {
   const text = renderEvidence(evidence())
   assert.ok(text.includes(`route=e2e tags=${BUILD_TAGS.join(',')} package=${PACKAGE_PATH}`))
-  assert.ok(text.includes('isolation: default=[doc.go] tagged=[doc.go route_e2e.go] tests=[helper_process_test.go route_e2e_test.go]'))
+  assert.ok(text.includes('isolation: default=[doc.go route_e2e.go] tagged=[doc.go route_e2e.go] tests=[helper_process_test.go route_e2e_test.go]'))
   assert.ok(text.includes('case=plugin-receipt provider=com.amitia/emote/ai hops=core>plugin>core fallback=false commits=0'))
   assert.ok(text.includes('summary cases=4 pluginReceipts=1 fallbacks=3 denials=2 commits=0 digest=unchanged'))
   assert.ok(text.includes('processes corePid=100 pluginPid=101'))

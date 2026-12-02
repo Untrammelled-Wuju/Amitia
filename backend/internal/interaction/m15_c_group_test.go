@@ -1,5 +1,3 @@
-//go:build rsi_evolve
-
 package interaction
 
 import (
@@ -489,8 +487,8 @@ func TestM15C08ControllerSourceHasNoGoroutine(t *testing.T) {
 		t.Fatalf("读取控制器源码失败: %v", err)
 	}
 	source := string(body)
-	if !strings.HasPrefix(source, "//go:build rsi_evolve") {
-		t.Fatalf("控制器必须放在 rsi_evolve 构建标签内")
+	if strings.Contains(source, "//go:build rsi_") {
+		t.Fatalf("控制器必须合入默认构建，不得残留 rsi_* 构建标签")
 	}
 	for _, forbidden := range []string{"make(chan", "time.After(", "sync."} {
 		if strings.Contains(source, forbidden) {
@@ -650,8 +648,8 @@ func TestM15C11StopMachineIndependentOfCandidateStates(t *testing.T) {
 		t.Fatalf("读取停止状态机源码失败: %v", err)
 	}
 	source := string(body)
-	if !strings.HasPrefix(source, "//go:build rsi_evolve") {
-		t.Fatalf("停止状态机必须放在 rsi_evolve 构建标签内")
+	if strings.Contains(source, "//go:build rsi_") {
+		t.Fatalf("停止状态机必须合入默认构建，不得残留 rsi_* 构建标签")
 	}
 	for _, forbidden := range []string{"EvolutionState", "EvolutionStateTerminal", "InteractionStatus", "EvolutionProposal", "EvolutionCandidate"} {
 		if strings.Contains(source, forbidden) {

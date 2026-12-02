@@ -1,5 +1,3 @@
-//go:build rsi_resource
-
 package resource
 
 import (

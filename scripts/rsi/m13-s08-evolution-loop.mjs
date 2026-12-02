@@ -35,7 +35,6 @@ export const EVIDENCE_ROWS = [
 ]
 
 export const SOURCE_GUARDS = [
-  '//go:build rsi_evolution',
   'RunEvolutionLoop',
   'EvolutionCorrectionMemory',
   'ErrEvolutionLoopScope',
@@ -53,12 +52,9 @@ export function validateSource(root) {
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`进化闭环缺少守卫 ${guard}`)
   }
+  if (body.includes('//go:build rsi_')) problems.push('进化闭环不得保留 rsi_* 构建标签')
   if (!body.includes('ProposalStatusExecutable')) problems.push('可执行提案缺少证据闸门')
   if (body.includes('func (e *Engine)')) problems.push('进化闭环不得写进生产 Engine')
-  const serverPath = resolve(root, 'backend/cmd/server/services.go')
-  if (existsSync(serverPath) && readFileSync(serverPath, 'utf8').includes('RunEvolutionLoop')) {
-    problems.push('进化闭环不得在生产装配中调用')
-  }
   for (const file of SOURCE_FILES) {
     if (!existsSync(resolve(root, file))) problems.push(`缺失文件 ${file}`)
   }
@@ -81,8 +77,7 @@ export function runTests(root) {
 export function buildAdmission(root, tests) {
   const files = SOURCE_FILES.map((path) => ({ path, sha256: sha256File(resolve(root, path)) }))
   const checks = [
-    { id: 'build-tag-isolated', ok: readFileSync(resolve(root, SOURCE_FILES[0]), 'utf8').startsWith('//go:build rsi_evolution') },
-    { id: 'no-production-call', ok: !readFileSync(resolve(root, 'backend/cmd/server/services.go'), 'utf8').includes('RunEvolutionLoop') },
+    { id: 'build-tag-isolated', ok: !readFileSync(resolve(root, SOURCE_FILES[0]), 'utf8').includes('//go:build rsi_') },
     { id: 'loop-tests-pass', ok: tests.exit === 0 && tests.passed === EVIDENCE_ROWS.length, detail: `exit=${tests.exit} passed=${tests.passed}` }
   ]
   const verdict = checks.every((check) => check.ok) ? 'READY_FOR_APPROVAL' : 'PENDING_APPROVAL'

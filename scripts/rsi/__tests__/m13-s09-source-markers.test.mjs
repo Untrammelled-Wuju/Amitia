@@ -10,14 +10,14 @@ MemorySourceManual = "manual"
 MemorySourceReviewed = "reviewed"
 MemorySourceUserCorrection MemorySource = "user_correction"
 MemorySourceImport MemorySource = "import"
-MemorySourceMarkerWriteDefault = false
+MemorySourceMarkerWriteDefault = true
 var memorySourceMarkerWrites atomic.Bool
 type MemorySource string
 type MemorySourceMarkers struct {}
 func NewMemorySourceMarkers(source MemorySource, ref string) (MemorySourceMarkers, error) { return MemorySourceMarkers{}, nil }
 func MemorySourceMarkerKeys() []string { return nil }
 func (m MemorySourceMarkers) Content() map[string]any { return nil }
-func MemorySourceMarkerWritesEnabled() bool { return false }`
+func MemorySourceMarkerWritesEnabled() bool { return true }`
 
 const COMPANIONS = {
   [COMPANION_FILES[0]]: 'var memoryContentMetadataKeys = []string{"source","sourceRef","reflection","userCorrection"}',
@@ -54,7 +54,7 @@ test('S09 资源类型越界被发现', () => {
   const problems = validateSourceText(`${SOURCE}\nfunc wrong() { Kind: "reflection" }`, COMPANIONS)
   assert.ok(problems.some((item) => item.includes('资源变更类型')))
 })
-test('S09 默认关闭常量被守卫', () => {
-  const problems = validateSourceText(SOURCE.replace('MemorySourceMarkerWriteDefault = false', 'MemorySourceMarkerWriteDefault = true'), COMPANIONS)
+test('S09 默认开启常量被守卫', () => {
+  const problems = validateSourceText(SOURCE.replace('MemorySourceMarkerWriteDefault = true', 'MemorySourceMarkerWriteDefault = false'), COMPANIONS)
   assert.ok(problems.some((item) => item.includes('MemorySourceMarkerWriteDefault')))
 })

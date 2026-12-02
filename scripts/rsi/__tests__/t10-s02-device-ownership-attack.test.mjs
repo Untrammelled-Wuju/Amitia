@@ -49,9 +49,9 @@ test('T10S02 拒绝原文与 CAS 围栏真实存在', () => {
   assert.equal(fence.rejectsStale, true)
 })
 
-test('T10S02 对抗测试带 rsi_trust 标签且不自行开库', () => {
+test('T10S02 对抗测试已合入默认编译且不自行开库', () => {
   const text = readFileSync(resolve(repoRoot, TEST_FILE), 'utf8')
-  assert.ok(text.startsWith('//go:build rsi_trust'))
+  assert.ok(!text.startsWith('//go:build rsi_'))
   const database = temporaryDatabaseOnly(repoRoot)
   assert.equal(database.harness, true)
   assert.equal(database.production, false)

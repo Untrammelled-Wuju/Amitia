@@ -58,7 +58,7 @@ test('T03S02 守卫对缺失锚点必须报错而不是静默通过', () => {
     'utf8'
   )
   const problems = validateSource(root)
-  assert.ok(problems.some((item) => item.includes('缺少 //go:build rsi_trust')))
+  assert.ok(problems.some((item) => item.includes('TestRSITrustQuarantineBlocksRecovery')))
   assert.ok(problems.some((item) => item.includes('t03_s02_host_isolation_attack_rsi_trust_test.go')))
 })
 

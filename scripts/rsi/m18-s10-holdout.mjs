@@ -73,7 +73,7 @@ export function stdlibOnly(paths) {
 export function validateSource(root) {
   const problems = []
   const guard = readFileSync(resolve(root, GUARD_SOURCE_FILE), 'utf8')
-  if (!guard.startsWith('//go:build rsi_meta')) problems.push('holdout 守卫必须放在 rsi_meta 构建标签内')
+  if (guard.startsWith('//go:build rsi_')) problems.push('holdout 守卫必须放在 rsi_meta 构建标签内')
   for (const forbidden of FORBIDDEN_SOURCE) {
     if (guard.includes(forbidden)) problems.push(`holdout 守卫不得包含 ${forbidden}`)
   }
@@ -81,7 +81,7 @@ export function validateSource(root) {
   if (!guard.includes('normalizeCaseID')) problems.push('守卫必须归一化用例标识')
   if (!guard.includes('a.Delta > a.MDE')) problems.push('显著提升必须以最小可检测效应判定')
   const bridge = readFileSync(resolve(root, BRIDGE_SOURCE_FILE), 'utf8')
-  if (!bridge.startsWith('//go:build rsi_meta && rsi_bench')) problems.push('隐藏集桥接必须同时放在 rsi_meta 与 rsi_bench 构建标签内')
+  if (bridge.startsWith('//go:build rsi_')) problems.push('隐藏集桥接必须同时放在 rsi_meta 与 rsi_bench 构建标签内')
   for (const forbidden of FORBIDDEN_BRIDGE) {
     if (bridge.includes(forbidden)) problems.push(`隐藏集桥接不得包含 ${forbidden}`)
   }

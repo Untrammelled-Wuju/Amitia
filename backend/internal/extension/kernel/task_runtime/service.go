@@ -54,6 +54,11 @@ type TaskRuntimeService struct {
 	progressMu   sync.Mutex
 	progressLast map[string]time.Time
 
+	quotaProfiles     map[QuotaProfile]QuotaProfileSpec
+	backpressureQueue *BoundedQueue
+	eventLimiter      *EventLimiter
+	networkBucket     *NetworkBucket
+
 	closed bool
 }
 
@@ -66,15 +71,30 @@ func NewTaskRuntimeService(store TaskStore, config TaskRuntimeConfig) *TaskRunti
 	}
 	queue := NewTaskQueue(store, "amitia-task-runtime", config.LeaseDuration)
 	limiter := NewConcurrencyLimiter(store, config)
+	eventLimiter, _ := NewEventLimiter(RateLimitConfig{
+		PerPluginPerSecond: 100,
+		PerTopicPerSecond:  200,
+		Capacity:           1000,
+		DeadLetterCapacity: 256,
+	})
+	networkBucket, _ := NewNetworkBucket(NetworkBudget{
+		RequestsPerSecond: 100,
+		BytesPerSecond:    float64(MaxNetworkRequestBytes),
+		Burst:             50,
+	})
 	svc := &TaskRuntimeService{
-		store:           store,
-		queue:           queue,
-		limiter:         limiter,
-		config:          config,
-		activeHosts:     make(map[string]*TaskProcessHost),
-		sourceApprovals: NewSourceTaskApprovalLedger(),
-		progressSeq:     make(map[string]*int64),
-		progressLast:    make(map[string]time.Time),
+		store:             store,
+		queue:             queue,
+		limiter:           limiter,
+		config:            config,
+		activeHosts:       make(map[string]*TaskProcessHost),
+		sourceApprovals:   NewSourceTaskApprovalLedger(),
+		progressSeq:       make(map[string]*int64),
+		progressLast:      make(map[string]time.Time),
+		quotaProfiles:     DefaultQuotaProfiles(),
+		backpressureQueue: NewBoundedQueue(BoundedQueueConfig{}),
+		eventLimiter:      eventLimiter,
+		networkBucket:     networkBucket,
 	}
 	svc.localExecutor = NewLocalTaskExecutor(svc)
 	svc.remoteExecutor = UnavailableRemoteTaskExecutor{}

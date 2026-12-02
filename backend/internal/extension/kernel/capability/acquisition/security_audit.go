@@ -1,5 +1,3 @@
-//go:build rsi_audit
-
 package acquisition
 
 import (

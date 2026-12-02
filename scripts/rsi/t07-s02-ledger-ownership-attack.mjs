@@ -34,7 +34,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: TEST_FILE,
-    patterns: ['//go:build rsi_trust', 'func TestRSITrustLedgerUnknownBlocksReplay(', 'func TestRSITrustLedgerDuplicateRequestDoesNotReplay('],
+    patterns: ['func TestRSITrustLedgerUnknownBlocksReplay(', 'func TestRSITrustLedgerDuplicateRequestDoesNotReplay('],
     why: '对抗测试必须被 rsi_trust 构建标签隔离，默认构建不进产物'
   },
   {

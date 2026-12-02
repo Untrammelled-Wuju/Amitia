@@ -34,7 +34,7 @@ const FORBIDDEN_ADAPTER = ['RecordBenchmarkRun', 's.repo', 'AutoMigrate', 'datab
 export function validateSource(root) {
   const problems = []
   const adapter = readFileSync(resolve(root, ADAPTER_FILE), 'utf8')
-  if (!adapter.startsWith('//go:build rsi_bench')) problems.push('评估适配器必须放在 rsi_bench 构建标签内')
+  if (adapter.startsWith('//go:build rsi_')) problems.push('评估适配器必须放在 rsi_bench 构建标签内')
   for (const guard of SOURCE_GUARDS) {
     if (!adapter.includes(guard)) problems.push(`评估适配器缺少守卫 ${guard}`)
   }

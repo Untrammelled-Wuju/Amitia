@@ -27,7 +27,7 @@ type Registry struct{ states map[string]bool }
 func newStateMap() map[string]bool {
 	states := map[string]bool{}
 	for _, name := range []string{NameRuntimeCanary} {
-		states[name] = false
+		states[name] = true
 	}
 	return states
 }
@@ -103,15 +103,15 @@ test('扫描能阻断模板默认开启、环境变量旁路、原始名称与�
   }
 })
 
-test('扫描能阻断缺失 gate、默认开启与启动顺序错误', () => {
+test('扫描能阻断缺失 gate、默认关闭与启动顺序错误', () => {
   const { root, write } = fixture()
   try {
-    write('backend/internal/extension/kernel/featuregate/gate.go', GATE_SOURCE.replace('states[name] = false', 'states[name] = true'))
+    write('backend/internal/extension/kernel/featuregate/gate.go', GATE_SOURCE.replace('states[name] = true', 'states[name] = false'))
     write('backend/cmd/server/main.go', MAIN_SOURCE.replace('_ = featuregate.Configure(runtimeFeatures)', 'ensureSingleInstance(serverAddr)'))
     const result = scanFeatureGate(root)
     const codes = result.violations.map((item) => item.code)
-    assert.ok(codes.includes('GATE_DEFAULT_TRUE'))
-    assert.ok(codes.includes('GATE_DEFAULT_NOT_FALSE'))
+    assert.ok(codes.includes('GATE_DEFAULT_FALSE'))
+    assert.ok(codes.includes('GATE_DEFAULT_NOT_TRUE'))
     assert.ok(codes.includes('CONFIGURE_MISSING'))
   } finally {
     rmSync(root, { recursive: true, force: true })

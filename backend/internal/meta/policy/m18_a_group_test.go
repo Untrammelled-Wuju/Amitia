@@ -1,5 +1,3 @@
-//go:build rsi_meta
-
 package policy
 
 import (

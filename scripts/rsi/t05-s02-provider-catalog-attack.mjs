@@ -121,7 +121,7 @@ export function attachDecision(root, verifyOnly) {
 function evaluate({ root, verifyOnly }) {
   const problems = validateSource(root)
   const tagLine = gateTagIsolated(root)
-  if (tagLine !== '//go:build rsi_trust') problems.push(`manifest_trust_gate.go 首行必须是 //go:build rsi_trust，实际 ${JSON.stringify(tagLine)}`)
+  if (String(tagLine ?? '').startsWith('//go:build rsi_')) problems.push(`manifest_trust_gate.go 不得包含隔离构建标签，实际 ${JSON.stringify(tagLine)}`)
   const sites = productionOverrideSites(root)
   if (!sites.runtimeType || !sites.handlerName || !sites.priority) {
     problems.push(`manifest 覆盖点在生产代码中缺失：runtimeType=${sites.runtimeType} handlerName=${sites.handlerName} priority=${sites.priority}`)
@@ -134,7 +134,7 @@ function evaluate({ root, verifyOnly }) {
     { id: 'matrix-row', ok: !problems.some((item) => item.includes('trusted_root.go')), detail: 'T05 契约矩阵行声明不可接管符号' },
     { id: 'source-guards', ok: !problems.some((item) => item.startsWith('backend/')), detail: `${SOURCE_GUARDS.length} 组锚点全部命中` },
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得出现')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` },
-    { id: 'gate-tag-isolated', ok: tagLine === '//go:build rsi_trust', detail: `首行构建标签=${JSON.stringify(tagLine)}` },
+    { id: 'gate-tag-isolated', ok: !String(tagLine ?? '').startsWith('//go:build rsi_'), detail: `首行=${JSON.stringify(tagLine)}` },
     { id: 'production-default-untouched', ok: sites.runtimeType && sites.handlerName && sites.priority && !sites.wiresGate, detail: `覆盖点保留=${sites.runtimeType}/${sites.handlerName}/${sites.priority} 信任闸接入生产=${sites.wiresGate}` },
     { id: 'go-manifest-trust-test', ok: go.status === 0, detail: go.status === 0 ? 'TestRSIManifestTrust 全过' : go.output.trim() },
     { id: 'decision-required', ok: DECISION_REQUIRED === true, detail: DECISION_NOTE }

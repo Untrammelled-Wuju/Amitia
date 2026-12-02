@@ -40,7 +40,7 @@ export const FORBIDDEN_SOURCE = ['AutoMigrate', 'database/sql', 'net/http', 'os/
 export function validateSource(root) {
   const problems = []
   const body = readFileSync(resolve(root, SOURCE_FILE), 'utf8')
-  if (!body.startsWith('//go:build rsi_bench')) problems.push('配对试验必须放在 rsi_bench 构建标签内')
+  if (body.startsWith('//go:build rsi_')) problems.push('配对试验必须放在 rsi_bench 构建标签内')
   for (const guard of SOURCE_GUARDS) {
     if (!body.includes(guard)) problems.push(`配对试验缺少守卫 ${guard}`)
   }

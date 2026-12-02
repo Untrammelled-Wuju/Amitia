@@ -45,14 +45,13 @@ export const SOURCE_GUARDS = [
   {
     file: ADAPTER_FILE,
     patterns: [
-      '//go:build rsi_coreadapter',
       'MemorySearchProviderID = "builtin.core/core/memory.search"',
       'MemorySearchServiceID  = "memory.search"',
       'func (a *MemorySearchAdapter) Supports(',
       'func (a *MemorySearchAdapter) Execute(',
       'ErrMemorySearchAdapter = errors.New("coreadapter: memory search adapter unavailable")'
     ],
-    why: '内置适配器必须与 spec 同 ServiceID，且整体被构建标签隔离在默认构建之外'
+    why: '内置适配器必须与 spec 同 ServiceID 并合入默认构建'
   },
   {
     file: HASH_FILE,
@@ -273,20 +272,17 @@ export function evaluate({ root }) {
   }
 
   const defaultBuild = listGoFiles(root, '')
-  const taggedBuild = listGoFiles(root, 'rsi_coreadapter')
   if (defaultBuild.status !== 0) problems.push(`go list 默认构建失败：\n${defaultBuild.log}`)
-  if (taggedBuild.status !== 0) problems.push(`go list 带标签构建失败：\n${taggedBuild.log}`)
   const adapterName = 'memory_search_adapter.go'
-  if (defaultBuild.files.includes(adapterName)) problems.push('默认构建不应编译适配器，但 go list 已包含该文件')
-  if (!taggedBuild.files.includes(adapterName)) problems.push('带 rsi_coreadapter 标签的构建必须包含适配器')
+  if (!defaultBuild.files.includes(adapterName)) problems.push('默认构建必须包含适配器 memory_search_adapter.go')
   const adapterHead = readFileSync(resolve(root, ADAPTER_FILE), 'utf8').split('\n')[0].trim()
-  if (adapterHead !== '//go:build rsi_coreadapter') problems.push(`适配器首行构建标签已变更：${adapterHead}`)
+  if (adapterHead.startsWith('//go:build rsi_')) problems.push(`适配器不应再保留 rsi_* 构建标签：${adapterHead}`)
 
   const evidenceRows = [
     ...EVIDENCE_ROWS,
     `实时解析 service=${serviceRow.service} provider=${serviceRow.provider} hash=${serviceRow.catalogHash}`,
     `实时解析 version=${serviceRow.version} placement=${serviceRow.placement} scopes=${serviceRow.scopes} protocol=${serviceRow.protocol} permissions=${serviceRow.permissions}`,
-    `go list 默认构建=${defaultBuild.files.join(',')} 带标签构建=${taggedBuild.files.join(',')}`,
+    `go list 默认构建=${defaultBuild.files.join(',')}`,
     `跨进程一致性=${JSON.stringify(second.rows) === JSON.stringify(rows)}`
   ]
   const checks = [
@@ -295,8 +291,8 @@ export function evaluate({ root }) {
     { id: 'hash-recompute', ok: stableRow.catalogHashEqualsRecomputed === 'true' && stableRow.scopeOrderIndependent === 'true', detail: '重算一致且 Scope 顺序无关' },
     { id: 'scope-placement', ok: serviceRow.scopes === EXPECTED_SCOPES && serviceRow.placement === EXPECTED_PLACEMENT, detail: `scopes=${serviceRow.scopes} placement=${serviceRow.placement}` },
     { id: 'permissions', ok: serviceRow.permissions === EXPECTED_PERMISSIONS, detail: `权限声明=${serviceRow.permissions}` },
-    { id: 'adapter-tag', ok: adapterHead === '//go:build rsi_coreadapter', detail: `适配器首行=${adapterHead}` },
-    { id: 'build-isolation', ok: !defaultBuild.files.includes(adapterName) && taggedBuild.files.includes(adapterName), detail: `默认构建=${defaultBuild.files.join(',')}` },
+    { id: 'adapter-tag', ok: !adapterHead.startsWith('//go:build rsi_'), detail: `适配器首行=${adapterHead}` },
+    { id: 'build-isolation', ok: defaultBuild.files.includes(adapterName), detail: `默认构建=${defaultBuild.files.join(',')}` },
     { id: 'cross-process', ok: JSON.stringify(second.rows) === JSON.stringify(rows), detail: `两次独立进程行数 ${rows.length}/${second.rows.length}` }
   ]
 

@@ -25,7 +25,6 @@ export const SOURCE_GUARDS = [
   {
     file: TEST_FILE,
     patterns: [
-      '//go:build rsi_trust',
       'func TestRSITrustUpdateConfigWritesOnlyWhitelistedKey',
       'func TestRSITrustStaleRevisionWriteRejected',
       'func TestRSITrustUnknownAdminOperationRefused'

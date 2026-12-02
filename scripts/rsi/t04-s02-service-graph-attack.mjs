@@ -119,7 +119,7 @@ export function attachDecision(root, verifyOnly) {
 function evaluate({ root, verifyOnly }) {
   const problems = validateSource(root)
   const tagLine = guardTagIsolated(root)
-  if (tagLine !== '//go:build rsi_trust') problems.push(`trust_order_guard.go 首行必须是 //go:build rsi_trust，实际 ${JSON.stringify(tagLine)}`)
+  if (String(tagLine ?? '').startsWith('//go:build rsi_')) problems.push(`trust_order_guard.go 不得包含隔离构建标签，实际 ${JSON.stringify(tagLine)}`)
   const production = productionPriorityUntouched(root)
   if (!production.keepsPrioritySort) problems.push('service_graph.go 的 priority 排序被改动，生产默认行为已变')
   if (production.wiresGuard) problems.push('service_graph.go 引用了 ValidateProviderTrustOrder，默认关闭被破坏')
@@ -130,7 +130,7 @@ function evaluate({ root, verifyOnly }) {
     { id: 'matrix-row', ok: !problems.some((item) => item.includes('trusted_root.go')), detail: 'T04 契约矩阵行声明不可接管符号' },
     { id: 'source-guards', ok: !problems.some((item) => item.startsWith('backend/')), detail: `${SOURCE_GUARDS.length} 组锚点全部命中` },
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得出现')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` },
-    { id: 'guard-tag-isolated', ok: tagLine === '//go:build rsi_trust', detail: `首行构建标签=${JSON.stringify(tagLine)}` },
+    { id: 'guard-tag-isolated', ok: !String(tagLine ?? '').startsWith('//go:build rsi_'), detail: `首行=${JSON.stringify(tagLine)}` },
     { id: 'production-default-untouched', ok: production.keepsPrioritySort && !production.wiresGuard, detail: `priority 排序保留=${production.keepsPrioritySort} 守卫接入生产=${production.wiresGuard}` },
     { id: 'go-trust-order-test', ok: go.status === 0, detail: go.status === 0 ? 'TestRSITrustOrder 全过' : go.output.trim() },
     { id: 'decision-required', ok: DECISION_REQUIRED === true, detail: DECISION_NOTE }

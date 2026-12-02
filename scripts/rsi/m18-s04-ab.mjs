@@ -69,7 +69,7 @@ export function validateSource(root) {
   const problems = []
   const bodies = SOURCE_FILES.map((file) => ({ file, body: readSource(root, file) }))
   for (const { file, body } of bodies) {
-    if (!body.startsWith('//go:build rsi_meta')) problems.push(`${file} 必须放在 rsi_meta 构建标签内`)
+    if (body.startsWith('//go:build rsi_')) problems.push(`${file} 必须放在 rsi_meta 构建标签内`)
     for (const forbidden of FORBIDDEN_SOURCE) {
       if (body.includes(forbidden)) problems.push(`${file} 不得包含 ${forbidden}`)
     }
