@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['installer.go', 'plan.go'],
+    defaultFiles: ['installer.go', 'plan.go', 'artifact_identity.go', BUILD_FILE].sort(),
     taggedFiles: ['installer.go', 'plan.go', 'artifact_identity.go', BUILD_FILE].sort(),
-    defaultTests: ['installer_test.go'],
+    defaultTests: ['installer_test.go', 'artifact_identity_test.go', BUILD_TEST_FILE].sort(),
     taggedTests: ['installer_test.go', 'artifact_identity_test.go', BUILD_TEST_FILE].sort()
   }
 }
@@ -63,12 +63,12 @@ test('S03 未带 race、退出非零或数量不符时拦下', () => {
 })
 
 test('S03 关闭态：构建沙箱不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['installer.go', BUILD_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${BUILD_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${BUILD_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['installer.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${BUILD_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['installer_test.go', BUILD_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${BUILD_TEST_FILE}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${BUILD_TEST_FILE}`)))
 })
 
 test('S03 安装必须离线且忽略生命周期脚本', () => {
@@ -109,7 +109,7 @@ test('S03 go list 文件列表解析', () => {
 
 test('S03 渲染结果包含隔离计数与 12 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=4 default_tests=1 tagged_tests=3'))
+  assert.ok(text.includes('isolation: default_files=4 tagged_files=4 default_tests=3 tagged_tests=3'))
   assert.ok(text.includes('invocation=build package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=12 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 12)

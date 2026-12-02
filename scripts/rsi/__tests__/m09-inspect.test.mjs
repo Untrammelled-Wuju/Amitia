@@ -28,9 +28,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['settings_store.go', 'service.go'],
+    defaultFiles: ['settings_store.go', 'service.go', INSPECT_FILE].sort(),
     taggedFiles: ['settings_store.go', 'service.go', INSPECT_FILE].sort(),
-    defaultTests: ['settings_store_test.go'],
+    defaultTests: ['settings_store_test.go', INSPECT_TEST_FILE].sort(),
     taggedTests: ['settings_store_test.go', INSPECT_TEST_FILE].sort()
   }
 }
@@ -55,8 +55,8 @@ test('S10 race/退出/数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), passed: 14 }).some((p) => p.includes('passed=')))
 })
 test('S10 关闭态：inspect CAS 不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['settings_store.go', INSPECT_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${INSPECT_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${INSPECT_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['settings_store.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${INSPECT_FILE}`)))
 })
@@ -83,7 +83,7 @@ test('S10 go list 解析', () => {
 })
 test('S10 渲染包含隔离与 15 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('guards=25'))
   assert.ok(text.includes('passed=15 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 15)

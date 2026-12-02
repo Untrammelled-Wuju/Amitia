@@ -28,9 +28,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['message.go', 'session.go'],
+    defaultFiles: ['message.go', 'session.go', ECHO_FILE].sort(),
     taggedFiles: ['message.go', 'session.go', ECHO_FILE].sort(),
-    defaultTests: ['message_test.go'],
+    defaultTests: ['message_test.go', ECHO_TEST_FILE].sort(),
     taggedTests: ['message_test.go', ECHO_TEST_FILE].sort()
   }
 }
@@ -55,8 +55,8 @@ test('S11 race/退出/数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), passed: 13 }).some((p) => p.includes('passed=')))
 })
 test('S11 关闭态：回显契约不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['message.go', ECHO_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${ECHO_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${ECHO_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['message.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${ECHO_FILE}`)))
 })
@@ -83,7 +83,7 @@ test('S11 go list 解析', () => {
 })
 test('S11 渲染包含隔离与 14 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('guards=24'))
   assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 14)

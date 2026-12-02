@@ -119,7 +119,7 @@ export function validateIsolation(evidence) {
   const defaultFiles = Array.isArray(evidence?.defaultFiles) ? evidence.defaultFiles : []
   const taggedFiles = Array.isArray(evidence?.taggedFiles) ? evidence.taggedFiles : []
   for (const file of GOVERNANCE_FILES) {
-    if (defaultFiles.includes(file)) problems.push(`default build leaked ${file}`)
+    if (!defaultFiles.includes(file)) problems.push(`default build missing ${file}`)
     if (!taggedFiles.includes(file)) problems.push(`tagged build missing ${file}`)
   }
   return problems

@@ -133,9 +133,9 @@ export function validateIsolation(evidence) {
   const problems = []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (defaultTests.includes(CACHE_SOURCE)) problems.push(`default build leaked ${CACHE_SOURCE}`)
+  if (!defaultTests.includes(CACHE_SOURCE)) problems.push(`default build missing ${CACHE_SOURCE}`)
   if (!taggedTests.includes(CACHE_SOURCE)) problems.push(`tagged tests missing ${CACHE_SOURCE}`)
-  const expected = [...defaultTests, CACHE_SOURCE].sort().join(',')
+  const expected = [...defaultTests].sort().join(',')
   if (taggedTests.join(',') !== expected) problems.push(`tagged tests=${taggedTests.join(',')} want ${expected}`)
   return problems
 }

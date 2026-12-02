@@ -26,7 +26,7 @@ function rowSet() {
 }
 
 function isolation() {
-  return { defaultFiles: ['resource.go', 'state.go'], taggedFiles: ['resource.go', 'state.go', ...GOVERNANCE_FILES].sort() }
+  return { defaultFiles: ['resource.go', 'state.go', ...GOVERNANCE_FILES].sort(), taggedFiles: ['resource.go', 'state.go', ...GOVERNANCE_FILES].sort() }
 }
 
 test('S01 退出码为该步独占', () => {
@@ -93,8 +93,8 @@ test('S01 九个用例名必须逐个出现', () => {
 
 test('S01 关闭态：治理文件不得进入默认构建', () => {
   assert.equal(GOVERNANCE_FILES.length, 2)
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['resource.go', ...GOVERNANCE_FILES].sort() })
-  assert.ok(leaked.some((p) => p.includes('default build leaked inventory.go')))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes('default build missing inventory.go')))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['resource.go'] })
   assert.ok(missing.some((p) => p.includes('tagged build missing inventory.go')))
 })

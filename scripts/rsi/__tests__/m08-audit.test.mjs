@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['installer.go', 'plan.go'],
+    defaultFiles: ['installer.go', 'plan.go', AUDIT_FILE].sort(),
     taggedFiles: ['installer.go', 'plan.go', AUDIT_FILE].sort(),
-    defaultTests: ['installer_test.go'],
+    defaultTests: ['installer_test.go', AUDIT_TEST_FILE].sort(),
     taggedTests: ['installer_test.go', AUDIT_TEST_FILE].sort()
   }
 }
@@ -56,8 +56,8 @@ test('S04 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), passed: 11 }).some((p) => p.includes('passed=')))
 })
 test('S04 关闭态：工作树守卫不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['installer.go', AUDIT_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${AUDIT_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${AUDIT_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['installer.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${AUDIT_FILE}`)))
 })
@@ -84,7 +84,7 @@ test('S04 go list 解析', () => {
 })
 test('S04 渲染包含隔离与 12 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('passed=12 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 12)
 })

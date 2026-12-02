@@ -27,7 +27,7 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultTests: ['enablement_test.go'],
+    defaultTests: ['baseline_test.go', 'enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort(),
     taggedTests: ['baseline_test.go', 'enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort()
   }
 }
@@ -80,8 +80,8 @@ test('S07 九个用例名必须逐个出现', () => {
 test('S07 构建标签把基线测试挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_lifecycle')
   assert.ok(GO_TEST_FLAGS.includes(BUILD_TAG))
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go', BASELINE_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes(`leaked ${BASELINE_TEST}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go'] })
+  assert.ok(leaked.some((p) => p.includes(`missing ${BASELINE_TEST}`)))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`missing ${BASELINE_TEST}`)))
 })

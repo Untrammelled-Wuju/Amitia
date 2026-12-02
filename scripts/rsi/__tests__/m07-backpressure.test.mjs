@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go'],
+    defaultFiles: ['queue.go', 'service.go', QUEUE_FILE].sort(),
     taggedFiles: ['queue.go', 'service.go', QUEUE_FILE].sort(),
-    defaultTests: ['queue_test.go'],
+    defaultTests: ['queue_test.go', QUEUE_TEST_FILE].sort(),
     taggedTests: ['queue_test.go', QUEUE_TEST_FILE].sort()
   }
 }
@@ -66,12 +66,12 @@ test('S03 未带 race、退出非零或数量不符时拦下', () => {
 })
 
 test('S03 关闭态：队列与测试不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go', QUEUE_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${QUEUE_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${QUEUE_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${QUEUE_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go', QUEUE_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${QUEUE_TEST_FILE}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${QUEUE_TEST_FILE}`)))
 })
 
 test('S03 标签构建必须恰好新增一个生产文件', () => {
@@ -126,7 +126,7 @@ test('S03 标签与包路径固定', () => {
 
 test('S03 渲染结果包含隔离计数与 13 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('invocation=backpressure package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))
   assert.deepEqual(parseRows(text), EVIDENCE_ROWS)

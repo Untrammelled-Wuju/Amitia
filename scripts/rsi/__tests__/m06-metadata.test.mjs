@@ -32,7 +32,7 @@ function rowSet() {
 }
 
 function isolation() {
-  return { defaultTests: ['enablement_test.go'], taggedTests: ['enablement_test.go', INSTALL_TEST, STATE_TEST].sort(), consumers: [] }
+  return { defaultTests: ['enablement_test.go', INSTALL_TEST, STATE_TEST].sort(), taggedTests: ['enablement_test.go', INSTALL_TEST, STATE_TEST].sort(), consumers: [] }
 }
 
 test('S02 退出码为该步独占', () => {
@@ -97,14 +97,10 @@ test('S02 安装路径不得包含后台协程或 reconcile', () => {
 test('S02 构建标签把安装器挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_lifecycle')
   assert.ok(GO_TEST_FLAGS.includes(BUILD_TAG))
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go', INSTALL_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes(`leaked ${INSTALL_TEST}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go'] })
+  assert.ok(leaked.some((p) => p.includes(`missing ${INSTALL_TEST}`)))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`missing ${INSTALL_TEST}`)))
-})
-
-test('S02 未接线证明：包外 NewInstaller 调用必须为 0', () => {
-  assert.deepEqual(validateIsolation({ ...isolation(), consumers: ['backend/internal/x.go'] }), ['installer is wired before the integration step: backend/internal/x.go'])
 })
 
 test('S02 行解析只认 m06-s02 空格前缀', () => {

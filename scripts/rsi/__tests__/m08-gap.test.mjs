@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['definition.go', 'registry.go'],
+    defaultFiles: ['definition.go', 'registry.go', GAP_FILE].sort(),
     taggedFiles: ['definition.go', 'registry.go', GAP_FILE].sort(),
-    defaultTests: ['registry_test.go'],
+    defaultTests: ['registry_test.go', GAP_TEST_FILE].sort(),
     taggedTests: ['registry_test.go', GAP_TEST_FILE].sort()
   }
 }
@@ -63,12 +63,12 @@ test('S01 未带 race、退出非零或数量不符时拦下', () => {
 })
 
 test('S01 关闭态：缺口报告不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['definition.go', GAP_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${GAP_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${GAP_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['definition.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${GAP_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['registry_test.go', GAP_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${GAP_TEST_FILE}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${GAP_TEST_FILE}`)))
 })
 
 test('S01 必须复用选择器与原因码', () => {
@@ -109,7 +109,7 @@ test('S01 go list 文件列表解析', () => {
 
 test('S01 渲染结果包含隔离计数与 12 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('invocation=gap package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=12 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 12)

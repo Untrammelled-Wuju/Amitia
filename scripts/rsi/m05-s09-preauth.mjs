@@ -127,9 +127,9 @@ export function validateIsolation(evidence) {
   const problems = []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (defaultTests.includes(PREAUTH_SOURCE)) problems.push(`default build leaked ${PREAUTH_SOURCE}`)
+  if (!defaultTests.includes(PREAUTH_SOURCE)) problems.push(`default build missing ${PREAUTH_SOURCE}`)
   if (!taggedTests.includes(PREAUTH_SOURCE)) problems.push(`tagged tests missing ${PREAUTH_SOURCE}`)
-  const expected = [...defaultTests, PREAUTH_SOURCE].sort().join(',')
+  const expected = [...defaultTests].sort().join(',')
   if (taggedTests.join(',') !== expected) problems.push(`tagged tests=${taggedTests.join(',')} want ${expected}`)
   return problems
 }

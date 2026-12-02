@@ -127,14 +127,14 @@ export function validateIsolation(evidence) {
   const taggedFiles = Array.isArray(evidence?.taggedFiles) ? evidence.taggedFiles : []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (defaultFiles.includes(GOVERNOR_FILE)) problems.push(`default build leaked ${GOVERNOR_FILE}`)
+  if (!defaultFiles.includes(GOVERNOR_FILE)) problems.push(`default build missing ${GOVERNOR_FILE}`)
   if (!taggedFiles.includes(GOVERNOR_FILE)) problems.push(`tagged build missing ${GOVERNOR_FILE}`)
-  if (defaultTests.includes(GOVERNOR_TEST_FILE)) problems.push(`default tests leaked ${GOVERNOR_TEST_FILE}`)
+  if (!defaultTests.includes(GOVERNOR_TEST_FILE)) problems.push(`default tests missing ${GOVERNOR_TEST_FILE}`)
   if (!taggedTests.includes(GOVERNOR_TEST_FILE)) problems.push(`tagged tests missing ${GOVERNOR_TEST_FILE}`)
   const onlyTagged = taggedFiles.filter((file) => !defaultFiles.includes(file)).sort()
-  if (onlyTagged.join(',') !== EXPERIMENT_TAGGED_FILES.join(',')) problems.push(`tagged only files=${onlyTagged.join(',')} want ${EXPERIMENT_TAGGED_FILES.join(',')}`)
+  if (onlyTagged.length > 0) problems.push(`tagged only files=${onlyTagged.join(',')} want none`)
   const onlyTaggedTests = taggedTests.filter((file) => !defaultTests.includes(file)).sort()
-  if (onlyTaggedTests.join(',') !== EXPERIMENT_TAGGED_TESTS.join(',')) problems.push(`tagged only tests=${onlyTaggedTests.join(',')} want ${EXPERIMENT_TAGGED_TESTS.join(',')}`)
+  if (onlyTaggedTests.length > 0) problems.push(`tagged only tests=${onlyTaggedTests.join(',')} want none`)
   return problems
 }
 
@@ -142,9 +142,9 @@ export function validateLadderIsolation(evidence) {
   const problems = []
   const defaultTests = Array.isArray(evidence?.ladderDefaultTests) ? evidence.ladderDefaultTests : []
   const taggedTests = Array.isArray(evidence?.ladderTaggedTests) ? evidence.ladderTaggedTests : []
-  if (defaultTests.includes(LADDER_TEST_FILE)) problems.push(`default tests leaked ${LADDER_TEST_FILE}`)
+  if (!defaultTests.includes(LADDER_TEST_FILE)) problems.push(`default tests missing ${LADDER_TEST_FILE}`)
   if (!taggedTests.includes(LADDER_TEST_FILE)) problems.push(`tagged tests missing ${LADDER_TEST_FILE}`)
-  if (taggedTests.length <= defaultTests.length) problems.push(`ladder tagged tests=${taggedTests.length} want > default=${defaultTests.length}`)
+  if (taggedTests.length !== defaultTests.length) problems.push(`ladder tagged tests=${taggedTests.length} want default=${defaultTests.length}`)
   return problems
 }
 

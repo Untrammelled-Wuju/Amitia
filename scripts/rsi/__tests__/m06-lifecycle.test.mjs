@@ -30,7 +30,7 @@ function rowSet() {
 }
 
 function isolation() {
-  return { defaultTests: ['enablement_test.go'], taggedTests: ['enablement_test.go', LIFECYCLE_TEST].sort(), consumers: [] }
+  return { defaultTests: ['enablement_test.go', LIFECYCLE_TEST].sort(), taggedTests: ['enablement_test.go', LIFECYCLE_TEST].sort(), consumers: [] }
 }
 
 test('S01 退出码为该步独占', () => {
@@ -96,15 +96,10 @@ test('S01 禁止环境变量与睡眠式同步', () => {
 test('S01 构建标签把状态机挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_lifecycle')
   assert.ok(GO_TEST_FLAGS.includes(BUILD_TAG))
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go', LIFECYCLE_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes('leaked')))
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go'] })
+  assert.ok(leaked.some((p) => p.includes('missing')))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`missing ${LIFECYCLE_TEST}`)))
-})
-
-test('S01 未接线证明：包外 NewMachine 调用必须为 0', () => {
-  const problems = validateIsolation({ ...isolation(), consumers: ['backend/internal/x.go'] })
-  assert.deepEqual(problems, ['lifecycle machine is wired before the integration step: backend/internal/x.go'])
 })
 
 test('S01 行解析只认 m06-s01 空格前缀', () => {

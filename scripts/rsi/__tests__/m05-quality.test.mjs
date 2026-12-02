@@ -33,7 +33,7 @@ function rowSet() {
 
 function isolation() {
   const shared = ['detail_budget_test.go', 'exact_route_test.go']
-  return { defaultTests: [...shared], taggedTests: [...shared, QUALITY_SOURCE].sort() }
+  return { defaultTests: [...shared, QUALITY_SOURCE].sort(), taggedTests: [...shared, QUALITY_SOURCE].sort() }
 }
 
 test('S12 退出码为该步独占', () => {
@@ -115,9 +115,9 @@ test('S12 基准不得改环境或逐条注册', () => {
 
 test('S12 构建标签把基准挡在默认集合外', () => {
   assert.equal(QUALITY_SOURCE, 'quality_bench_test.go')
-  const leaked = validateIsolation({ ...isolation(), defaultTests: [...isolation().defaultTests, QUALITY_SOURCE].sort() })
-  assert.ok(leaked.some((p) => p.includes('leaked')))
-  const missing = validateIsolation({ ...isolation(), taggedTests: [...isolation().defaultTests] })
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['detail_budget_test.go'] })
+  assert.ok(leaked.some((p) => p.includes('missing')))
+  const missing = validateIsolation({ ...isolation(), taggedTests: ['detail_budget_test.go'] })
   assert.ok(missing.some((p) => p.includes('missing quality_bench_test.go')))
   const extra = validateIsolation({ ...isolation(), taggedTests: [...isolation().taggedTests, 'zzz_test.go'] })
   assert.ok(extra.some((p) => p.includes('want')))

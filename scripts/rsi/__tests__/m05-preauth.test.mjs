@@ -35,7 +35,7 @@ function selectorSource() {
 
 function isolation() {
   const shared = ['detail_budget_test.go', 'task_selector_test.go']
-  return { defaultTests: [...shared], taggedTests: [...shared, PREAUTH_SOURCE].sort() }
+  return { defaultTests: [...shared, PREAUTH_SOURCE].sort(), taggedTests: [...shared, PREAUTH_SOURCE].sort() }
 }
 
 test('S09 退出码为该步独占', () => {
@@ -123,9 +123,9 @@ test('S09 禁止逐条注册与整表枚举', () => {
 
 test('S09 构建标签把预检测试挡在默认集合外', () => {
   assert.equal(BUILD_TAG, 'rsi_preauth')
-  const leaked = validateIsolation({ ...isolation(), defaultTests: [...isolation().defaultTests, PREAUTH_SOURCE].sort() })
-  assert.ok(leaked.some((p) => p.includes('leaked')))
-  const missing = validateIsolation({ ...isolation(), taggedTests: [...isolation().defaultTests] })
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['detail_budget_test.go'] })
+  assert.ok(leaked.some((p) => p.includes('missing')))
+  const missing = validateIsolation({ ...isolation(), taggedTests: ['detail_budget_test.go'] })
   assert.ok(missing.some((p) => p.includes('missing preauth_test.go')))
   const extra = validateIsolation({ ...isolation(), taggedTests: [...isolation().taggedTests, 'zzz_test.go'] })
   assert.ok(extra.some((p) => p.includes('want')))

@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['event.go', 'service.go'],
+    defaultFiles: ['event.go', 'service.go', REGISTRY_FILE].sort(),
     taggedFiles: ['event.go', 'service.go', REGISTRY_FILE].sort(),
-    defaultTests: ['event_test.go'],
+    defaultTests: ['event_test.go', REGISTRY_TEST_FILE].sort(),
     taggedTests: ['event_test.go', REGISTRY_TEST_FILE].sort()
   }
 }
@@ -66,12 +66,12 @@ test('S02 未带 race、退出非零或数量不符时拦下', () => {
 })
 
 test('S02 关闭态：注册表与测试不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['event.go', REGISTRY_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${REGISTRY_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${REGISTRY_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['event.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${REGISTRY_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['event_test.go', REGISTRY_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${REGISTRY_TEST_FILE}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${REGISTRY_TEST_FILE}`)))
 })
 
 test('S02 标签构建必须恰好新增一个生产文件', () => {
@@ -128,7 +128,7 @@ test('S02 标签与包路径固定', () => {
 
 test('S02 渲染结果包含隔离计数与 14 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('invocation=eventing package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=13 failed=0 exit=0 race=true'))
   assert.deepEqual(parseRows(text), EVIDENCE_ROWS)

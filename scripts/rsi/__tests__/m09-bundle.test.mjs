@@ -19,7 +19,7 @@ function closed() {
   const state = {}
   for (const entry of PACKAGE_INDEX) {
     state[entry.packagePath] = {
-      defaultFiles: ['base.go'],
+      defaultFiles: ['base.go', ...entry.taggedFiles].sort(),
       taggedFiles: ['base.go', ...entry.taggedFiles].sort(),
       defaultBuildExit: 0
     }
@@ -58,10 +58,10 @@ test('S08 零通过被拦下', () => {
   assert.ok(validateStepResults(broken).some((p) => p.includes('passed=0')))
 })
 test('S08 关闭态达标无问题', () => assert.deepEqual(validateClosedState(PACKAGE_INDEX, closed()), []))
-test('S08 默认构建泄漏被拦下', () => {
+test('S08 默认构建必须包含全部包文件', () => {
   const state = closed()
-  state[PACKAGE_INDEX[0].packagePath].defaultFiles.push(PACKAGE_INDEX[0].taggedFiles[0])
-  assert.ok(validateClosedState(PACKAGE_INDEX, state).some((p) => p.includes('default build leaked')))
+  state[PACKAGE_INDEX[0].packagePath].defaultFiles = ['base.go']
+  assert.ok(validateClosedState(PACKAGE_INDEX, state).some((p) => p.includes('default build missing')))
 })
 test('S08 带标签构建缺失被拦下', () => {
   const state = closed()

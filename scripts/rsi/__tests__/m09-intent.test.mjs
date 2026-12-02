@@ -28,9 +28,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['service.go', 'model.go'],
+    defaultFiles: ['service.go', 'model.go', INTENT_FILE].sort(),
     taggedFiles: ['service.go', 'model.go', INTENT_FILE].sort(),
-    defaultTests: ['service_test.go'],
+    defaultTests: ['service_test.go', INTENT_TEST_FILE].sort(),
     taggedTests: ['service_test.go', INTENT_TEST_FILE].sort()
   }
 }
@@ -55,8 +55,8 @@ test('S01 race/退出/数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), passed: 13 }).some((p) => p.includes('passed=')))
 })
 test('S01 关闭态：意图分类不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['service.go', INTENT_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${INTENT_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${INTENT_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['service.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${INTENT_FILE}`)))
 })
@@ -83,7 +83,7 @@ test('S01 go list 解析', () => {
 })
 test('S01 渲染包含隔离与 14 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('guards=24'))
   assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 14)

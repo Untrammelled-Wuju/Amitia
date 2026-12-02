@@ -28,9 +28,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go'],
+    defaultFiles: ['queue.go', 'service.go', 'bounded_queue.go'].sort(),
     taggedFiles: ['queue.go', 'service.go', 'bounded_queue.go'].sort(),
-    defaultTests: ['queue_test.go'],
+    defaultTests: ['queue_test.go', 'bounded_queue_test.go', STRESS_FILE].sort(),
     taggedTests: ['queue_test.go', 'bounded_queue_test.go', STRESS_FILE].sort()
   }
 }
@@ -62,9 +62,9 @@ test('S07 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), failed: 1 }).some((p) => p.includes('failed=1')))
 })
 
-test('S07 关闭态：压力测试不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go', STRESS_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default tests leaked ${STRESS_FILE}`)))
+test('S07 默认构建包含压力测试与文件', () => {
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default tests missing ${STRESS_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['queue_test.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged tests missing ${STRESS_FILE}`)))
   const missingQueue = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
@@ -116,7 +116,7 @@ test('S07 双标签与包路径固定', () => {
 
 test('S07 渲染结果包含隔离计数与 9 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=3'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=3 tagged_tests=3'))
   assert.ok(text.includes('invocation=stress package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=1 failed=0 exit=0 race=true'))
   assert.deepEqual(parseRows(text), EVIDENCE_ROWS)

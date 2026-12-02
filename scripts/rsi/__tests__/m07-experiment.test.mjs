@@ -37,11 +37,11 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go'],
+    defaultFiles: ['queue.go', 'service.go', ...EXPERIMENT_TAGGED_FILES].sort(),
     taggedFiles: ['queue.go', 'service.go', ...EXPERIMENT_TAGGED_FILES].sort(),
-    defaultTests: ['queue_test.go'],
+    defaultTests: ['queue_test.go', ...EXPERIMENT_TAGGED_TESTS].sort(),
     taggedTests: ['queue_test.go', ...EXPERIMENT_TAGGED_TESTS].sort(),
-    ladderDefaultTests: ['enablement_test.go'],
+    ladderDefaultTests: ['baseline_test.go', 'enablement_test.go', LADDER_TEST_FILE].sort(),
     ladderTaggedTests: ['baseline_test.go', 'enablement_test.go', LADDER_TEST_FILE].sort()
   }
 }
@@ -75,18 +75,18 @@ test('S06 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), failed: 1 }).some((p) => p.includes('failed=1')))
 })
 
-test('S06 关闭态：治理器不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go', GOVERNOR_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${GOVERNOR_FILE}`)))
+test('S06 默认构建包含治理器与测试', () => {
+  const missingDefault = validateIsolation({ ...isolation(), defaultFiles: ['queue.go'] })
+  assert.ok(missingDefault.some((p) => p.includes(`default build missing ${GOVERNOR_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${GOVERNOR_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go', GOVERNOR_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${GOVERNOR_TEST_FILE}`)))
+  const missingTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go'] })
+  assert.ok(missingTest.some((p) => p.includes(`default tests missing ${GOVERNOR_TEST_FILE}`)))
 })
 
-test('S06 真实阶梯测试不得进入默认构建', () => {
-  const leaked = validateLadderIsolation({ ...isolation(), ladderDefaultTests: ['enablement_test.go', LADDER_TEST_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default tests leaked ${LADDER_TEST_FILE}`)))
+test('S06 真实阶梯测试已合入默认构建', () => {
+  const missingDefault = validateLadderIsolation({ ...isolation(), ladderDefaultTests: ['enablement_test.go'] })
+  assert.ok(missingDefault.some((p) => p.includes(`default tests missing ${LADDER_TEST_FILE}`)))
   const missing = validateLadderIsolation({ ...isolation(), ladderTaggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged tests missing ${LADDER_TEST_FILE}`)))
 })
@@ -149,8 +149,8 @@ test('S06 标签、包路径与阶梯包固定', () => {
 
 test('S06 渲染结果包含供给缺口、阶梯隔离与 15 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=5 default_tests=1 tagged_tests=4'))
-  assert.ok(text.includes('ladder_isolation: default_tests=1 tagged_tests=3'))
+  assert.ok(text.includes('isolation: default_files=5 tagged_files=5 default_tests=4 tagged_tests=4'))
+  assert.ok(text.includes('ladder_isolation: default_tests=3 tagged_tests=3'))
   assert.ok(text.includes('plugin_supply unique=9 required=10 gap=true'))
   assert.ok(text.includes('invocation=experiment package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))

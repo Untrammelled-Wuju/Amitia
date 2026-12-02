@@ -30,9 +30,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['installer.go', 'plan.go'],
+    defaultFiles: ['installer.go', 'plan.go', CANDIDATE_FILE, WORKSPACE_FILE].sort(),
     taggedFiles: ['installer.go', 'plan.go', CANDIDATE_FILE, WORKSPACE_FILE].sort(),
-    defaultTests: ['installer_test.go'],
+    defaultTests: ['installer_test.go', CANDIDATE_TEST_FILE, WORKSPACE_TEST_FILE].sort(),
     taggedTests: ['installer_test.go', CANDIDATE_TEST_FILE, WORKSPACE_TEST_FILE].sort()
   }
 }
@@ -57,8 +57,8 @@ test('S07 race/退出/数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), passed: 12 }).some((p) => p.includes('passed=')))
 })
 test('S07 关闭态：候选与工作区不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['installer.go', CANDIDATE_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${CANDIDATE_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${CANDIDATE_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['installer.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${CANDIDATE_FILE}`)))
 })
@@ -85,7 +85,7 @@ test('S07 go list 解析', () => {
 })
 test('S07 渲染包含隔离与 13 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=4 default_tests=1 tagged_tests=3'))
+  assert.ok(text.includes('isolation: default_files=4 tagged_files=4 default_tests=3 tagged_tests=3'))
   assert.ok(text.includes('guards=23'))
   assert.ok(text.includes('passed=13 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 13)

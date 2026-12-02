@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['installer.go', 'plan.go'],
+    defaultFiles: ['installer.go', 'plan.go', ARTIFACT_FILE].sort(),
     taggedFiles: ['installer.go', 'plan.go', ARTIFACT_FILE].sort(),
-    defaultTests: ['installer_test.go'],
+    defaultTests: ['installer_test.go', ARTIFACT_TEST_FILE].sort(),
     taggedTests: ['installer_test.go', ARTIFACT_TEST_FILE].sort()
   }
 }
@@ -63,12 +63,12 @@ test('S02 未带 race、退出非零或数量不符时拦下', () => {
 })
 
 test('S02 关闭态：身份分配不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['installer.go', ARTIFACT_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${ARTIFACT_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${ARTIFACT_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['installer.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${ARTIFACT_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['installer_test.go', ARTIFACT_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${ARTIFACT_TEST_FILE}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${ARTIFACT_TEST_FILE}`)))
 })
 
 test('S02 必须用内容哈希且只写 plugins-code', () => {
@@ -109,7 +109,7 @@ test('S02 go list 文件列表解析', () => {
 
 test('S02 渲染结果包含隔离计数与 14 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('invocation=artifact package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 14)

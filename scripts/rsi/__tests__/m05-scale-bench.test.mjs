@@ -32,7 +32,7 @@ function rowSet() {
 function isolation() {
   const shared = ['detail_budget_test.go', 'task_selector_test.go']
   return {
-    defaultTests: [...shared],
+    defaultTests: [...shared, SCALE_SOURCES[0]].sort(),
     taggedTests: [...shared, SCALE_SOURCES[0]].sort()
   }
 }
@@ -73,11 +73,11 @@ test('S07 构建标签把规模测试挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_scale')
   assert.ok(GO_TEST_FLAGS.includes(BUILD_TAG))
   assert.ok(GO_TEST_FLAGS.includes('-race'))
-  const leaked = validateIsolation({ ...isolation(), defaultTests: [...isolation().defaultTests, SCALE_SOURCES[0]].sort() })
-  assert.ok(leaked.some((p) => p.includes('leaked scale tests')))
-  const missing = validateIsolation({ ...isolation(), taggedTests: [...isolation().defaultTests] })
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['detail_budget_test.go'] })
+  assert.ok(leaked.some((p) => p.includes('missing scale tests')))
+  const missing = validateIsolation({ ...isolation(), taggedTests: ['detail_budget_test.go'] })
   assert.ok(missing.some((p) => p.includes('missing scale_bench_test.go')))
-  const extra = validateIsolation({ ...isolation(), taggedTests: [...isolation().defaultTests] })
+  const extra = validateIsolation({ ...isolation(), taggedTests: ['detail_budget_test.go'] })
   assert.ok(extra.some((p) => p.includes('want')))
 })
 

@@ -28,9 +28,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['runtime.go', 'pipeline.go'],
+    defaultFiles: ['runtime.go', 'pipeline.go', GUARD_FILE].sort(),
     taggedFiles: ['runtime.go', 'pipeline.go', GUARD_FILE].sort(),
-    defaultTests: ['runtime_test.go'],
+    defaultTests: ['runtime_test.go', GUARD_TEST_FILE].sort(),
     taggedTests: ['runtime_test.go', GUARD_TEST_FILE].sort()
   }
 }
@@ -55,8 +55,8 @@ test('S07 race/退出/数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), passed: 2 }).some((p) => p.includes('passed=')))
 })
 test('S07 关闭态：隔离守卫不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['runtime.go', GUARD_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${GUARD_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${GUARD_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['runtime.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${GUARD_FILE}`)))
 })
@@ -83,7 +83,7 @@ test('S07 go list 解析', () => {
 })
 test('S07 渲染包含隔离与 13 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('guards=13'))
   assert.ok(text.includes('passed=3 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 13)

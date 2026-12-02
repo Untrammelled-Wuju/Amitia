@@ -106,9 +106,9 @@ export function validateIsolation(evidence) {
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
   const scale = SCALE_SOURCES[0]
-  if (defaultTests.includes(scale)) problems.push(`default build leaked scale tests=${scale}`)
+  if (!defaultTests.includes(scale)) problems.push(`default build missing scale tests=${scale}`)
   if (!taggedTests.includes(scale)) problems.push(`tagged tests missing ${scale}`)
-  const expected = [...defaultTests, scale].sort().join(',')
+  const expected = [...defaultTests].sort().join(',')
   if (taggedTests.join(',') !== expected) {
     problems.push(`tagged tests=${taggedTests.join(',')} want ${expected}`)
   }

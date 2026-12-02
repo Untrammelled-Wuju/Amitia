@@ -28,9 +28,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go'],
+    defaultFiles: ['queue.go', 'service.go', QUOTA_FILES[0]].sort(),
     taggedFiles: ['queue.go', 'service.go', QUOTA_FILES[0]].sort(),
-    defaultTests: ['queue_test.go'],
+    defaultTests: ['queue_test.go', QUOTA_FILES[1]].sort(),
     taggedTests: ['queue_test.go', QUOTA_FILES[1]].sort()
   }
 }
@@ -64,13 +64,13 @@ test('S04 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), failed: 1 }).some((p) => p.includes('failed=1')))
 })
 
-test('S04 关闭态：配额文件不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go', QUOTA_FILES[0]].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${QUOTA_FILES[0]}`)))
+test('S04 默认构建包含配额文件与测试', () => {
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${QUOTA_FILES[0]}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${QUOTA_FILES[0]}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go', QUOTA_FILES[1]].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${QUOTA_FILES[1]}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${QUOTA_FILES[1]}`)))
 })
 
 test('S04 标签构建必须恰好新增一个生产文件', () => {
@@ -125,7 +125,7 @@ test('S04 标签与包路径固定', () => {
 
 test('S04 渲染结果包含隔离计数与 14 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('invocation=quota package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=15 failed=0 exit=0 race=true'))
   assert.deepEqual(parseRows(text), EVIDENCE_ROWS)

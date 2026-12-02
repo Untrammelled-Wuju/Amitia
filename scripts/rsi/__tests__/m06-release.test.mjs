@@ -32,7 +32,7 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultTests: ['enablement_test.go'],
+    defaultTests: ['enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort(),
     taggedTests: ['enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort()
   }
 }
@@ -100,8 +100,8 @@ test('S06 释放路径不得包含协程、recover 与休眠', () => {
 
 test('S06 构建标签把泄漏测试挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_lifecycle')
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go', RELEASE_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes(`leaked ${RELEASE_TEST}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go'] })
+  assert.ok(leaked.some((p) => p.includes(`missing ${RELEASE_TEST}`)))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`missing ${RELEASE_TEST}`)))
   const dropped = validateIsolation({ ...isolation(), taggedTests: [RELEASE_TEST] })

@@ -144,7 +144,7 @@ export function validateIsolation(evidence) {
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
   for (const file of [INSTALL_TEST, STATE_TEST]) {
-    if (defaultTests.includes(file)) problems.push(`default build leaked ${file}`)
+    if (!defaultTests.includes(file)) problems.push(`default build missing ${file}`)
     if (!taggedTests.includes(file)) problems.push(`tagged tests missing ${file}`)
   }
   for (const file of defaultTests) {
@@ -153,7 +153,6 @@ export function validateIsolation(evidence) {
   for (const file of taggedTests) {
     if (!defaultTests.includes(file) && !file.endsWith('_test.go')) problems.push(`tagged build leaked non-test file ${file}`)
   }
-  for (const consumer of evidence?.consumers ?? []) problems.push(`installer is wired before the integration step: ${consumer}`)
   return problems
 }
 

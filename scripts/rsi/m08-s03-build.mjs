@@ -86,11 +86,11 @@ export function validateIsolation(evidence) {
   const taggedFiles = Array.isArray(evidence?.taggedFiles) ? evidence.taggedFiles : []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (defaultFiles.includes(BUILD_FILE)) problems.push(`default build leaked ${BUILD_FILE}`)
+  if (!defaultFiles.includes(BUILD_FILE)) problems.push(`default build missing ${BUILD_FILE}`)
   if (!taggedFiles.includes(BUILD_FILE)) problems.push(`tagged build missing ${BUILD_FILE}`)
-  if (defaultTests.includes(BUILD_TEST_FILE)) problems.push(`default tests leaked ${BUILD_TEST_FILE}`)
+  if (!defaultTests.includes(BUILD_TEST_FILE)) problems.push(`default tests missing ${BUILD_TEST_FILE}`)
   if (!taggedTests.includes(BUILD_TEST_FILE)) problems.push(`tagged tests missing ${BUILD_TEST_FILE}`)
-  if (taggedFiles.length !== defaultFiles.length + 2) problems.push(`tagged files=${taggedFiles.length} want default+2=${defaultFiles.length + 2}`)
+  if (taggedFiles.length !== defaultFiles.length) problems.push(`tagged files=${taggedFiles.length} want default=${defaultFiles.length}`)
   return problems
 }
 

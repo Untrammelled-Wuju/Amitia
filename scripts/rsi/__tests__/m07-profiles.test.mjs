@@ -28,9 +28,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go'],
+    defaultFiles: ['queue.go', 'service.go', 'quota_schema.go', PROFILE_FILES[0]].sort(),
     taggedFiles: ['queue.go', 'service.go', 'quota_schema.go', PROFILE_FILES[0]].sort(),
-    defaultTests: ['queue_test.go'],
+    defaultTests: ['queue_test.go', 'quota_schema_test.go', PROFILE_FILES[1]].sort(),
     taggedTests: ['queue_test.go', 'quota_schema_test.go', PROFILE_FILES[1]].sort()
   }
 }
@@ -64,16 +64,16 @@ test('S05 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), failed: 1 }).some((p) => p.includes('failed=1')))
 })
 
-test('S05 关闭态：档位文件不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go', PROFILE_FILES[0]].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${PROFILE_FILES[0]}`)))
+test('S05 默认构建包含档位文件与测试', () => {
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${PROFILE_FILES[0]}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${PROFILE_FILES[0]}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go', PROFILE_FILES[1]].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${PROFILE_FILES[1]}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${PROFILE_FILES[1]}`)))
 })
 
-test('S05 双标签构建必须恰好新增两个生产文件', () => {
+test('S05 标签构建不得额外增减文件', () => {
   const extra = validateIsolation({ ...isolation(), taggedFiles: ['queue.go', 'service.go', 'quota_schema.go', PROFILE_FILES[0], 'extra.go'].sort() })
   assert.ok(extra.some((p) => p.includes('tagged files=')))
   const missingQuota = validateIsolation({ ...isolation(), taggedFiles: ['queue.go', 'service.go', PROFILE_FILES[0]].sort() })
@@ -127,7 +127,7 @@ test('S05 标签组合与包路径固定', () => {
 
 test('S05 渲染结果包含双标签与 12 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=4 default_tests=1 tagged_tests=3'))
+  assert.ok(text.includes('isolation: default_files=4 tagged_files=4 default_tests=3 tagged_tests=3'))
   assert.ok(text.includes('invocation=profiles package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=10 failed=0 exit=0 race=true'))
   assert.deepEqual(parseRows(text), EVIDENCE_ROWS)

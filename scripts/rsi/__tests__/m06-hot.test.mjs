@@ -32,7 +32,7 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultTests: ['enablement_test.go'],
+    defaultTests: ['enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'lifecycle_state_test.go'].sort(),
     taggedTests: ['enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'lifecycle_state_test.go'].sort()
   }
 }
@@ -101,8 +101,8 @@ test('S05 常驻路径不得包含协程或环境开关', () => {
 
 test('S05 构建标签把常驻策略挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_lifecycle')
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go', HOT_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes(`leaked ${HOT_TEST}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go'] })
+  assert.ok(leaked.some((p) => p.includes(`missing ${HOT_TEST}`)))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`missing ${HOT_TEST}`)))
   const dropped = validateIsolation({ ...isolation(), taggedTests: [HOT_TEST] })

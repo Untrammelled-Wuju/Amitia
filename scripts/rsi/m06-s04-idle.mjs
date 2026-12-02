@@ -121,7 +121,7 @@ export function validateIsolation(evidence) {
   const problems = []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (defaultTests.includes(IDLE_TEST)) problems.push(`default build leaked ${IDLE_TEST}`)
+  if (!defaultTests.includes(IDLE_TEST)) problems.push(`default build missing ${IDLE_TEST}`)
   if (!taggedTests.includes(IDLE_TEST)) problems.push(`tagged tests missing ${IDLE_TEST}`)
   for (const file of defaultTests) {
     if (!taggedTests.includes(file)) problems.push(`tagged build dropped default test ${file}`)

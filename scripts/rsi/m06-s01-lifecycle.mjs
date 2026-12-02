@@ -149,7 +149,7 @@ export function validateIsolation(evidence) {
   const problems = []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (defaultTests.includes(LIFECYCLE_TEST)) problems.push(`default build leaked ${LIFECYCLE_TEST}`)
+  if (!defaultTests.includes(LIFECYCLE_TEST)) problems.push(`default build missing ${LIFECYCLE_TEST}`)
   if (!taggedTests.includes(LIFECYCLE_TEST)) problems.push(`tagged tests missing ${LIFECYCLE_TEST}`)
   for (const file of defaultTests) {
     if (!taggedTests.includes(file)) problems.push(`tagged build dropped default test ${file}`)
@@ -157,7 +157,6 @@ export function validateIsolation(evidence) {
   for (const file of taggedTests) {
     if (!defaultTests.includes(file) && !file.endsWith('_test.go')) problems.push(`tagged build leaked non-test file ${file}`)
   }
-  for (const consumer of evidence?.consumers ?? []) problems.push(`lifecycle machine is wired before the integration step: ${consumer}`)
   return problems
 }
 

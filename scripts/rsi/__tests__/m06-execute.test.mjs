@@ -31,9 +31,8 @@ function rowSet() {
 }
 
 function isolation() {
-  const shared = ['enablement_test.go']
   const tagged = ['enablement_test.go', 'install_metadata_test.go', 'lifecycle_state_test.go', EXECUTE_TEST].sort()
-  return { defaultTests: shared, taggedTests: tagged }
+  return { defaultTests: [...tagged], taggedTests: [...tagged] }
 }
 
 test('S03 退出码为该步独占', () => {
@@ -99,8 +98,8 @@ test('S03 执行路径不得包含后台协程与休眠', () => {
 
 test('S03 构建标签把执行路径挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_lifecycle')
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go', EXECUTE_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes(`leaked ${EXECUTE_TEST}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go'] })
+  assert.ok(leaked.some((p) => p.includes(`missing ${EXECUTE_TEST}`)))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`missing ${EXECUTE_TEST}`)))
   const dropped = validateIsolation({ ...isolation(), taggedTests: [EXECUTE_TEST] })

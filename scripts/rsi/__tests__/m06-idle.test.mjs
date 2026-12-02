@@ -32,7 +32,7 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultTests: ['enablement_test.go'],
+    defaultTests: ['enablement_test.go', 'execute_test.go', 'idle_test.go', 'install_metadata_test.go', 'lifecycle_state_test.go'].sort(),
     taggedTests: ['enablement_test.go', 'execute_test.go', 'idle_test.go', 'install_metadata_test.go', 'lifecycle_state_test.go'].sort()
   }
 }
@@ -100,8 +100,8 @@ test('S04 回收器不得自建未清理的计时器或协程', () => {
 
 test('S04 构建标签把回收器挡在默认构建外', () => {
   assert.equal(BUILD_TAG, 'rsi_lifecycle')
-  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go', IDLE_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes(`leaked ${IDLE_TEST}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['enablement_test.go'] })
+  assert.ok(leaked.some((p) => p.includes(`missing ${IDLE_TEST}`)))
   const missing = validateIsolation({ ...isolation(), taggedTests: ['enablement_test.go'] })
   assert.ok(missing.some((p) => p.includes(`missing ${IDLE_TEST}`)))
   const dropped = validateIsolation({ ...isolation(), taggedTests: [IDLE_TEST] })

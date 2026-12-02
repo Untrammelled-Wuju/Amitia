@@ -30,9 +30,9 @@ function rowSet() {
 
 function offState() {
   return {
-    defaultFiles: ['support.go'],
+    defaultFiles: ['support.go', ...LIFECYCLE_FILES].sort(),
     taggedFiles: ['support.go', ...LIFECYCLE_FILES].sort(),
-    defaultTests: ['supervisor_test.go'],
+    defaultTests: ['host_isolation_test.go', 'supervisor_test.go'].sort(),
     taggedTests: ['host_isolation_test.go', 'supervisor_test.go'].sort()
   }
 }
@@ -67,18 +67,18 @@ test('S08 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), failed: 1 }).some((p) => p.includes('failed=1')))
 })
 
-test('S08 关闭态：默认构建不得含生命周期文件', () => {
-  const leaked = validateOffState({ ...offState(), defaultFiles: ['install.go', ...LIFECYCLE_FILES].sort() })
-  assert.ok(leaked.some((p) => p.includes('default build leaked lifecycle.go')))
+test('S08 默认构建必须包含生命周期文件', () => {
+  const missingDefault = validateOffState({ ...offState(), defaultFiles: ['install.go'] })
+  assert.ok(missingDefault.some((p) => p.includes('default build missing lifecycle.go')))
   const missing = validateOffState({ ...offState(), taggedFiles: ['support.go'] })
   assert.ok(missing.some((p) => p.includes('missing lifecycle.go')))
 })
 
-test('S08 关闭态：宿主机测试只在 tags 下出现', () => {
+test('S08 宿主机测试已合入默认构建', () => {
   const missing = validateOffState({ ...offState(), taggedTests: ['supervisor_test.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged supervisor tests missing ${HOST_TEST}`)))
-  const leaked = validateOffState({ ...offState(), defaultTests: ['supervisor_test.go', HOST_TEST].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default supervisor tests leaked ${HOST_TEST}`)))
+  const missingDefault = validateOffState({ ...offState(), defaultTests: ['supervisor_test.go'] })
+  assert.ok(missingDefault.some((p) => p.includes(`default supervisor tests missing ${HOST_TEST}`)))
 })
 
 test('S08 断言守卫钉住强杀隔离与旧流程', () => {

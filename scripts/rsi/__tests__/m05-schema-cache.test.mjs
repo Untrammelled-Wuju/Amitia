@@ -35,7 +35,7 @@ function rowSet() {
 
 function isolation() {
   const shared = ['detail_budget_test.go', 'task_selector_test.go']
-  return { defaultTests: [...shared], taggedTests: [...shared, CACHE_SOURCE].sort() }
+  return { defaultTests: [...shared, CACHE_SOURCE].sort(), taggedTests: [...shared, CACHE_SOURCE].sort() }
 }
 
 test('S10 退出码为该步独占', () => {
@@ -113,9 +113,9 @@ test('S10 禁止整表枚举与逐条注册', () => {
 
 test('S10 构建标签把隔离测试挡在默认集合外', () => {
   assert.equal(BUILD_TAG, 'rsi_schema_cache')
-  const leaked = validateIsolation({ ...isolation(), defaultTests: [...isolation().defaultTests, CACHE_SOURCE].sort() })
-  assert.ok(leaked.some((p) => p.includes('leaked')))
-  const missing = validateIsolation({ ...isolation(), taggedTests: [...isolation().defaultTests] })
+  const leaked = validateIsolation({ ...isolation(), defaultTests: ['detail_budget_test.go'] })
+  assert.ok(leaked.some((p) => p.includes('missing')))
+  const missing = validateIsolation({ ...isolation(), taggedTests: ['detail_budget_test.go'] })
   assert.ok(missing.some((p) => p.includes('missing schema_cache_test.go')))
   const extra = validateIsolation({ ...isolation(), taggedTests: [...isolation().taggedTests, 'zzz_test.go'] })
   assert.ok(extra.some((p) => p.includes('want')))

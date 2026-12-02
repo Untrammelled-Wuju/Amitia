@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go'],
+    defaultFiles: ['queue.go', 'service.go', QUOTA_FILE].sort(),
     taggedFiles: ['queue.go', 'service.go', QUOTA_FILE].sort(),
-    defaultTests: ['queue_test.go'],
+    defaultTests: ['queue_test.go', QUOTA_TEST_FILE].sort(),
     taggedTests: ['queue_test.go', QUOTA_TEST_FILE].sort()
   }
 }
@@ -66,12 +66,12 @@ test('S10 未带 race、退出非零或数量不符时拦下', () => {
 })
 
 test('S10 关闭态：执行器不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go', QUOTA_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${QUOTA_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${QUOTA_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${QUOTA_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go', QUOTA_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${QUOTA_TEST_FILE}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${QUOTA_TEST_FILE}`)))
 })
 
 test('S10 交叉编译失败或 Linux 主机未实现 e2e 时拦下', () => {
@@ -113,7 +113,7 @@ test('S10 go list 文件列表解析', () => {
 
 test('S10 渲染结果包含交叉编译、Linux BLOCKED 与 15 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('m07-s10 linux_cross_build ok=true target=linux/arm64'))
   assert.ok(text.includes('m07-s10 linux_e2e status=BLOCKED reason=host_not_linux host=darwin'))
   assert.ok(text.includes('passed=13 failed=0 exit=0 race=true'))

@@ -123,13 +123,13 @@ export function validateOffState(evidence) {
   const defaultFiles = Array.isArray(evidence?.defaultFiles) ? evidence.defaultFiles : []
   const taggedFiles = Array.isArray(evidence?.taggedFiles) ? evidence.taggedFiles : []
   for (const file of LIFECYCLE_FILES) {
-    if (defaultFiles.includes(file)) problems.push(`default build leaked ${file}`)
+    if (!defaultFiles.includes(file)) problems.push(`default build missing ${file}`)
     if (!taggedFiles.includes(file)) problems.push(`tagged build missing ${file}`)
   }
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
   if (!taggedTests.includes('host_isolation_test.go')) problems.push('tagged supervisor tests missing host_isolation_test.go')
-  if (defaultTests.includes('host_isolation_test.go')) problems.push('default supervisor tests leaked host_isolation_test.go')
+  if (!defaultTests.includes('host_isolation_test.go')) problems.push('default supervisor tests missing host_isolation_test.go')
   return problems
 }
 
@@ -208,6 +208,7 @@ export function buildManifest(root) {
 export function runHostEvidence(root) {
   const defaultList = goList(root, './internal/extension/kernel/enablement', [])
   const taggedList = goList(root, './internal/extension/kernel/enablement', ['-tags', BUILD_TAG])
+  const supervisorDefault = goList(root, PACKAGE_PATH, [])
   const supervisorTagged = goList(root, PACKAGE_PATH, ['-tags', BUILD_TAG])
   const testSource = readFileSync(resolve(root, 'backend', 'internal', 'extension', 'kernel', 'runtime_supervisor', HOST_TEST), 'utf8')
   const result = spawnSync('go', ['test', ...GO_TEST_FLAGS, PACKAGE_PATH], {
@@ -232,7 +233,7 @@ export function runHostEvidence(root) {
     race: GO_TEST_FLAGS.includes('-race'),
     defaultFiles: defaultList.files,
     taggedFiles: taggedList.files,
-    defaultTests: defaultList.tests,
+    defaultTests: supervisorDefault.tests,
     taggedTests: supervisorTagged.tests,
     defaultLifecycle: defaultList.files.filter((file) => LIFECYCLE_FILES.includes(file)).length,
     taggedLifecycle: taggedList.files.filter((file) => LIFECYCLE_FILES.includes(file)).length,

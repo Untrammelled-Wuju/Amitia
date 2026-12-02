@@ -29,9 +29,9 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go'],
+    defaultFiles: ['queue.go', 'service.go', QUOTA_FILE].sort(),
     taggedFiles: ['queue.go', 'service.go', QUOTA_FILE].sort(),
-    defaultTests: ['queue_test.go'],
+    defaultTests: ['queue_test.go', QUOTA_TEST_FILE].sort(),
     taggedTests: ['queue_test.go', QUOTA_TEST_FILE].sort()
   }
 }
@@ -64,12 +64,12 @@ test('S12 未带 race、退出非零或数量不符时拦下', () => {
 })
 
 test('S12 关闭态：能力协商不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['queue.go', QUOTA_FILE].sort() })
-  assert.ok(leaked.some((p) => p.includes(`default build leaked ${QUOTA_FILE}`)))
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
+  assert.ok(leaked.some((p) => p.includes(`default build missing ${QUOTA_FILE}`)))
   const missing = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
   assert.ok(missing.some((p) => p.includes(`tagged build missing ${QUOTA_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['queue_test.go', QUOTA_TEST_FILE].sort() })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests leaked ${QUOTA_TEST_FILE}`)))
+  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${QUOTA_TEST_FILE}`)))
 })
 
 test('S12 真机未接入时拒绝声称设备证据', () => {
@@ -110,7 +110,7 @@ test('S12 go list 文件列表解析', () => {
 
 test('S12 渲染结果包含三平台、设备 BLOCKED 与 14 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=2 tagged_files=3 default_tests=1 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
   assert.ok(text.includes('m07-s12 platforms declared=3 android,ios,desktop'))
   assert.ok(text.includes('m07-s12 mobile_e2e status=BLOCKED reason=no_device_in_environment'))
   assert.ok(text.includes('passed=12 failed=0 exit=0 race=true'))

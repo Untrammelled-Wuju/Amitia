@@ -60,7 +60,7 @@ export function validateClosedState(index, closedState) {
       continue
     }
     for (const file of entry.taggedFiles) {
-      if (state.defaultFiles.includes(file)) problems.push(`default build leaked ${entry.packagePath}/${file}`)
+      if (!state.defaultFiles.includes(file)) problems.push(`default build missing ${entry.packagePath}/${file}`)
       if (!state.taggedFiles.includes(file)) problems.push(`tagged build missing ${entry.packagePath}/${file}`)
     }
     if (state.defaultBuildExit !== 0) problems.push(`default build failed for ${entry.packagePath}`)

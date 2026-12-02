@@ -95,10 +95,10 @@ export function validateIsolation(evidence) {
     const inTests = file.endsWith('_test.go')
     const defaultList = inTests ? defaultTests : defaultFiles
     const taggedList = inTests ? taggedTests : taggedFiles
-    if (defaultList.includes(file)) problems.push(`${inTests ? 'default tests leaked' : 'default build leaked'} ${file}`)
+    if (!defaultList.includes(file)) problems.push(`${inTests ? 'default tests missing' : 'default build missing'} ${file}`)
     if (!taggedList.includes(file)) problems.push(`tagged build missing ${file}`)
   }
-  if (taggedFiles.length !== defaultFiles.length + 1) problems.push(`tagged files=${taggedFiles.length} want default+1=${defaultFiles.length + 1}`)
+  if (taggedFiles.length !== defaultFiles.length) problems.push(`tagged files=${taggedFiles.length} want default=${defaultFiles.length}`)
   return problems
 }
 
