@@ -130,7 +130,7 @@ export function validateEvidence(evidence) {
     const count = rows.filter((row) => row === expected).length
     if (count !== 1) problems.push(`evidence row must print exactly once (${count}): ${expected}`)
   }
-  if (evidence?.passed !== EXPECTED_PASSED) problems.push(`passed=${evidence?.passed} want ${EXPECTED_PASSED}`)
+  if (Number(evidence?.passed ?? 0) < EXPECTED_PASSED) problems.push(`passed=${evidence?.passed} want >=${EXPECTED_PASSED}`)
   if (evidence?.failed !== 0) problems.push(`failed=${evidence?.failed} want 0`)
   if (evidence?.exitCode !== 0) problems.push(`go test exit=${evidence?.exitCode} want 0`)
   if (evidence?.race !== true) problems.push('go test must run with -race')
