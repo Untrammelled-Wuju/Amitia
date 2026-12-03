@@ -2,6 +2,7 @@ package interaction
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -185,8 +186,8 @@ func TestReflectionContextCancelled(t *testing.T) {
 	cancel()
 
 	result, err := svc.ProcessReflection(ctx, input)
-	if err != nil {
-		t.Fatalf("expected nil error for cancelled context, got %v", err)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected original cancellation, got %v", err)
 	}
 	if result.Triggered {
 		t.Fatal("expected not triggered when context cancelled")
@@ -383,5 +384,38 @@ func TestReflectionEmptyScopeSkipped(t *testing.T) {
 	}
 	if result.Triggered {
 		t.Fatal("expected not triggered for empty scope")
+	}
+}
+
+func TestReflectionEvidenceFailurePropagatesAndPreservesRetry(t *testing.T) {
+	original := errors.New("evidence storage failed: original detail")
+	reader := &fakeEvidenceReader{err: original}
+	svc := newTestReflectionService(&fakeReflectionOutbox{}, reader)
+	now := time.Now().UTC()
+	scope := InteractionScope{SpaceID: "space-a", CharacterID: "reflection-error-character", ConversationID: "conversation-a"}
+	input := func(id string) ReflectionProcessInput {
+		return ReflectionProcessInput{Scope: scope, Observation: &decision.Observation{ID: id, Kind: decision.ObservationKindToolResult, Outcome: decision.ObservationOutcomeSucceeded, ObservedAt: now}, Now: now}
+	}
+	if _, err := svc.ProcessReflection(context.Background(), input("one")); err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.ProcessReflection(context.Background(), input("two"))
+	if !result.Triggered || !errors.Is(err, original) {
+		t.Fatalf("lost evidence failure: result=%+v error=%v", result, err)
+	}
+	reader.err = nil
+	result, err = svc.ProcessReflection(context.Background(), input("two"))
+	if err != nil || !result.Triggered {
+		t.Fatalf("failed observation could not be retried: result=%+v error=%v", result, err)
+	}
+}
+
+func TestReflectionRejectsMissingObservation(t *testing.T) {
+	svc := newTestReflectionService(&fakeReflectionOutbox{}, nil)
+	if _, err := svc.ProcessReflection(context.Background(), ReflectionProcessInput{}); err == nil {
+		t.Fatal("missing observation accepted")
+	}
+	if _, err := svc.ProcessReflection(nil, ReflectionProcessInput{}); err == nil {
+		t.Fatal("missing context accepted")
 	}
 }

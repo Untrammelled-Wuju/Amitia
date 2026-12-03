@@ -54,7 +54,7 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
         _showNotification(command.payload);
         return;
       case 'ui_navigate':
-        _navigate(command.payload);
+        unawaited(_navigate(command));
         return;
       case 'ui_dialog':
         _dialogQueue = _dialogQueue.then((_) => _showDialog(command));
@@ -88,18 +88,44 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
     });
   }
 
-  void _navigate(Map<String, dynamic> payload) {
-    final target = (payload['target'] ?? payload['path'] ?? '').toString().trim();
-    if (!_isSafeInternalTarget(target)) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      try {
-        widget.router.go(target);
-      } catch (error, stackTrace) {
-  print("[original-error] $error\n$stackTrace");
-// Unknown/removed extension routes are ignored. The host must remain alive.
+  Future<void> _navigate(MobileUIHostCommand command) async {
+    final target = (command.payload['target'] ?? '').toString();
+    var route = '';
+    var failure = '';
+    try {
+      if (!_isSafeInternalTarget(target)) {
+        throw StateError('mobile navigation target is invalid: $target');
       }
-    });
+      if (!mounted) throw StateError('mobile navigation host is unavailable');
+      widget.router.go(target);
+      await WidgetsBinding.instance.endOfFrame;
+      final current = widget.router.routerDelegate.currentConfiguration;
+      if (current.isError) {
+        Error.throwWithStackTrace(current.error!, StackTrace.current);
+      }
+      route = current.uri.toString();
+      if (route != target) {
+        throw StateError('mobile navigation target $target resolved to $route');
+      }
+    } catch (error, stackTrace) {
+      failure = '$error\n$stackTrace';
+    }
+    try {
+      await widget.extensionService.sendUINavigationResponse(
+        requestId: (command.envelope['requestId'] ?? '').toString(),
+        hostClientId: (command.envelope['hostClientId'] ?? '').toString(),
+        hostSessionId: (command.envelope['hostSessionId'] ?? '').toString(),
+        route: route,
+        error: failure,
+      );
+    } catch (error, stackTrace) {
+      if (mounted) {
+        final detail = '$failure\n$error\n$stackTrace';
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: SelectableText(detail)),
+        );
+      }
+    }
   }
 
   Future<void> _showDialog(MobileUIHostCommand command) async {

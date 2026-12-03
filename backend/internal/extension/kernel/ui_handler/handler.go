@@ -38,6 +38,10 @@ type DirectoryPickResolver interface {
 	FailDirectoryPick(requestID string, hostClientID string, hostSessionID string, err error) bool
 }
 
+type NavigationResolver interface {
+	ResolveNavigationWithHost(requestID, hostClientID, hostSessionID, route, responseError string) bool
+}
+
 type ClientRuntimeCommandResolver interface {
 	ResolveClientRuntimeCommand(commandID string, result map[string]interface{}, commandErr string) bool
 }
@@ -70,6 +74,7 @@ type HTTPHandler struct {
 	schemaLookup          func(extensionID, contributionID string) (json.RawMessage, bool)
 	dialogResolver        DialogResolver
 	directoryPickResolver DirectoryPickResolver
+	navigationResolver    NavigationResolver
 	clientRuntimeResolver ClientRuntimeCommandResolver
 	clipboardResolver     ClipboardResolver
 	hostRegistry          *host_registry.Registry
@@ -128,6 +133,10 @@ func (h *HTTPHandler) SetDirectoryPickResolver(r DirectoryPickResolver) {
 	h.directoryPickResolver = r
 }
 
+func (h *HTTPHandler) SetNavigationResolver(r NavigationResolver) {
+	h.navigationResolver = r
+}
+
 func (h *HTTPHandler) SetClientRuntimeCommandResolver(r ClientRuntimeCommandResolver) {
 	h.clientRuntimeResolver = r
 }
@@ -169,6 +178,7 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/extension/composer/action/", h.handleComposerAction)
 	mux.HandleFunc("/api/extensions/ui/dialog-response", h.handleDialogResponse)
 	mux.HandleFunc("/api/extensions/ui/directory-pick-response", h.handleDirectoryPickResponse)
+	mux.HandleFunc("/api/extensions/ui/navigation-response", h.handleNavigationResponse)
 	mux.HandleFunc("/api/extensions/ui/client-runtime-response", h.handleClientRuntimeResponse)
 	mux.HandleFunc("/api/extensions/ui/client-runtime-state", h.handleClientRuntimeState)
 	mux.HandleFunc("/api/extensions/ui/client-runtime-session-ack", h.handleClientRuntimeSessionAck)
@@ -1661,6 +1671,51 @@ func (h *HTTPHandler) handleDialogResponse(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dialogId": req.DialogID})
+}
+
+func (h *HTTPHandler) handleNavigationResponse(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	if h.navigationResolver == nil || h.hostRegistry == nil {
+		writeError(w, http.StatusServiceUnavailable, "navigation_resolver_unavailable", "navigation resolver or host registry not configured")
+		return
+	}
+	actor, ok := auth.FromContext(r.Context())
+	if !ok || actor == nil || actor.SpaceID == "" || actor.DeviceID == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authenticated space and device required")
+		return
+	}
+	var req struct {
+		RequestID     string `json:"requestId"`
+		HostClientID  string `json:"hostClientId"`
+		HostSessionID string `json:"hostSessionId"`
+		Route         string `json:"route"`
+		Error         string `json:"error"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "payload_invalid", err.Error())
+		return
+	}
+	if req.RequestID == "" || req.HostClientID == "" || req.HostSessionID == "" || (req.Route == "" && req.Error == "") {
+		writeError(w, http.StatusBadRequest, "missing_param", "requestId, hostClientId, hostSessionId and route or error are required")
+		return
+	}
+	host, err := h.hostRegistry.GetHost(r.Context(), req.HostClientID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "host_lookup_failed", err.Error())
+		return
+	}
+	if host == nil || host.SpaceID != actor.SpaceID || host.DeviceID != actor.DeviceID || host.HostSessionID != req.HostSessionID || host.PresenceState != host_registry.PresenceStateReady || host.IsExpiredAt(time.Now().UTC()) {
+		writeError(w, http.StatusForbidden, "host_session_mismatch", "navigation host does not belong to authenticated device and session")
+		return
+	}
+	if !h.navigationResolver.ResolveNavigationWithHost(req.RequestID, req.HostClientID, req.HostSessionID, req.Route, req.Error) {
+		writeError(w, http.StatusNotFound, "navigation_request_not_found", "pending navigation request or host binding not found: "+req.RequestID)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "requestId": req.RequestID})
 }
 
 func (h *HTTPHandler) handleDirectoryPickResponse(w http.ResponseWriter, r *http.Request) {

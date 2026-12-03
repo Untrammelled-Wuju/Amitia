@@ -13,6 +13,7 @@ const (
 	ToolResultStatusFailed    ToolResultStatus = "failed"
 	ToolResultStatusCancelled ToolResultStatus = "cancelled"
 	ToolResultStatusTimedOut  ToolResultStatus = "timed_out"
+	ToolResultStatusUnknown   ToolResultStatus = "unknown"
 )
 
 func (s ToolResultStatus) Valid() bool {
@@ -20,7 +21,8 @@ func (s ToolResultStatus) Valid() bool {
 	case ToolResultStatusSuccess,
 		ToolResultStatusFailed,
 		ToolResultStatusCancelled,
-		ToolResultStatusTimedOut:
+		ToolResultStatusTimedOut,
+		ToolResultStatusUnknown:
 		return true
 	default:
 		return false

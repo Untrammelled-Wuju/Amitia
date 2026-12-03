@@ -102,6 +102,14 @@ test('B 系列每个锚点在真实仓库存在且不是测试文件', () => {
   }
 })
 
+test('情绪和实时通话登记真实业务源码', () => {
+  assert.ok(moduleById('B11').anchors.includes('backend/internal/devicemesh/business/emotion.go'))
+  assert.ok(moduleById('B30').anchors.includes('backend/internal/devicemesh/business/realtime.go'))
+  assert.ok(moduleById('B30').anchors.includes('backend/internal/devicemesh/business/realtime_invitation.go'))
+  assert.ok(!moduleById('B11').anchors.includes('backend/internal/emotionstate/'))
+  assert.ok(!moduleById('B30').anchors.includes('backend/internal/realtime/'))
+})
+
 test('B 系列九张 UI 卡的 S02 走 NoBuiltin 审计形态，其余 S02 需要写业务代码', () => {
   const ui = ['B38', 'B39', 'B40', 'B41', 'B42', 'B43', 'B44', 'B48', 'B49']
   for (const card of B_SERIES_CARDS) {
@@ -193,7 +201,7 @@ test('覆盖矩阵工具能生成并与真实锚点对账', () => {
   const matrix = buildMatrix(repoRoot)
   assert.equal(matrix.totals.modules, 51)
   assert.equal(matrix.totals.anchors, 102)
-  assert.equal(matrix.totals.emptyAnchors, 2)
+  assert.equal(matrix.totals.emptyAnchors, 0)
   const dir = mkdtempSync(resolve(tmpdir(), 'rsi-bmatrix-'))
   const path = resolve(dir, 'MATRIX.json')
   writeFileSync(path, `${JSON.stringify(matrix, null, 2)}\n`, 'utf8')

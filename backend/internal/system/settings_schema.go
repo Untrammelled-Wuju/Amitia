@@ -96,6 +96,30 @@ var appSettingRules = map[string]appSettingNormalizer{
 		}
 		return strconv.FormatFloat(parsed, 'f', -1, 64), nil
 	},
+	"rsi.auto_reflect": func(value string) (string, error) {
+		if appBooleanValues[value] {
+			return value, nil
+		}
+		return "", fmt.Errorf("配置项 rsi.auto_reflect 的值必须是 true 或 false: %q", value)
+	},
+	"rsi.auto_evolve": func(value string) (string, error) {
+		if appBooleanValues[value] {
+			return value, nil
+		}
+		return "", fmt.Errorf("配置项 rsi.auto_evolve 的值必须是 true 或 false: %q", value)
+	},
+	"features.route-inventory": func(value string) (string, error) {
+		if appBooleanValues[value] {
+			return value, nil
+		}
+		return "", fmt.Errorf("配置项 features.route-inventory 的值必须是 true 或 false: %q", value)
+	},
+	"features.runtime-canary": func(value string) (string, error) {
+		if appBooleanValues[value] {
+			return value, nil
+		}
+		return "", fmt.Errorf("配置项 features.runtime-canary 的值必须是 true 或 false: %q", value)
+	},
 }
 
 func validateAppSettings(settings map[string]string) (map[string]string, error) {

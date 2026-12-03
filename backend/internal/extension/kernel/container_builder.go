@@ -1417,6 +1417,21 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		Invoker:  kernelProviderRouterInvoker{invocationService: providerInvocationService, inner: kernelProviderInvoker},
 		Receipts: receiptStore,
 		Trust:    kernelProviderTrustResolver{registry: capabilityProviderRegistry},
+		HealthCheck: func(providerID string) bool {
+			if capabilityProviderRegistry == nil {
+				return true
+			}
+			instances := capabilityProviderRegistry.ListInstancesByProvider(capability.ParseProviderID(providerID))
+			if len(instances) == 0 {
+				return true
+			}
+			for _, inst := range instances {
+				if inst.Health == capability.HealthReady || inst.Health == capability.HealthDegraded {
+					return true
+				}
+			}
+			return false
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kernel: build provider router: %w", err)
@@ -1483,7 +1498,21 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	}
 	mcpInstaller := kernelmcpinstaller.NewDefaultInstaller(mcpCommandResolver)
 	mcpLifecycle := kernelmcp.NewMCPLifecycle(mcpProvisioner, mcpInstaller)
-	workshopPort := acquisition.NewDefaultWorkshop()
+	modelGatewayBridge := NewModelGatewayBridge(b.modelGateway)
+	workshopPort := acquisition.NewModelWorkshop(func(callCtx context.Context, systemPrompt, userPrompt string) (string, error) {
+		res, invokeErr := modelGatewayBridge.Invoke(callCtx, ModelInvokeRequest{
+			System: systemPrompt,
+			Messages: []ModelInvokeMessage{
+				{Role: "user", Content: userPrompt},
+			},
+			MaxOutputTokens: 2048,
+			Purpose:         "skill.workshop.generate",
+		})
+		if invokeErr != nil {
+			return "", invokeErr
+		}
+		return res.Text, nil
+	})
 
 	var mcpInstallPort acquisition.MCPInstallPort
 	if b.mcpRepository != nil {
@@ -1580,7 +1609,6 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	chatImportBridge := NewChatImportBridge()
 	storageBridge := NewStorageBridge()
 	chatLogsBridge := NewChatLogsBridge()
-	modelGatewayBridge := NewModelGatewayBridge(b.modelGateway)
 	var uiHost *ui_contribution.UIHost
 	if err := setupDefaultHostAPIRoutes(hostAPIGateway, HostAPIRouteDeps{
 		StateStore:              extensionStateStore,
@@ -1680,14 +1708,11 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		AndroidLinux: b.androidLinuxProvider,
 	})
 
-	builtinDispatcher := func(ctx context.Context, handlerName string, input json.RawMessage, invocation capability.ToolInvocationContext) (json.RawMessage, error) {
+	builtinDispatcher := func(ctx context.Context, handlerName string, input json.RawMessage, invocation capability.ToolInvocationContext) (capability.BuiltinDispatchResult, error) {
 		if handler, ok := builtinHandlerRegistry.Resolve(handlerName, invocation.ExtensionID, invocation.ModuleID); ok {
 			result := handler.Execute(ctx, invocation, input)
-			if result.Error != nil {
-				return nil, fmt.Errorf("%s: %s", result.Error.Code, result.Error.Message)
-			}
 			if len(result.Structured) > 0 {
-				return result.Structured, nil
+				return capability.BuiltinDispatchResult{Output: result.Structured, Status: result.Status, Error: result.Error}, nil
 			}
 			parts := make([]string, 0, len(result.Content))
 			for _, content := range result.Content {
@@ -1696,29 +1721,28 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 				}
 			}
 			if len(parts) > 0 {
-				return json.RawMessage(strings.Join(parts, "\n")), nil
+				payload, err := json.Marshal(strings.Join(parts, "\n"))
+				return capability.BuiltinDispatchResult{Output: payload, Status: result.Status, Error: result.Error}, err
 			}
-			return json.RawMessage(`{}`), nil
+			return capability.BuiltinDispatchResult{Output: json.RawMessage(`{}`), Status: result.Status, Error: result.Error}, nil
 		}
 		if agentAdminTools.CanHandle(handlerName) {
-			return agentAdminTools.Dispatch(ctx, handlerName, input, invocation)
+			output, err := agentAdminTools.Dispatch(ctx, handlerName, input, invocation)
+			return capability.BuiltinDispatchResult{Output: output, Status: capability.ToolResultStatusSuccess}, err
 		}
 		if builtinUtilityTools.CanHandle(handlerName) {
-			return builtinUtilityTools.Dispatch(ctx, handlerName, input, invocation)
+			output, err := builtinUtilityTools.Dispatch(ctx, handlerName, input, invocation)
+			return capability.BuiltinDispatchResult{Output: output, Status: capability.ToolResultStatusSuccess}, err
 		}
 		execCtx := builtinToolExecutionContext(ctx, invocation)
 		if mode, ok := invocation.Metadata[tool.MetadataKeyPermissionMode].(string); ok {
 			execCtx.PermissionMode = mode
 		}
 		result, ok := tool.ExecuteWithContextAndCancel(ctx, execCtx, handlerName, string(input))
-		if !ok {
-			memResult, memOk := tool.ExecuteMemoryWithContextAndCancel(ctx, execCtx, handlerName, string(input))
-			if !memOk {
-				return nil, fmt.Errorf("builtin handler %s not found", handlerName)
-			}
-			return json.Marshal(memResult)
+		if !ok && !tool.HasHandler(handlerName) {
+			return capability.BuiltinDispatchResult{}, fmt.Errorf("builtin handler %s not found: %s", handlerName, result.Content)
 		}
-		return json.Marshal(result)
+		return builtinCallResult(result)
 	}
 
 	var imageIntelligenceHandler *imageintelligence.ToolHandler
@@ -1811,6 +1835,12 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	}
 	if err := builtin.RegisterUIAgentAppearanceTool(ctx, toolRegistry); err != nil {
 		return nil, fmt.Errorf("kernel: register ui appearance tool: %w", err)
+	}
+	if err := builtin.RegisterUIAgentNavigationTool(ctx, toolRegistry); err != nil {
+		return nil, fmt.Errorf("kernel: register ui navigation tool: %w", err)
+	}
+	if err := builtin.RegisterRSIControlTools(ctx, toolRegistry); err != nil {
+		return nil, fmt.Errorf("kernel: register rsi control tools: %w", err)
 	}
 	if err := reconcileEnabledBuiltinProviderInstances(ctx, defRepo, instRepo, providerInstanceReconciler); err != nil {
 		return nil, fmt.Errorf("kernel: reconcile enabled builtin provider instances: %w", err)
@@ -2380,6 +2410,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	builtin.SetUIAgentPublisher(newUIAgentPublisher(b.extRoot, schemaRegistry, uiContribRepo, uiHost))
 	builtin.SetUIAgentClientRuntime(uiHostNotifier)
 	builtin.SetUIAppearanceRunner(uiHostNotifier)
+	builtin.SetUINavigationRunner(uiHostNotifier)
 	pluginChannelProviders.SetExtensionActiveChecker(container.IsExtensionActive)
 	builtContainer = container
 
@@ -2873,6 +2904,36 @@ func builtinToolExecutionContext(ctx context.Context, invocation capability.Tool
 		ToolCallID:     invocation.InvocationID,
 		IdempotencyKey: invocation.IdempotencyKey,
 	}
+}
+
+func builtinCallResult(result tool.ToolCallResult) (capability.BuiltinDispatchResult, error) {
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return capability.BuiltinDispatchResult{}, err
+	}
+	dispatch := capability.BuiltinDispatchResult{Output: encoded}
+	switch result.Status {
+	case tool.ToolStatusSuccess:
+		if result.ErrorCode == "" {
+			dispatch.Status = capability.ToolResultStatusSuccess
+			return dispatch, nil
+		}
+		dispatch.Status = capability.ToolResultStatusFailed
+	case tool.ToolStatusFailed:
+		dispatch.Status = capability.ToolResultStatusFailed
+	case tool.ToolStatusCancelled:
+		dispatch.Status = capability.ToolResultStatusCancelled
+	case tool.ToolStatusUnknown, tool.ToolStatusPartialSuccess:
+		dispatch.Status = capability.ToolResultStatusUnknown
+	default:
+		dispatch.Status = capability.ToolResultStatusUnknown
+	}
+	code := result.ErrorCode
+	if code == "" {
+		code = capability.ErrorCodeInvalidResult
+	}
+	dispatch.Error = &capability.ToolError{Code: code, Message: string(encoded), Retryable: false, UserVisible: true}
+	return dispatch, nil
 }
 
 type kernelProviderRouterInvoker struct {

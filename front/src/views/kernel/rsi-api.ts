@@ -31,7 +31,11 @@ export interface RSICycleRecord {
   hiddenHitRate: number;
   hiddenMrr: number;
   decisionId?: string;
+  waitingApproval?: boolean;
+  approvalId?: string;
   promoted: boolean;
+  strategyBound?: boolean;
+  strategyVersion?: string;
   previousRevision: number;
   championRevision: number;
   champion?: RSIChampion;
@@ -60,6 +64,48 @@ export interface RSISelfSettingView {
   value: string;
   revision: number;
   present: boolean;
+  valueType?: string;
+  scope?: string;
+  risk?: string;
+  writable?: boolean;
+  owner?: string;
+  consumer?: string;
+  hasConsumer?: boolean;
+  consumerState?: string;
+  requiresRestart?: boolean;
+  allowedValues?: string[];
+  description?: string;
+}
+
+export interface RSIGoalRecord {
+  id: string;
+  opportunityId: string;
+  originType?: string;
+  spaceId?: string;
+  sourceRequestId?: string;
+  userMessageId?: string;
+  targetKind?: string;
+  targetId?: string;
+  objective: string;
+  scope: string;
+  status: string;
+  revision: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface RSIApprovalRecord {
+  id: string;
+  spaceId: string;
+  action: string;
+  target: string;
+  summary?: string;
+  requestedBy: string;
+  status: string;
+  resolvedBy?: string;
+  consumed: boolean;
+  expiresAt: string;
+  createdAt: string;
 }
 
 export interface RSISelfControlRecord {
@@ -95,6 +141,9 @@ export interface RSIStatusResponse {
   breakers: RSIBreakerRecord[];
   openBreakerCount: number;
   evolutionCount: number;
+  goals?: RSIGoalRecord[];
+  autoReflectEnabled?: boolean;
+  autoEvolveEnabled?: boolean;
   iterationsUsed: number;
   baselineMetrics: {
     Samples: number;
@@ -108,15 +157,19 @@ export interface RSIStatusResponse {
   selfControlHistory: RSISelfControlRecord[];
   capabilities: RSICapabilityRecord[];
   selfSettings: RSISelfSettingView[];
+  pendingApprovals?: RSIApprovalRecord[];
   stateRevision: number;
   persistenceError?: string;
 }
 
 export function extractRawError(err: unknown): string {
   if (typeof err === "object" && err !== null) {
-    const anyErr = err as { response?: { data?: { error?: unknown } }; message?: unknown };
-    if (anyErr.response?.data?.error !== undefined && anyErr.response.data.error !== null) {
-      return String(anyErr.response.data.error);
+    const anyErr = err as { response?: { data?: unknown }; message?: unknown; stack?: unknown };
+    if (anyErr.response?.data !== undefined && anyErr.response.data !== null) {
+      const details = typeof anyErr.response.data === "string"
+        ? anyErr.response.data
+        : JSON.stringify(anyErr.response.data, null, 2);
+      return [anyErr.stack || anyErr.message, details].filter(Boolean).join("\n");
     }
     if (typeof anyErr.message === "string" && anyErr.message.length > 0) {
       return anyErr.message;
@@ -145,8 +198,6 @@ export async function runRSIEvolutionCycle(payload: {
   targetId?: string;
   objective?: string;
   explicit: boolean;
-  approverId?: string;
-  approverType?: string;
   sourceRevision?: string;
 }): Promise<RSICycleRecord> {
   const res = await apiClient.post<RSICycleRecord>(`${BASE}/cycle`, payload);
@@ -191,14 +242,33 @@ export async function executeSelfControl(payload: {
   key: string;
   value: string;
   explicit: boolean;
-  source?: string;
-  confirmed?: boolean;
+  approvalId?: string;
+  expectedRevision?: number;
 }): Promise<{
   record: RSISelfControlRecord;
   settings: RSISelfSettingView[];
   echoVerified: boolean;
+  writeStatus: string;
+  approvalId?: string;
+  consumerState?: string;
 }> {
   const res = await apiClient.post(`${BASE}/self-control/execute`, payload);
+  return res.data;
+}
+
+export async function resolveRSIApproval(
+  approvalId: string,
+  approved: boolean,
+): Promise<{ approval: RSIApprovalRecord }> {
+  const res = await apiClient.post<{ approval: RSIApprovalRecord }>(
+    `${BASE}/approvals/${encodeURIComponent(approvalId)}/decision`,
+    { approved },
+  );
+  return res.data;
+}
+
+export async function fetchRSIApprovals(): Promise<{ approvals: RSIApprovalRecord[] }> {
+  const res = await apiClient.get<{ approvals: RSIApprovalRecord[] }>(`${BASE}/approvals`);
   return res.data;
 }
 
@@ -208,8 +278,36 @@ export async function undoSelfControl(payload: {
   snapshotId: string;
   restoredSettings: Record<string, string>;
   settings: RSISelfSettingView[];
+  writeStatus: string;
 }> {
   const res = await apiClient.post(`${BASE}/self-control/undo`, payload);
+  return res.data;
+}
+
+export interface RSITrialTrace {
+  id: string;
+  goalId: string;
+  cycleId: string;
+  candidateId: string;
+  targetKind: string;
+  targetId: string;
+  evaluationDigest: string;
+  hiddenHitRate: number;
+  hiddenMrr: number;
+  promoted: boolean;
+  approved: boolean;
+  error?: string;
+  createdAt: string;
+}
+
+export async function fetchRSITrials(params?: {
+  goalId?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{ trials: RSITrialTrace[]; total: number; limit: number; offset: number }> {
+  const res = await apiClient.get<{ trials: RSITrialTrace[]; total: number; limit: number; offset: number }>(`${BASE}/trials`, {
+    params,
+  });
   return res.data;
 }
 

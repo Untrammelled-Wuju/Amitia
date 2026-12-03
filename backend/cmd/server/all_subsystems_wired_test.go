@@ -110,3 +110,10 @@ func TestTrackerTaskExperienceSourceFiltersScopeAndCutoff(t *testing.T) {
 		t.Fatalf("unexpected records: %+v", records)
 	}
 }
+
+func TestTrackerTaskExperienceSourceRejectsMissingTracker(t *testing.T) {
+	source := &trackerTaskExperienceSource{}
+	if _, err := source.ListInteractionRecords(t.Context(), interaction.ReflectionScopeKey{CharacterID: "char1"}, time.Time{}, 10); err == nil {
+		t.Fatal("missing tracker reported as empty evidence")
+	}
+}

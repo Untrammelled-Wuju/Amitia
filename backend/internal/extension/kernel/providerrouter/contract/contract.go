@@ -31,12 +31,15 @@ type DispatchRequest struct {
 	IdempotencyKey string
 	Input          json.RawMessage
 
-	Placement     string
-	ApprovalToken string
-	RootID        string
-	ParentID      string
-	DeviceID      string
-	TraceID       string
+	Placement           string
+	ApprovalToken       string
+	PreferredProviderID string
+	ReadOnly            bool
+	ExpectedGeneration  uint64
+	RootID              string
+	ParentID            string
+	DeviceID            string
+	TraceID             string
 }
 
 type DispatchResult struct {
@@ -44,6 +47,7 @@ type DispatchResult struct {
 	Output     json.RawMessage
 	Trace      Trace
 	Receipt    Receipt
+	Fallback   bool
 }
 
 type Candidate struct {

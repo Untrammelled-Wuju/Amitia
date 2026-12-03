@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
@@ -61,14 +62,16 @@ func (f TrustFunc) TrustOf(providerID string) plugincontract.TrustLevel {
 }
 
 type RouterConfig struct {
-	Graph         plugincontract.ServiceGraphRequest
-	GraphProvider func(ctx context.Context) (plugincontract.ServiceGraphRequest, error)
-	Placements    []plugincontract.ServicePlacement
-	Invoker       ProviderInvoker
-	Receipts      ReceiptStore
-	Trust         TrustResolver
-	NewTraceID    func() string
-	Now           func() time.Time
+	Graph               plugincontract.ServiceGraphRequest
+	GraphProvider       func(ctx context.Context) (plugincontract.ServiceGraphRequest, error)
+	Placements          []plugincontract.ServicePlacement
+	Invoker             ProviderInvoker
+	Receipts            ReceiptStore
+	Trust               TrustResolver
+	HealthCheck         func(providerID string) bool
+	PreferredProviderFn func(ctx context.Context, serviceID, scopeKey string) string
+	NewTraceID          func() string
+	Now                 func() time.Time
 }
 
 type Router struct {
@@ -78,6 +81,9 @@ type Router struct {
 	invoker       ProviderInvoker
 	receipts      ReceiptStore
 	trust         TrustResolver
+	healthCheck   func(providerID string) bool
+	preferredFn   func(ctx context.Context, serviceID, scopeKey string) string
+	generation    atomic.Uint64
 	newTraceID    func() string
 	now           func() time.Time
 }
@@ -95,9 +101,12 @@ func NewRouter(cfg RouterConfig) (*Router, error) {
 		invoker:       cfg.Invoker,
 		receipts:      cfg.Receipts,
 		trust:         cfg.Trust,
+		healthCheck:   cfg.HealthCheck,
+		preferredFn:   cfg.PreferredProviderFn,
 		newTraceID:    cfg.NewTraceID,
 		now:           cfg.Now,
 	}
+	router.generation.Store(1)
 	if router.receipts == nil {
 		router.receipts = NewMemoryReceiptStore()
 	}
@@ -126,6 +135,20 @@ func (r *Router) Receipts() ReceiptStore {
 	return r.receipts
 }
 
+func (r *Router) CurrentGeneration() uint64 {
+	if r == nil {
+		return 0
+	}
+	return r.generation.Load()
+}
+
+func (r *Router) InvalidateGeneration() uint64 {
+	if r == nil {
+		return 0
+	}
+	return r.generation.Add(1)
+}
+
 func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
 	if r == nil {
 		return DispatchResult{}, errors.New("providerrouter: Router 未初始化")
@@ -148,6 +171,13 @@ func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchRes
 		rootID = strings.TrimSpace(req.InvocationID)
 	}
 	trace := NewTrace(traceID, rootID, req.InvocationID, req.ParentID, req.DeviceID, serviceID)
+	if req.ExpectedGeneration > 0 && req.ExpectedGeneration != r.CurrentGeneration() {
+		return DispatchResult{Trace: trace}, &DispatchError{
+			Reason:    ReasonUnavailable,
+			ServiceID: serviceID,
+			Cause:     fmt.Errorf("providerrouter: hot-swap generation mismatch expected=%d current=%d", req.ExpectedGeneration, r.CurrentGeneration()),
+		}
+	}
 
 	candidates, err := r.candidatesFor(ctx, serviceID, strings.TrimSpace(req.ContractHash))
 	if err != nil {
@@ -155,6 +185,37 @@ func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchRes
 	}
 
 	survivors, rejections := r.applyPlacementGate(candidates, strings.TrimSpace(req.Placement))
+	if r.healthCheck != nil {
+		healthy := make([]plugincontract.ServiceDescriptor, 0, len(survivors))
+		for _, cand := range survivors {
+			if r.healthCheck(cand.ProviderID) {
+				healthy = append(healthy, cand)
+			} else {
+				rejections = append(rejections, Rejection{
+					ProviderID: cand.ProviderID,
+					Gate:       "health",
+					Reason:     "provider failed health check",
+				})
+			}
+		}
+		survivors = healthy
+	}
+	preferredID := strings.TrimSpace(req.PreferredProviderID)
+	if preferredID == "" && r.preferredFn != nil {
+		preferredID = strings.TrimSpace(r.preferredFn(ctx, serviceID, strings.TrimSpace(req.ScopeKey)))
+	}
+	if preferredID != "" && len(survivors) > 1 {
+		for idx, cand := range survivors {
+			if cand.ProviderID == preferredID && idx > 0 {
+				reordered := make([]plugincontract.ServiceDescriptor, 0, len(survivors))
+				reordered = append(reordered, cand)
+				reordered = append(reordered, survivors[:idx]...)
+				reordered = append(reordered, survivors[idx+1:]...)
+				survivors = reordered
+				break
+			}
+		}
+	}
 	ordered := make([]Candidate, 0, len(candidates))
 	for _, provider := range candidates {
 		ordered = append(ordered, candidateFromDescriptor(provider, r.trust.TrustOf(provider.ProviderID)))
@@ -226,6 +287,34 @@ func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchRes
 		Input:          contract.CloneRaw(outgoing),
 	})
 	if invokeErr != nil {
+		if req.ReadOnly && !isCoreProviderDescriptor(winner) {
+			if coreCand, hasCore := findCoreFallbackCandidate(survivors, winner.ProviderID); hasCore {
+				if trustErr := r.checkTrustOrder(coreCand, survivors, strings.TrimSpace(req.ApprovalToken), trace); trustErr == nil {
+					fbOut, fbErr := r.invoker.Invoke(ctx, InvokeRequest{
+						ServiceID:      serviceID,
+						ContractHash:   strings.TrimSpace(req.ContractHash),
+						ProviderID:     coreCand.ProviderID,
+						ScopeKey:       strings.TrimSpace(req.ScopeKey),
+						InvocationID:   strings.TrimSpace(req.InvocationID),
+						IdempotencyKey: strings.TrimSpace(req.IdempotencyKey),
+						Attempt:        attempt,
+						Input:          contract.CloneRaw(outgoing),
+					})
+					if fbErr == nil {
+						receipted, recErr := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted, contract.CloneRaw(fbOut.Output), contract.CloneRaw(fbOut.Receipt))
+						if recErr == nil {
+							return DispatchResult{
+								ProviderID: coreCand.ProviderID,
+								Output:     contract.CloneRaw(receipted.Output),
+								Trace:      traceWithProvider(trace, coreCand.ProviderID),
+								Receipt:    receipted,
+								Fallback:   true,
+							}, nil
+						}
+					}
+				}
+			}
+		}
 		reason := ReasonUnavailable
 		if isAmbiguousDispatchFailure(invokeErr) {
 			reason = ReasonUnknown
@@ -437,4 +526,17 @@ func isAmbiguousDispatchFailure(err error) bool {
 		return true
 	}
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func isCoreProviderDescriptor(desc plugincontract.ServiceDescriptor) bool {
+	return desc.Placement == plugincontract.ServicePlacementCore || strings.HasPrefix(desc.ProviderID, plugincontract.CoreProviderPluginID+"/")
+}
+
+func findCoreFallbackCandidate(survivors []plugincontract.ServiceDescriptor, excludeID string) (plugincontract.ServiceDescriptor, bool) {
+	for _, cand := range survivors {
+		if cand.ProviderID != excludeID && isCoreProviderDescriptor(cand) {
+			return cand, true
+		}
+	}
+	return plugincontract.ServiceDescriptor{}, false
 }

@@ -1,0 +1,271 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/u-ai/backend/internal/meta"
+	metameasure "github.com/u-ai/backend/internal/meta/measure"
+	metapolicy "github.com/u-ai/backend/internal/meta/policy"
+	"gorm.io/gorm"
+)
+
+type RSIMetaStateRecord struct {
+	ID                   string    `gorm:"column:id;primaryKey"`
+	ActivePolicyJSON     string    `gorm:"column:active_policy_json;not null"`
+	BaselinePolicyJSON   string    `gorm:"column:baseline_policy_json;not null"`
+	SearchTraceJSON      string    `gorm:"column:search_trace_json;not null"`
+	LastAdjudicationJSON string    `gorm:"column:last_adjudication_json;not null"`
+	RollbacksCount       int       `gorm:"column:rollbacks_count;not null"`
+	Revision             int64     `gorm:"column:revision;not null"`
+	UpdatedAt            time.Time `gorm:"column:updated_at;not null"`
+}
+
+func (RSIMetaStateRecord) TableName() string {
+	return "rsi_meta_states"
+}
+
+type RSIMetaSnapshot struct {
+	ActivePolicy     metapolicy.MetaPolicy    `json:"activePolicy"`
+	BaselinePolicy   metapolicy.MetaPolicy    `json:"baselinePolicy"`
+	TraceNodes       int                      `json:"traceNodes"`
+	LastPlan         *metapolicy.MetaSearchPlan `json:"lastPlan,omitempty"`
+	LastAdjudication *metameasure.Adjudication `json:"lastAdjudication,omitempty"`
+	RollbacksCount   int                      `json:"rollbacksCount"`
+	Revision         int64                    `json:"revision"`
+}
+
+type RSIMetaController struct {
+	mu               sync.Mutex
+	db               *gorm.DB
+	activePolicy     metapolicy.MetaPolicy
+	baselinePolicy   metapolicy.MetaPolicy
+	trace            metapolicy.SearchTrace
+	lastPlan         *metapolicy.MetaSearchPlan
+	lastAdjudication *metameasure.Adjudication
+	rollbacksCount   int
+	revision         int64
+}
+
+func NewRSIMetaController(db *gorm.DB) (*RSIMetaController, error) {
+	def := metapolicy.DefaultMetaPolicy()
+	ctrl := &RSIMetaController{
+		db:             db,
+		activePolicy:   def,
+		baselinePolicy: def.Clone(),
+		trace: metapolicy.SearchTrace{
+			RootID: "meta-root",
+			Nodes: []metapolicy.SearchNode{
+				{ID: "meta-root", Attempt: 1, Order: 1, CostMicro: 0},
+			},
+		},
+		revision: 1,
+	}
+	if db != nil {
+		if err := db.AutoMigrate(&RSIMetaStateRecord{}); err != nil {
+			return nil, fmt.Errorf("rsi meta: migrate table: %w", err)
+		}
+		var row RSIMetaStateRecord
+		err := db.Where("id = ?", "default").Take(&row).Error
+		if err == nil {
+			var active, base metapolicy.MetaPolicy
+			var trace metapolicy.SearchTrace
+			if json.Unmarshal([]byte(row.ActivePolicyJSON), &active) == nil && len(active.Selection.Values) > 0 {
+				ctrl.activePolicy = active
+			}
+			if json.Unmarshal([]byte(row.BaselinePolicyJSON), &base) == nil && len(base.Selection.Values) > 0 {
+				ctrl.baselinePolicy = base
+			}
+			if json.Unmarshal([]byte(row.SearchTraceJSON), &trace) == nil && trace.RootID != "" && len(trace.Nodes) > 0 {
+				ctrl.trace = trace
+			}
+			if strings.TrimSpace(row.LastAdjudicationJSON) != "" && row.LastAdjudicationJSON != "null" {
+				var adj metameasure.Adjudication
+				if json.Unmarshal([]byte(row.LastAdjudicationJSON), &adj) == nil {
+					ctrl.lastAdjudication = &adj
+				}
+			}
+			ctrl.rollbacksCount = row.RollbacksCount
+			ctrl.revision = row.Revision
+		}
+	}
+	return ctrl, nil
+}
+
+func (m *RSIMetaController) persistLocked(ctx context.Context) error {
+	if m.db == nil {
+		return nil
+	}
+	activeRaw, err := json.Marshal(m.activePolicy)
+	if err != nil {
+		return err
+	}
+	baseRaw, err := json.Marshal(m.baselinePolicy)
+	if err != nil {
+		return err
+	}
+	traceRaw, err := json.Marshal(m.trace)
+	if err != nil {
+		return err
+	}
+	adjRaw, err := json.Marshal(m.lastAdjudication)
+	if err != nil {
+		return err
+	}
+	row := RSIMetaStateRecord{
+		ID:                   "default",
+		ActivePolicyJSON:     string(activeRaw),
+		BaselinePolicyJSON:   string(baseRaw),
+		SearchTraceJSON:      string(traceRaw),
+		LastAdjudicationJSON: string(adjRaw),
+		RollbacksCount:       m.rollbacksCount,
+		Revision:             m.revision,
+		UpdatedAt:            time.Now().UTC(),
+	}
+	return m.db.WithContext(ctx).Save(&row).Error
+}
+
+func (m *RSIMetaController) RecordSearchOutcome(ctx context.Context, parentID, candidateID string, attempt int, costMicro int64, failureReason string, unexplored ...string) error {
+	if m == nil {
+		return fmt.Errorf("rsi meta: controller unavailable")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := strings.TrimSpace(candidateID)
+	if id == "" {
+		id = fmt.Sprintf("cand-node-%d", len(m.trace.Nodes)+1)
+	}
+	parent := strings.TrimSpace(parentID)
+	if parent == "" {
+		parent = m.trace.RootID
+	}
+	if attempt <= 0 {
+		attempt = 1
+	}
+	if costMicro < 0 {
+		costMicro = 0
+	}
+	nextOrder := 1
+	if len(m.trace.Nodes) > 0 {
+		nextOrder = m.trace.Nodes[len(m.trace.Nodes)-1].Order + 1
+	}
+	for _, existing := range m.trace.Nodes {
+		if existing.ID == id {
+			id = fmt.Sprintf("%s-%d", id, nextOrder)
+			break
+		}
+	}
+	node := metapolicy.SearchNode{
+		ID:            id,
+		ParentID:      parent,
+		Attempt:       attempt,
+		Order:         nextOrder,
+		CostMicro:     costMicro,
+		FailureReason: strings.TrimSpace(failureReason),
+		Unexplored:    unexplored,
+	}
+	m.trace.Nodes = append(m.trace.Nodes, node)
+	m.revision++
+	return m.persistLocked(ctx)
+}
+
+func (m *RSIMetaController) PlanNextSearch() (metapolicy.MetaSearchPlan, error) {
+	if m == nil {
+		return metapolicy.MetaSearchPlan{}, fmt.Errorf("rsi meta: controller unavailable")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	plan, err := metapolicy.PlanMetaSearchWithConfig(m.trace, m.activePolicy, metapolicy.DefaultMetaSearchConfig())
+	if err != nil {
+		return metapolicy.MetaSearchPlan{}, err
+	}
+	m.lastPlan = &plan
+	return plan, nil
+}
+
+func (m *RSIMetaController) AdjudicateAndApplyPolicy(
+	ctx context.Context,
+	adjudicatorID string,
+	candidateID string,
+	nextPolicy metapolicy.MetaPolicy,
+	baselineScore float64,
+	candidateScore float64,
+	budgetFair bool,
+	holdoutClean bool,
+	stagnation int,
+) (metameasure.Adjudication, bool, error) {
+	if m == nil {
+		return metameasure.Adjudication{}, false, fmt.Errorf("rsi meta: controller unavailable")
+	}
+	adj, err := metameasure.NewAdjudicator(adjudicatorID, candidateID)
+	if err != nil {
+		return metameasure.Adjudication{}, false, err
+	}
+	adj = adj.WithEvidence(budgetFair, holdoutClean)
+	inputVerdict := meta.VerdictNoGain
+	if candidateScore > baselineScore+0.01 {
+		inputVerdict = meta.VerdictProven
+	} else if candidateScore < baselineScore {
+		inputVerdict = meta.VerdictNotProven
+	}
+	res, err := adj.Adjudicate(inputVerdict, stagnation)
+	if err != nil {
+		return metameasure.Adjudication{}, false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lastAdjudication = &res
+	if res.Verdict != meta.VerdictProven {
+		_ = m.persistLocked(ctx)
+		return res, false, nil
+	}
+	if err := nextPolicy.Validate(); err != nil {
+		return res, false, fmt.Errorf("rsi meta: invalid next policy: %w", err)
+	}
+	m.baselinePolicy = m.activePolicy.Clone()
+	m.activePolicy = nextPolicy.Clone()
+	m.revision++
+	if err := m.persistLocked(ctx); err != nil {
+		return res, false, err
+	}
+	return res, true, nil
+}
+
+func (m *RSIMetaController) ObserveMetaPerformance(ctx context.Context, baselineScore, observedScore float64) (bool, error) {
+	if m == nil {
+		return false, fmt.Errorf("rsi meta: controller unavailable")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if observedScore+1e-6 >= baselineScore {
+		return false, nil
+	}
+	m.activePolicy = m.baselinePolicy.Clone()
+	m.rollbacksCount++
+	m.revision++
+	if err := m.persistLocked(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (m *RSIMetaController) Snapshot() RSIMetaSnapshot {
+	if m == nil {
+		return RSIMetaSnapshot{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return RSIMetaSnapshot{
+		ActivePolicy:     m.activePolicy.Clone(),
+		BaselinePolicy:   m.baselinePolicy.Clone(),
+		TraceNodes:       len(m.trace.Nodes),
+		LastPlan:         m.lastPlan,
+		LastAdjudication: m.lastAdjudication,
+		RollbacksCount:   m.rollbacksCount,
+		Revision:         m.revision,
+	}
+}

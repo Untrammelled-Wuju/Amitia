@@ -27,6 +27,8 @@ type ReflectionCandidateSubmitRequest struct {
 	CandidateID         string
 	RequestID           string
 	SuggestedMemoryType string
+	Verified            bool
+	Status              string
 }
 
 type ReflectionMemoryPublisher struct {
@@ -97,9 +99,19 @@ func (p *ReflectionMemoryPublisher) publishReflectionMemory(record outbox.Outbox
 	candidateID := firstNonEmpty(payload.CandidateID, nestedCandidateID(payload.Candidate), record.AggregateID)
 	confidence := firstNonZero(payload.Confidence, nestedConfidence(payload.Candidate))
 	abstractions := collectReflectionAbstractions(payload)
+	verified := record.EventType == ReflectionCandidateApprovedEventType
+	status := "hypothesis"
+	if verified {
+		status = "verified"
+	}
 	for _, abstraction := range abstractions {
 		submitReq, ok := buildReflectionCandidateSubmitRequest(characterID, candidateID, payload.ConversationID, payload.RequestID, confidence, abstraction)
 		if !ok {
+			continue
+		}
+		submitReq.Verified = verified
+		submitReq.Status = status
+		if verified && len(submitReq.SourceIDs) == 0 {
 			continue
 		}
 		if err := p.submitter.SubmitReflectionCandidate(submitReq); err != nil {

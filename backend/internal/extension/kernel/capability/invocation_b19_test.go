@@ -237,6 +237,7 @@ func TestB19ToolResultStatusValidRejectsInvalidStatus(t *testing.T) {
 		ToolResultStatusFailed,
 		ToolResultStatusCancelled,
 		ToolResultStatusTimedOut,
+		ToolResultStatusUnknown,
 	}
 	for _, s := range validStatuses {
 		if !s.Valid() {
@@ -244,7 +245,7 @@ func TestB19ToolResultStatusValidRejectsInvalidStatus(t *testing.T) {
 		}
 	}
 
-	invalidStatuses := []ToolResultStatus{"", "unknown", "error", "pending"}
+	invalidStatuses := []ToolResultStatus{"", "unrecognized", "error", "pending"}
 	for _, s := range invalidStatuses {
 		if s.Valid() {
 			t.Fatalf("expected %s to be invalid", s)

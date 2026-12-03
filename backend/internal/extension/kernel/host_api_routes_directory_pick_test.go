@@ -37,8 +37,8 @@ func (h *recordingDirectoryPickHost) PickDirectory(ctx context.Context, extensio
 	return h.path, h.err
 }
 
-func (h *recordingDirectoryPickHost) Navigate(ctx context.Context, extensionID string, target string) error {
-	return nil
+func (h *recordingDirectoryPickHost) Navigate(ctx context.Context, extensionID string, target string) (NavigationReceipt, error) {
+	return NavigationReceipt{}, nil
 }
 
 func callDirectoryPickRoute(t *testing.T, deps HostAPIRouteDeps, input string) host_api.CallResult {

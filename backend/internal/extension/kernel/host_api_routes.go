@@ -4763,8 +4763,8 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 		{
 			method:          host_api.MethodUINavigate,
 			riskLevel:       host_api.RiskLow,
-			sideEffectLevel: host_api.SideEffectNone,
-			timeout:         3 * time.Second,
+			sideEffectLevel: host_api.SideEffectWrite,
+			timeout:         clientRuntimeCommandTimeout + 5*time.Second,
 			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
 				if deps.UIHostNotifier == nil {
 					return host_api.CallResult{
@@ -4788,7 +4788,8 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 					}, nil
 				}
 				extID := string(req.RuntimeIdentity.ExtensionID)
-				if err := deps.UIHostNotifier.Navigate(ctx, extID, p.Target); err != nil {
+				receipt, err := deps.UIHostNotifier.Navigate(ctx, extID, p.Target)
+				if err != nil {
 					code := host_api.ErrorCodeInternal
 					if errors.Is(err, ErrNavigationHostUnavailable) {
 						code = host_api.ErrorCodeNavigationHostUnavailable
@@ -4798,7 +4799,10 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 						Error:  &host_api.Error{Code: code, Message: err.Error()},
 					}, nil
 				}
-				output, _ := json.Marshal(map[string]any{"ok": true, "target": p.Target})
+				output, err := json.Marshal(map[string]any{"ok": true, "target": p.Target, "receipt": receipt})
+				if err != nil {
+					return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeInternal, Message: err.Error()}}, nil
+				}
 				return host_api.CallResult{
 					Status: host_api.StatusSuccess,
 					Output: output,

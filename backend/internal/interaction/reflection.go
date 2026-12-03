@@ -118,8 +118,14 @@ func (s *ReflectionService) ProcessReflection(
 ) (ReflectionProcessResult, error) {
 	result := ReflectionProcessResult{}
 
-	if ctx == nil || ctx.Err() != nil {
-		return result, nil
+	if ctx == nil {
+		return result, fmt.Errorf("reflection: context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	if input.Observation == nil {
+		return result, fmt.Errorf("reflection: observation is nil")
 	}
 	if input.Now.IsZero() {
 		input.Now = s.now()
@@ -134,6 +140,9 @@ func (s *ReflectionService) ProcessReflection(
 	defer s.mu.Unlock()
 
 	state := s.getOrCreateScopeState(scopeKey)
+	previousTrigger := state.Trigger
+	previousEvents := append([]mindruntime.VerifiedEvent(nil), state.Evidence.Events...)
+	previousSeen := append([]string(nil), state.SeenObservations.ids...)
 
 	if !state.SeenObservations.Add(input.Observation.ID) {
 		return result, nil
@@ -169,7 +178,13 @@ func (s *ReflectionService) ProcessReflection(
 	result.Triggered = true
 	result.TriggerKinds = triggerResult.Kinds
 
-	externalEvidence := s.loadExternalEvidence(ctx, scopeKey, input.Now)
+	externalEvidence, err := s.loadExternalEvidence(ctx, scopeKey, input.Now)
+	if err != nil {
+		state.Trigger = previousTrigger
+		state.Evidence.Events = previousEvents
+		state.SeenObservations.ids = previousSeen
+		return result, fmt.Errorf("reflection: load external evidence for %s: %w", scopeKey.String(), err)
+	}
 	combinedWindow := s.combineEvidence(state, externalEvidence)
 	selected := s.selector.Select(combinedWindow)
 
@@ -250,16 +265,15 @@ func (s *ReflectionService) loadExternalEvidence(
 	ctx context.Context,
 	scopeKey ReflectionScopeKey,
 	now time.Time,
-) ReflectionExternalEvidence {
+) (ReflectionExternalEvidence, error) {
 	if s.evidenceReader == nil {
-		return ReflectionExternalEvidence{}
+		return ReflectionExternalEvidence{}, nil
 	}
 	ext, err := s.evidenceReader.LoadVerifiedEvidence(ctx, scopeKey, now, MaxEvidenceMemories)
 	if err != nil {
-		log.Printf("reflection: external evidence reader error: scope=%s err=%v", scopeKey.String(), err)
-		return ReflectionExternalEvidence{}
+		return ReflectionExternalEvidence{}, err
 	}
-	return ext
+	return ext, nil
 }
 
 func (s *ReflectionService) combineEvidence(

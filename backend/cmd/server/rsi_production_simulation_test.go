@@ -52,7 +52,7 @@ func newTestRSIRouter(db *gorm.DB) (*gin.Engine, *rsiOrchestrator) {
 	)
 	engine := gin.New()
 	api := engine.Group("/api")
-	registerRSIRoutes(api, &AppServices{RSIRuntime: orch})
+	registerRSISimulationRoutes(api, &AppServices{RSIRuntime: orch})
 	return engine, orch
 }
 
@@ -88,16 +88,20 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 		t.Fatalf("expected seeded baseline champion revision=1, got %d", rev)
 	}
 
-	orch.ObserveChatTurn(context.Background(), interaction.InteractionScope{
+	if err := orch.ObserveChatTurn(context.Background(), interaction.InteractionScope{
 		SpaceID:        "space-sim",
 		CharacterID:    "char-sim",
 		ConversationID: "conv-sim",
-	}, "turn-1", "completed search synthesis cleanly", nil)
-	orch.ObserveChatTurn(context.Background(), interaction.InteractionScope{
+	}, "request-1", "turn-1", "message-1", "execution-1", "search request", "completed search synthesis cleanly", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := orch.ObserveChatTurn(context.Background(), interaction.InteractionScope{
 		SpaceID:        "space-sim",
 		CharacterID:    "char-sim",
 		ConversationID: "conv-sim",
-	}, "turn-1", "duplicate observation should be ignored", nil)
+	}, "request-1", "turn-1", "message-1", "execution-1", "search request", "duplicate observation should be ignored", nil); err != nil {
+		t.Fatal(err)
+	}
 
 	code, reflectBody := doRSIJSON(t, router, http.MethodPost, "/api/rsi/reflect", RSIReflectRequest{
 		Summary: "explicit operator reflection verification",

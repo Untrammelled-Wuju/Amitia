@@ -462,7 +462,8 @@ func (p *ExecutionPipeline) execute(ctx context.Context, request ToolExecutionRe
 	for p.RetryCtrl != nil {
 		if result.Status == capability.ToolResultStatusSuccess ||
 			result.Status == capability.ToolResultStatusCancelled ||
-			result.Status == capability.ToolResultStatusTimedOut {
+			result.Status == capability.ToolResultStatusTimedOut ||
+			result.Status == capability.ToolResultStatusUnknown {
 			break
 		}
 
@@ -549,6 +550,15 @@ func (p *ExecutionPipeline) execute(ctx context.Context, request ToolExecutionRe
 
 	if p.IdempotencyGuard != nil && inv.IdempotencyKey != "" && idempotencyReservation.IdempotencyKey != "" {
 		switch result.Status {
+		case capability.ToolResultStatusUnknown:
+			if _, err := p.IdempotencyGuard.MarkIndeterminate(timeoutCtx, idempotencyReservation.IdempotencyKey); err != nil {
+				if result.Error == nil {
+					result.Error = &capability.ToolError{Code: capability.ErrorCodeIdempotencyIndeterminate, Message: err.Error(), Cause: err}
+				} else {
+					result.Error.Message += "\nmark indeterminate: " + err.Error()
+					result.Error.Cause = errors.Join(result.Error.Cause, err)
+				}
+			}
 		case capability.ToolResultStatusCancelled, capability.ToolResultStatusTimedOut:
 			if _, err := p.IdempotencyGuard.MarkIndeterminate(timeoutCtx, idempotencyReservation.IdempotencyKey); err != nil {
 				amitialog.Printf("[original-error] %v", err)
@@ -695,7 +705,7 @@ func (p *ExecutionPipeline) checkTimeout(ctx context.Context, inv capability.Too
 }
 
 func (p *ExecutionPipeline) checkTimeoutAfterDispatch(ctx context.Context, inv capability.ToolInvocationContext, result capability.UnifiedToolResult, budget TimeoutBudget, phase TimeoutPhase) (capability.UnifiedToolResult, bool) {
-	if result.Status == capability.ToolResultStatusCancelled {
+	if result.Status == capability.ToolResultStatusCancelled || result.Status == capability.ToolResultStatusUnknown {
 		return result, false
 	}
 
@@ -750,7 +760,7 @@ func (p *ExecutionPipeline) finalizeTimeout(ctx context.Context, inv capability.
 }
 
 func (p *ExecutionPipeline) checkLateResult(ctx context.Context, inv capability.ToolInvocationContext, toolID string, result capability.UnifiedToolResult, budget TimeoutBudget) capability.UnifiedToolResult {
-	if result.Status == capability.ToolResultStatusCancelled || result.Status == capability.ToolResultStatusTimedOut {
+	if result.Status == capability.ToolResultStatusCancelled || result.Status == capability.ToolResultStatusTimedOut || result.Status == capability.ToolResultStatusUnknown {
 		return result
 	}
 	if budget.Expired(p.TimeoutCtrl.Now()) {

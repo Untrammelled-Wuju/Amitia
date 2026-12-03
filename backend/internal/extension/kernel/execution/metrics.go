@@ -21,6 +21,7 @@ type MetricCounter struct {
 	DeniedCalls    int64
 	CancelledCalls int64
 	TimedOutCalls  int64
+	UnknownCalls   int64
 	TotalDuration  time.Duration
 	MaxDuration    time.Duration
 	MinDuration    time.Duration
@@ -64,6 +65,8 @@ func (m *MetricsRecorder) Record(ctx context.Context, tool capability.ToolDefini
 		c.CancelledCalls++
 	case capability.ToolResultStatusTimedOut:
 		c.TimedOutCalls++
+	case capability.ToolResultStatusUnknown:
+		c.UnknownCalls++
 	}
 }
 

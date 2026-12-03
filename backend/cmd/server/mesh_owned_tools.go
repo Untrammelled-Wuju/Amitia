@@ -18,6 +18,7 @@ import (
 	"github.com/u-ai/backend/internal/devicemesh/gamemode"
 	"github.com/u-ai/backend/internal/execution"
 	"github.com/u-ai/backend/internal/extension/kernel"
+	"github.com/u-ai/backend/internal/extension/kernel/builtin"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	kernelExecution "github.com/u-ai/backend/internal/extension/kernel/execution"
 	"github.com/u-ai/backend/internal/runtimeidentity"
@@ -36,6 +37,10 @@ type ownedToolResultDocument struct {
 	Scope          coordination.ExecutionScope  `json:"executionScope"`
 	Fingerprint    string                       `json:"fingerprint"`
 	Result         capability.UnifiedToolResult `json:"result"`
+}
+
+func ownedNavigationAllowed(inference business.Inference) bool {
+	return !inference.InternalWorker && !inference.ScheduledMessage && !inference.Preview && (inference.Ingress == nil || !inference.Ingress.IsInternal)
 }
 
 func ownedToolScope(inference business.Inference, call string) kernel.InvocationScope {
@@ -168,6 +173,9 @@ func (r *meshOwnedToolRuntime) Tools(ctx context.Context, inference business.Inf
 	}
 	allowed := make([]tool.Tool, 0, len(available))
 	for _, definition := range available {
+		if definition.Function.Name == builtin.UIAgentNavigationToolName && !ownedNavigationAllowed(inference) {
+			continue
+		}
 		authorized, err := r.definition(ctx, inference, definition.Function.Name)
 		if err == nil && workerToolAllowed(inference.WorkerRole, authorized) {
 			allowed = append(allowed, definition)
@@ -207,6 +215,9 @@ func (r *meshOwnedToolRuntime) Execute(ctx context.Context, inference business.I
 			executionErr = errors.Join(executionErr, err)
 		}
 	}()
+	if name == builtin.UIAgentNavigationToolName && !ownedNavigationAllowed(inference) {
+		return chat.ToolResult{}, errors.New("ui navigation requires a foreground user conversation")
+	}
 	if name == business.GroupInviteReplyTool {
 		return r.executeGroupInvite(inference, call, input)
 	}

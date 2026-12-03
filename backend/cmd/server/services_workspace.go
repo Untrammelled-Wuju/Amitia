@@ -37,6 +37,9 @@ func buildWorkspaceServices(dataDir string, resolver *resourceuri.PhysicalResolv
 
 	mountRepo := workspace.NewMountRepository(db)
 	workspaceService := workspace.NewServiceWithRemote(registry, resolver, mountRepo, workspaceSAFGrantResolver{bridge: safBridge}, remoteCredentials)
+	if err := workspaceService.EnableUndoPersistence(db); err != nil {
+		return nil, nil, nil, fmt.Errorf("enable workspace undo persistence: %w", err)
+	}
 	workspaceService.SetSAFPicker(safBridge)
 	if err := workspaceService.LoadAndRestoreMounts(context.Background()); err != nil {
 		return nil, nil, nil, fmt.Errorf("restore workspace mounts: %w", err)

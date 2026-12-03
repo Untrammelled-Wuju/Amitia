@@ -215,3 +215,30 @@ func TestSettingPlanVerifyValueIsTarget(t *testing.T) {
 	}
 	t.Logf("m09-s03 verified target=false")
 }
+
+type failingReadbackSettingStore struct {
+	*fakeSettingStore
+	cause error
+}
+
+func (f *failingReadbackSettingStore) Get(key string) (string, int64, error) {
+	if f.sets > 0 {
+		return "", 0, f.cause
+	}
+	return f.fakeSettingStore.Get(key)
+}
+
+func TestSettingPlanReportsUncertainWriteAndReadback(t *testing.T) {
+	cause := errors.New("original storage failure")
+	store := newFakeSettingStore()
+	store.setErr = cause
+	result, err := ApplySettingPlan(context.Background(), store, SettingPlan{Key: "language", TargetValue: "zh-CN"})
+	if !errors.Is(err, cause) || result.WriteStatus != "unknown" {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	failing := &failingReadbackSettingStore{fakeSettingStore: newFakeSettingStore(), cause: cause}
+	result, err = ApplySettingPlan(context.Background(), failing, SettingPlan{Key: "language", TargetValue: "zh-CN"})
+	if !errors.Is(err, cause) || result.WriteStatus != "applied_unverified" || result.Revision != 1 || !result.Changed {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}

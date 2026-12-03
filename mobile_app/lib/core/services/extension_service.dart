@@ -357,6 +357,25 @@ class ExtensionService {
     );
   }
 
+  Future<void> sendUINavigationResponse({
+    required String requestId,
+    required String hostClientId,
+    required String hostSessionId,
+    required String route,
+    required String error,
+  }) async {
+    await _api.post<Map<String, dynamic>>(
+      '/api/extensions/ui/navigation-response',
+      data: <String, dynamic>{
+        'requestId': requestId,
+        'hostClientId': hostClientId,
+        'hostSessionId': hostSessionId,
+        'route': route,
+        'error': error,
+      },
+    );
+  }
+
   Future<void> sendUIDialogResponse({
     required String dialogId,
     required String result,

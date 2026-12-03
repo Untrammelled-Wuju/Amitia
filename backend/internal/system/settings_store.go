@@ -46,6 +46,15 @@ func (s *SettingsStore) Get(key string) (string, int64, error) {
 	return row.Value, row.Revision, nil
 }
 
+func (s *SettingsStore) GetWithTombstone(key string) (string, int64, bool, error) {
+	var row AppSetting
+	err := s.db.Unscoped().Select("value, revision, deleted_at").Where("key = ?", key).Take(&row).Error
+	if err != nil {
+		return "", 0, false, err
+	}
+	return row.Value, row.Revision, !row.DeletedAt.Valid, nil
+}
+
 func (s *SettingsStore) Upsert(key, value string) (int64, error) {
 	var existing struct {
 		Revision int64

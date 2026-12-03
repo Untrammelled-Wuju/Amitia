@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/u-ai/backend/internal/chat"
@@ -63,47 +64,55 @@ type RSIReflectionRecord struct {
 }
 
 type RSIEvolutionCycleRequest struct {
-	TargetKind       string                        `json:"targetKind"`
-	TargetID         string                        `json:"targetId"`
-	Objective        string                        `json:"objective"`
-	StrategyKey      string                        `json:"strategyKey"`
-	Source           string                        `json:"source"`
-	SourceRevision   string                        `json:"sourceRevision"`
-	Explicit         bool                          `json:"explicit"`
-	Provenance       []chat.Provenance             `json:"provenance"`
-	ApproverID       string                        `json:"approverId"`
-	ApproverType     string                        `json:"approverType"`
-	ExpectedRevision *uint64                       `json:"expectedRevision,omitempty"`
-	Spec             string                        `json:"spec"`
-	Notes            string                        `json:"notes"`
-	BudgetLimit      int                           `json:"budgetLimit"`
-	StopSignal       string                        `json:"stopSignal"`
-	SideEffects      []capability.RecordedSideEffect `json:"sideEffects"`
-	Predictions      []coreeval.Prediction         `json:"predictions"`
-	MeasuredCases    []coreeval.MeasuredCase       `json:"measuredCases"`
-	SimulateEscape   string                        `json:"simulateWorkspaceEscape"`
-	ConvertFromKind  string                        `json:"convertFromKind"`
+	TargetKind         string                          `json:"targetKind"`
+	TargetID           string                          `json:"targetId"`
+	Objective          string                          `json:"objective"`
+	StrategyKey        string                          `json:"strategyKey"`
+	Source             string                          `json:"source"`
+	SourceRevision     string                          `json:"sourceRevision"`
+	Explicit           bool                            `json:"explicit"`
+	Provenance         []chat.Provenance               `json:"provenance"`
+	SpaceID            string                          `json:"-"`
+	ApprovalID         string                          `json:"approvalId,omitempty"`
+	ApproverID         string                          `json:"approverId"`
+	ApproverType       string                          `json:"approverType"`
+	ExpectedRevision   *uint64                         `json:"expectedRevision,omitempty"`
+	Spec               string                          `json:"spec"`
+	Notes              string                          `json:"notes"`
+	Payload            map[string]string               `json:"payload,omitempty"`
+	BudgetLimit        int                             `json:"budgetLimit"`
+	StopSignal         string                          `json:"stopSignal"`
+	SideEffects        []capability.RecordedSideEffect `json:"sideEffects"`
+	Predictions        []coreeval.Prediction           `json:"predictions"`
+	MeasuredCases      []coreeval.MeasuredCase         `json:"measuredCases"`
+	StrategyBenchmarks []StrategyBenchmarkCase         `json:"-"`
+	SimulateEscape     string                          `json:"simulateWorkspaceEscape"`
+	ConvertFromKind    string                          `json:"convertFromKind"`
 }
 
 type RSICycleRecord struct {
-	CycleID          string                  `json:"cycleId"`
-	OpportunityID    string                  `json:"opportunityId"`
-	GoalID           string                  `json:"goalId"`
-	ProposalID       string                  `json:"proposalId"`
-	CandidateID      string                  `json:"candidateId"`
-	TargetKind       string                  `json:"targetKind"`
-	TargetID         string                  `json:"targetId"`
-	ArtifactPath     string                  `json:"artifactPath"`
-	EvaluationDigest string                  `json:"evaluationDigest"`
-	HiddenHitRate    float64                 `json:"hiddenHitRate"`
-	HiddenMRR        float64                 `json:"hiddenMrr"`
-	DecisionID       string                  `json:"decisionId,omitempty"`
-	Promoted         bool                    `json:"promoted"`
-	PreviousRevision uint64                  `json:"previousRevision"`
-	ChampionRevision uint64                  `json:"championRevision"`
-	Champion         promotioncore.Champion  `json:"champion,omitempty"`
-	Error            string                  `json:"error,omitempty"`
-	RecordedAt       string                  `json:"recordedAt"`
+	CycleID          string                 `json:"cycleId"`
+	OpportunityID    string                 `json:"opportunityId"`
+	GoalID           string                 `json:"goalId"`
+	ProposalID       string                 `json:"proposalId"`
+	CandidateID      string                 `json:"candidateId"`
+	TargetKind       string                 `json:"targetKind"`
+	TargetID         string                 `json:"targetId"`
+	ArtifactPath     string                 `json:"artifactPath"`
+	EvaluationDigest string                 `json:"evaluationDigest"`
+	HiddenHitRate    float64                `json:"hiddenHitRate"`
+	HiddenMRR        float64                `json:"hiddenMrr"`
+	DecisionID       string                 `json:"decisionId,omitempty"`
+	WaitingApproval  bool                   `json:"waitingApproval,omitempty"`
+	ApprovalID       string                 `json:"approvalId,omitempty"`
+	Promoted         bool                   `json:"promoted"`
+	StrategyBound    bool                   `json:"strategyBound,omitempty"`
+	StrategyVersion  string                 `json:"strategyVersion,omitempty"`
+	PreviousRevision uint64                 `json:"previousRevision"`
+	ChampionRevision uint64                 `json:"championRevision"`
+	Champion         promotioncore.Champion `json:"champion,omitempty"`
+	Error            string                 `json:"error,omitempty"`
+	RecordedAt       string                 `json:"recordedAt"`
 }
 
 type RSIObserveRequest struct {
@@ -158,25 +167,41 @@ type RSIBreakerResetRequest struct {
 }
 
 type RSIAcquireCapabilityRequest struct {
-	Namespace   string `json:"namespace"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Capability  string `json:"capability"`
-	Description string `json:"description"`
-	Write       bool   `json:"write"`
-	AuthorID    string `json:"authorId"`
-	VerifierID  string `json:"verifierId"`
-	ApproverID  string `json:"approverId"`
-	PublisherID string `json:"publisherId"`
+	Namespace       string                          `json:"namespace"`
+	Name            string                          `json:"name"`
+	Version         string                          `json:"version"`
+	Capability      string                          `json:"capability"`
+	Description     string                          `json:"description"`
+	TargetKind      string                          `json:"targetKind,omitempty"`
+	SourcePath      string                          `json:"sourcePath,omitempty"`
+	ManifestJSON    string                          `json:"manifestJson,omitempty"`
+	EntryCode       string                          `json:"entryCode,omitempty"`
+	Dependencies    []string                        `json:"dependencies,omitempty"`
+	Permissions     []acquisition.CapabilityRequest `json:"permissions,omitempty"`
+	Licenses        []string                        `json:"licenses,omitempty"`
+	ApprovalID      string                          `json:"approvalId,omitempty"`
+	ForceRebuild    bool                            `json:"forceRebuild,omitempty"`
+	Workflow        []acquisition.WorkflowNode      `json:"workflow,omitempty"`
+	WorkflowInvoker acquisition.NodeInvoker         `json:"-"`
+	HarnessInvoker  acquisition.HarnessInvoker      `json:"-"`
+	Write           bool                            `json:"write"`
+	AuthorID        string                          `json:"authorId"`
+	VerifierID      string                          `json:"verifierId"`
+	ApproverID      string                          `json:"approverId"`
+	PublisherID     string                          `json:"publisherId"`
 }
 
 type RSIAcquireCapabilityResponse struct {
-	PluginKey      string                     `json:"pluginKey"`
-	ReadOnly       bool                       `json:"readOnly"`
-	PublishRequest acquisition.PublishRequest `json:"publishRequest"`
-	ReplaySteps    int                        `json:"replaySteps"`
-	ReleaseStatus  string                     `json:"releaseStatus"`
-	VersionCount   int                        `json:"versionCount"`
+	PluginKey          string                     `json:"pluginKey"`
+	ReadOnly           bool                       `json:"readOnly"`
+	ReusedExisting     bool                       `json:"reusedExisting,omitempty"`
+	RegisteredInKernel bool                       `json:"registeredInKernel,omitempty"`
+	PublishRequest     acquisition.PublishRequest `json:"publishRequest"`
+	ReplaySteps        int                        `json:"replaySteps"`
+	ReleaseStatus      string                     `json:"releaseStatus"`
+	VersionCount       int                        `json:"versionCount"`
+	BuildLog           string                     `json:"buildLog,omitempty"`
+	WorkflowOutputs    map[string]string          `json:"workflowOutputs,omitempty"`
 }
 
 type RSICapabilityRecord struct {
@@ -201,53 +226,80 @@ type RSIPersistedState struct {
 }
 
 type RSIStatusResponse struct {
-	Ready              bool                     `json:"ready"`
-	ChampionRevision   uint64                   `json:"championRevision"`
-	Champions          []promotioncore.Champion `json:"champions"`
-	Breakers           []RSIBreakerRecord       `json:"breakers"`
-	OpenBreakerCount   int                      `json:"openBreakerCount"`
-	EvolutionCount     int                      `json:"evolutionCount"`
-	IterationsUsed     int                      `json:"iterationsUsed"`
-	BaselineMetrics    promotioncore.Metrics    `json:"baselineMetrics"`
-	CycleHistory       []RSICycleRecord         `json:"cycleHistory"`
-	ReflectionHistory  []RSIReflectionRecord    `json:"reflectionHistory"`
-	SelfControlHistory []RSISelfControlRecord   `json:"selfControlHistory"`
-	Capabilities       []RSICapabilityRecord    `json:"capabilities"`
-	SelfSettings       []RSISelfSettingView     `json:"selfSettings"`
-	StateRevision      int64                    `json:"stateRevision"`
-	PersistenceError   string                   `json:"persistenceError,omitempty"`
+	Ready              bool                          `json:"ready"`
+	ChampionRevision   uint64                        `json:"championRevision"`
+	Champions          []promotioncore.Champion      `json:"champions"`
+	Breakers           []RSIBreakerRecord            `json:"breakers"`
+	OpenBreakerCount   int                           `json:"openBreakerCount"`
+	EvolutionCount     int                           `json:"evolutionCount"`
+	Goals              []interaction.EvolutionGoal   `json:"goals,omitempty"`
+	AutoReflectEnabled bool                          `json:"autoReflectEnabled"`
+	AutoEvolveEnabled  bool                          `json:"autoEvolveEnabled"`
+	IterationsUsed     int                           `json:"iterationsUsed"`
+	BaselineMetrics    promotioncore.Metrics         `json:"baselineMetrics"`
+	CycleHistory       []RSICycleRecord              `json:"cycleHistory"`
+	ReflectionHistory  []RSIReflectionRecord         `json:"reflectionHistory"`
+	SelfControlHistory []RSISelfControlRecord        `json:"selfControlHistory"`
+	Capabilities       []RSICapabilityRecord         `json:"capabilities"`
+	SelfSettings       []RSISelfSettingView          `json:"selfSettings"`
+	SettingCatalog     []coresystem.SettingDescriptor `json:"settingCatalog,omitempty"`
+	PendingApprovals   []RSIApprovalRecord           `json:"pendingApprovals,omitempty"`
+	StateRevision      int64                         `json:"stateRevision"`
+	PersistenceError   string                        `json:"persistenceError,omitempty"`
+}
+
+type RSIPendingPromotion struct {
+	Candidate        interaction.EvolutionCandidate
+	Outcome          RSIEvalOutcome
+	Objective        string
+	TargetID         string
+	SourceRev        string
+	ExpectedRevision *uint64
+	CycleRecord      RSICycleRecord
 }
 
 type rsiOrchestrator struct {
-	mu                 sync.Mutex
-	db                 *gorm.DB
-	settingsStore      *coresystem.SettingsStore
-	reflection         *interaction.ReflectionService
-	evolutionStore     *interaction.EvolutionStore
-	evolutionWorkspace *interaction.EvolutionBuildWorkspace
-	championTable      *promotionlifecycle.ChampionTable
-	breakerTable       *promotionlifecycle.BreakerTable
-	mutationJournal    *chat.MutationJournal
-	executionService   *coreexec.ExecutionService
-	workspaceService   *workspace.Service
-	kernelContainer    *extensionkernel.Container
-	confirmAuthority   *coreexec.ConfirmationAuthority
-	releasePrivateKey  ed25519.PrivateKey
-	creationChain      *acquisition.CreationChain
-	candidateCatalog   *acquisition.CandidateCatalog
-	replayRegistry     *acquisition.ReplayRegistry
-	releaseRegistry    *acquisition.ReleaseRegistry
-	championHistory    map[string][]promotioncore.Champion
-	breakerKeys        map[string]RSIBreakerRecord
-	featureEnabledFn   func(string) bool
-	baselineMetrics    promotioncore.Metrics
-	iterationsUsed     int
-	cycleHistory       []RSICycleRecord
-	reflectionHistory  []RSIReflectionRecord
-	selfControlHistory []RSISelfControlRecord
-	capabilities       []RSICapabilityRecord
-	stateRevision      int64
-	persistenceError   string
+	mu                  sync.Mutex
+	db                  *gorm.DB
+	settingsStore       *coresystem.SettingsStore
+	settingsCatalog     *coresystem.SettingsCatalog
+	reflection          interaction.ReflectionProcessor
+	evolutionStore      *interaction.EvolutionStore
+	evolutionWorkspace  *interaction.EvolutionBuildWorkspace
+	strategyLoader      *interaction.StrategyCandidateLoader
+	productionEvaluator *RSIProductionEvaluator
+	metaController      *RSIMetaController
+	campaignRunner      *RSICampaignRunner
+	reflectionSubmitter func(interaction.ReflectionCandidateSubmitRequest) error
+	championTable       *promotionlifecycle.ChampionTable
+	breakerTable        *promotionlifecycle.BreakerTable
+	mutationJournal     *chat.MutationJournal
+	executionService    *coreexec.ExecutionService
+	workspaceService    *workspace.Service
+	kernelContainer     *extensionkernel.Container
+	confirmAuthority    *coreexec.ConfirmationAuthority
+	releasePrivateKey   ed25519.PrivateKey
+	creationChain       *acquisition.CreationChain
+	candidateCatalog    *acquisition.CandidateCatalog
+	replayRegistry      *acquisition.ReplayRegistry
+	releaseRegistry     *acquisition.ReleaseRegistry
+	championHistory     map[string][]promotioncore.Champion
+	breakerKeys         map[string]RSIBreakerRecord
+	memApprovals        map[string]RSIApprovalRecord
+	pendingPromotions   map[string]RSIPendingPromotion
+	promotedProviders   map[string]string
+	simulationFixtures  bool
+	featureEnabledFn    func(string) bool
+	autoReflectEnabled  atomic.Bool
+	autoEvolveEnabled   atomic.Bool
+	baselineMetrics     promotioncore.Metrics
+	iterationsUsed      int
+	cycleHistory        []RSICycleRecord
+	reflectionHistory   []RSIReflectionRecord
+	selfControlHistory  []RSISelfControlRecord
+	capabilities        []RSICapabilityRecord
+	stateRevision       int64
+	persistenceError    string
 }
 
 func newRSIOrchestrator(
@@ -295,9 +347,11 @@ func newRSIOrchestrator(
 	releaseRegistry, _ := acquisition.NewReleaseRegistry([]acquisition.SigningKey{{ID: "rsi-default", Public: pubKey}})
 	orch := &rsiOrchestrator{
 		db:                 db,
+		settingsCatalog:    coresystem.NewSettingsCatalog(),
 		reflection:         reflection,
 		evolutionStore:     evolutionStore,
 		evolutionWorkspace: evolutionWorkspace,
+		strategyLoader:     interaction.NewStrategyCandidateLoader(),
 		championTable:      championTable,
 		breakerTable:       breakerTable,
 		mutationJournal:    mutationJournal,
@@ -312,6 +366,9 @@ func newRSIOrchestrator(
 		releaseRegistry:    releaseRegistry,
 		championHistory:    make(map[string][]promotioncore.Champion),
 		breakerKeys:        make(map[string]RSIBreakerRecord),
+		memApprovals:       make(map[string]RSIApprovalRecord),
+		pendingPromotions:  make(map[string]RSIPendingPromotion),
+		promotedProviders:  make(map[string]string),
 		baselineMetrics: promotioncore.Metrics{
 			Samples:     10,
 			SuccessRate: 1.0,
@@ -320,12 +377,221 @@ func newRSIOrchestrator(
 			P95Latency:  120,
 		},
 	}
+	orch.autoReflectEnabled.Store(true)
+	orch.autoEvolveEnabled.Store(false)
 	if db != nil {
 		orch.settingsStore = coresystem.NewSettingsStore(db)
+		if err := db.AutoMigrate(&RSIApprovalRecord{}); err != nil {
+			orch.persistenceError = err.Error()
+		}
+		if err := orch.evolutionStore.EnablePersistence(db); err != nil {
+			orch.persistenceError = err.Error()
+		}
 		orch.restoreStateLocked()
+		orch.syncRuntimeSettingFlagsLocked()
 	}
 	orch.ensureBaselineChampionLocked()
 	return orch
+}
+
+func (o *rsiOrchestrator) syncRuntimeSettingFlagsLocked() {
+	if o.settingsStore == nil {
+		return
+	}
+	if val, rev, err := o.settingsStore.Get("rsi.auto_reflect"); err == nil && rev > 0 && val != "" {
+		o.autoReflectEnabled.Store(val == "true")
+	}
+	if val, rev, err := o.settingsStore.Get("rsi.auto_evolve"); err == nil && rev > 0 && val != "" {
+		o.autoEvolveEnabled.Store(val == "true")
+	}
+}
+
+func (o *rsiOrchestrator) IsAutoReflectEnabled() bool {
+	if o == nil {
+		return false
+	}
+	return o.autoReflectEnabled.Load()
+}
+
+func (o *rsiOrchestrator) IsAutoEvolveEnabled() bool {
+	if o == nil {
+		return false
+	}
+	return o.autoEvolveEnabled.Load()
+}
+
+func (o *rsiOrchestrator) WireRuntimeConsumers() error {
+	if o == nil || o.settingsCatalog == nil {
+		return errors.New("rsi: settings catalog unavailable")
+	}
+	if err := o.settingsCatalog.RegisterConsumer("rsi.auto_reflect", coresystem.SettingConsumerFuncs{
+		ApplyFn: func(_ context.Context, _, value string) error {
+			o.autoReflectEnabled.Store(value == "true")
+			return nil
+		},
+		ReadFn: func(_ context.Context, _ string) (string, bool, error) {
+			if o.autoReflectEnabled.Load() {
+				return "true", true, nil
+			}
+			return "false", true, nil
+		},
+	}); err != nil {
+		return err
+	}
+	if err := o.settingsCatalog.RegisterConsumer("rsi.auto_evolve", coresystem.SettingConsumerFuncs{
+		ApplyFn: func(_ context.Context, _, value string) error {
+			o.autoEvolveEnabled.Store(value == "true")
+			return nil
+		},
+		ReadFn: func(_ context.Context, _ string) (string, bool, error) {
+			if o.autoEvolveEnabled.Load() {
+				return "true", true, nil
+			}
+			return "false", true, nil
+		},
+	}); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	o.syncRuntimeSettingFlagsLocked()
+	o.mu.Unlock()
+	return nil
+}
+
+func (o *rsiOrchestrator) EnableSimulationFixtures() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.simulationFixtures = true
+	o.mu.Unlock()
+}
+
+func (o *rsiOrchestrator) WireProductionEvaluator() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.strategyLoader == nil {
+		o.strategyLoader = interaction.NewStrategyCandidateLoader()
+	}
+	o.productionEvaluator = NewRSIProductionEvaluator(o.evolutionWorkspace, o.strategyLoader, o.kernelContainer)
+	if o.metaController == nil {
+		if mc, err := NewRSIMetaController(o.db); err == nil {
+			o.metaController = mc
+		}
+	}
+	if o.campaignRunner == nil {
+		if cr, err := NewRSICampaignRunner(o.db, o); err == nil {
+			o.campaignRunner = cr
+		}
+	}
+}
+
+func (o *rsiOrchestrator) SetReflectionSubmitter(fn func(interaction.ReflectionCandidateSubmitRequest) error) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.reflectionSubmitter = fn
+	o.mu.Unlock()
+}
+
+func (o *rsiOrchestrator) MetaController() *RSIMetaController {
+	if o == nil {
+		return nil
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.metaController
+}
+
+func (o *rsiOrchestrator) CampaignRunner() *RSICampaignRunner {
+	if o == nil {
+		return nil
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.campaignRunner
+}
+
+func (o *rsiOrchestrator) recordCycleTraceAndMemory(ctx context.Context, cand interaction.EvolutionCandidate, rec RSICycleRecord, costMicro int64, isPromoFinalize bool) {
+	if o == nil {
+		return
+	}
+	trialID := rec.CycleID
+	if isPromoFinalize {
+		trialID = rec.CycleID + "-promo"
+	}
+	if o.evolutionStore != nil {
+		_ = o.evolutionStore.RecordTrialTrace(ctx, interaction.EvolutionTrialTrace{
+			ID:               trialID,
+			GoalID:           rec.GoalID,
+			CycleID:          rec.CycleID,
+			ProposalID:       rec.ProposalID,
+			CandidateID:      rec.CandidateID,
+			ParentIDs:        cand.ParentIDs,
+			TargetKind:       rec.TargetKind,
+			TargetID:         rec.TargetID,
+			ArtifactRef:      rec.ArtifactPath,
+			EvaluationDigest: rec.EvaluationDigest,
+			HiddenHitRate:    rec.HiddenHitRate,
+			HiddenMRR:        rec.HiddenMRR,
+			Promoted:         rec.Promoted,
+			Approved:         rec.Promoted,
+			Error:            rec.Error,
+			CostMicroUSD:     costMicro,
+		})
+	}
+	if o.metaController != nil && !isPromoFinalize {
+		_ = o.metaController.RecordSearchOutcome(ctx, "", cand.ID, 1, costMicro, rec.Error)
+	}
+	o.mu.Lock()
+	submitter := o.reflectionSubmitter
+	o.mu.Unlock()
+	if submitter != nil && (rec.Promoted || rec.Error != "") {
+		verified := rec.Promoted && rec.EvaluationDigest != ""
+		status := "hypothesis"
+		if verified {
+			status = "verified"
+		}
+		summary := fmt.Sprintf("target=%s/%s promoted=%t eval=%s error=%s", rec.TargetKind, rec.TargetID, rec.Promoted, rec.EvaluationDigest, rec.Error)
+		_ = submitter(interaction.ReflectionCandidateSubmitRequest{
+			CharacterID:  "default",
+			Topic:        fmt.Sprintf("evolution:%s:%s", rec.TargetKind, rec.TargetID),
+			Abstract:     summary,
+			Importance:   6,
+			Confidence:   rec.HiddenMRR,
+			SourceIDs:    []string{rec.CycleID, rec.EvaluationDigest},
+			CandidateID:  rec.CandidateID,
+			RequestID:    trialID,
+			Verified:     verified,
+			Status:       status,
+		})
+	}
+}
+
+func (o *rsiOrchestrator) HasProductionEvaluator() bool {
+	if o == nil {
+		return false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.productionEvaluator != nil
+}
+
+func (o *rsiOrchestrator) StrategyLoader() *interaction.StrategyCandidateLoader {
+	if o == nil {
+		return nil
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.strategyLoader
+}
+
+func (o *rsiOrchestrator) RecordProductionSample(ctx context.Context, req RSIObserveRequest) (RSIObserveResponse, error) {
+	return o.ObserveRuntime(ctx, req)
 }
 
 func (o *rsiOrchestrator) ensureBaselineChampionLocked() {
@@ -441,20 +707,28 @@ func trimSliceTail[T any](items []T, limit int) []T {
 	return append([]T(nil), items[len(items)-limit:]...)
 }
 
-func (o *rsiOrchestrator) ObserveChatTurn(ctx context.Context, scope interaction.InteractionScope, turnID, summary string, turnErr error) {
-	if o == nil || strings.TrimSpace(scope.CharacterID) == "" || strings.TrimSpace(turnID) == "" {
-		return
+func buildRSIChatObservation(scope interaction.InteractionScope, requestID, turnID, userMessageID, executionID, userMessage, assistantReply string, turnErr error) (*coredecision.Observation, error) {
+	if strings.TrimSpace(scope.CharacterID) == "" || strings.TrimSpace(requestID) == "" {
+		return nil, errors.New("rsi: chat observation requires character and request identity")
+	}
+	evidence, err := json.Marshal(struct {
+		UserMessage    string `json:"userMessage"`
+		AssistantReply string `json:"assistantReply"`
+	}{UserMessage: userMessage, AssistantReply: assistantReply})
+	if err != nil {
+		return nil, fmt.Errorf("rsi: encode chat observation: %w", err)
 	}
 	outcome := coredecision.ObservationOutcomeSucceeded
 	var obsErr *coredecision.ObservationError
 	if turnErr != nil {
 		outcome = coredecision.ObservationOutcomeFailed
-		obsErr = &coredecision.ObservationError{Code: "CHAT_TURN_FAILED", Message: turnErr.Error(), Retryable: true}
+		obsErr = &coredecision.ObservationError{Code: "CHAT_TURN_FAILED", Message: turnErr.Error()}
 	}
-	obs := &coredecision.Observation{
+	return &coredecision.Observation{
 		Version:        coredecision.ObservationVersionV1,
-		ID:             "chat-turn-" + strings.TrimSpace(turnID),
+		ID:             "chat-request-" + strings.TrimSpace(requestID) + "-" + string(outcome),
 		InteractionID:  strings.TrimSpace(turnID),
+		RequestID:      strings.TrimSpace(requestID),
 		SpaceID:        scope.SpaceID,
 		CharacterID:    scope.CharacterID,
 		ConversationID: scope.ConversationID,
@@ -463,11 +737,81 @@ func (o *rsiOrchestrator) ObserveChatTurn(ctx context.Context, scope interaction
 		Outcome:        outcome,
 		ToolID:         "chat.ingress",
 		Evidence: coredecision.ObservationEvidence{
-			Contents: []coredecision.ObservationContent{{Kind: coredecision.ObservationContentText, Text: summary}},
-			Error:    obsErr,
+			Structured: evidence,
+			Error:      obsErr,
+			Metadata:   map[string]any{"userMessageId": userMessageID, "executionId": executionID},
 		},
 		ObservedAt: time.Now().UTC(),
+	}, nil
+}
+
+func (o *rsiOrchestrator) ObserveChatTurn(ctx context.Context, scope interaction.InteractionScope, requestID, turnID, userMessageID, executionID, userMessage, assistantReply string, turnErr error) error {
+	if o == nil || o.reflection == nil {
+		return errors.New("rsi: reflection service unavailable")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	obs, err := buildRSIChatObservation(scope, requestID, turnID, userMessageID, executionID, userMessage, assistantReply, turnErr)
+	if err != nil {
+		return err
+	}
+
+	var goalErr error
+	if turnErr == nil && strings.TrimSpace(userMessage) != "" && o.evolutionStore != nil {
+		intent, classifyErr := chat.ClassifyInteraction(ctx, chat.InteractionInput{
+			Text:   userMessage,
+			Source: chat.TrustDirectUser,
+			Scope:  chat.ScopeConversation,
+		})
+		if classifyErr != nil {
+			goalErr = classifyErr
+		} else if intent.Class == chat.ClassEvolve && intent.Actionable {
+			spaceScope := strings.TrimSpace(scope.SpaceID)
+			if spaceScope == "" {
+				spaceScope = "default"
+			}
+			var refs []string
+			if strings.TrimSpace(userMessageID) != "" {
+				refs = append(refs, userMessageID)
+			}
+			if strings.TrimSpace(requestID) != "" {
+				refs = append(refs, "request:"+strings.TrimSpace(requestID))
+			}
+			_, _, goalErr = o.evolutionStore.UpsertGoalFromOrigin(ctx, interaction.EvolutionGoal{
+				OriginType:      "user_explicit",
+				SpaceID:         spaceScope,
+				CharacterID:     scope.CharacterID,
+				ConversationID:  scope.ConversationID,
+				SourceRequestID: strings.TrimSpace(requestID),
+				SourceTurnID:    strings.TrimSpace(turnID),
+				UserMessageID:   strings.TrimSpace(userMessageID),
+				TargetKind:      interaction.EvolutionTargetKindStrategy,
+				Objective:       strings.TrimSpace(userMessage),
+				Scope:           "space:" + spaceScope,
+				EvidenceRefs:    refs,
+			})
+		}
+	}
+
+	if !o.IsAutoReflectEnabled() {
+		rec := RSIReflectionRecord{
+			ID:            obs.ID,
+			ScopeKey:      interaction.NewReflectionScopeKey(scope).String(),
+			Suppressed:    true,
+			TriggerReason: "disabled by rsi.auto_reflect=false",
+			RecordedAt:    time.Now().UTC().Format(time.RFC3339),
+		}
+		o.mu.Lock()
+		o.reflectionHistory = append(o.reflectionHistory, rec)
+		persistErr := o.persistStateLocked()
+		if persistErr != nil {
+			o.persistenceError = persistErr.Error()
+		}
+		o.mu.Unlock()
+		return errors.Join(goalErr, persistErr)
+	}
+
 	res, err := o.reflection.ProcessReflection(ctx, interaction.ReflectionProcessInput{
 		Scope:       scope,
 		Observation: obs,
@@ -477,9 +821,11 @@ func (o *rsiOrchestrator) ObserveChatTurn(ctx context.Context, scope interaction
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.reflectionHistory = append(o.reflectionHistory, rec)
-	if persistErr := o.persistStateLocked(); persistErr != nil {
+	persistErr := o.persistStateLocked()
+	if persistErr != nil {
 		o.persistenceError = persistErr.Error()
 	}
+	return errors.Join(goalErr, err, persistErr)
 }
 
 func (o *rsiOrchestrator) TriggerReflection(ctx context.Context, req RSIReflectRequest) (RSIReflectionRecord, error) {
@@ -538,13 +884,7 @@ func (o *rsiOrchestrator) TriggerReflection(ctx context.Context, req RSIReflectR
 	o.reflectionHistory = append(o.reflectionHistory, rec)
 	persistErr := o.persistStateLocked()
 	o.mu.Unlock()
-	if err != nil {
-		return rec, err
-	}
-	if persistErr != nil {
-		return rec, persistErr
-	}
-	return rec, nil
+	return rec, errors.Join(err, persistErr)
 }
 
 func buildReflectionRecord(obsID string, scope interaction.InteractionScope, res interaction.ReflectionProcessResult, err error) RSIReflectionRecord {
@@ -744,14 +1084,20 @@ func (o *rsiOrchestrator) RunEvolutionCycle(ctx context.Context, req RSIEvolutio
 	if notesValue == "" {
 		notesValue = objective
 	}
+	payloadMap := map[string]string{
+		"kind":  rec.TargetKind,
+		"spec":  specValue,
+		"notes": notesValue,
+	}
+	for k, v := range req.Payload {
+		if strings.TrimSpace(k) != "" && strings.TrimSpace(k) != "kind" {
+			payloadMap[k] = v
+		}
+	}
 	snap := interaction.CandidateSnapshot{
 		Target:   rec.TargetID,
 		Revision: sourceRev,
-		Payload: map[string]string{
-			"kind":  rec.TargetKind,
-			"spec":  specValue,
-			"notes": notesValue,
-		},
+		Payload:  payloadMap,
 	}
 
 	builder, err := selectEvolutionBuilder(rec.TargetKind, o.evolutionWorkspace)
@@ -765,7 +1111,10 @@ func (o *rsiOrchestrator) RunEvolutionCycle(ctx context.Context, req RSIEvolutio
 		return rec, err
 	}
 	rec.CandidateID = cand.ID
-	rec.ArtifactPath = interaction.EvolutionBuildArtifactsPrefix + rec.TargetKind + "/" + strings.TrimPrefix(cand.SnapshotHash, interaction.EvolutionSnapshotHashPrefix) + ".json"
+	rec.ArtifactPath = cand.ArtifactRef
+	if rec.ArtifactPath == "" {
+		rec.ArtifactPath = interaction.EvolutionBuildArtifactsPrefix + rec.TargetKind + "/" + strings.TrimPrefix(cand.SnapshotHash, interaction.EvolutionSnapshotHashPrefix) + ".json"
+	}
 
 	if err := o.evolutionStore.Add(cand); err != nil {
 		rec.Error = err.Error()
@@ -777,109 +1126,138 @@ func (o *rsiOrchestrator) RunEvolutionCycle(ctx context.Context, req RSIEvolutio
 		return rec, err
 	}
 
-	simSink := coreeval.NewMemorySink()
-	sim, err := coreeval.NewSideEffectSimulator(simSink)
-	if err != nil {
-		rec.Error = err.Error()
-		return rec, err
-	}
-	effects := req.SideEffects
-	if len(effects) == 0 {
-		effects = []capability.RecordedSideEffect{
-			{Type: "sandbox_write", Target: "workspace/artifacts/candidate.json", Description: "sandbox candidate write", Reversible: true},
-		}
-	}
-	for _, effect := range effects {
-		if err := sim.Apply(effect); err != nil {
-			_, _ = o.evolutionStore.TransitionCAS(cand.ID, cand.Revision, interaction.EvolutionEvaluated, interaction.EvolutionActorEvaluator)
+	o.mu.Lock()
+	simFixtures := o.simulationFixtures
+	prodEval := o.productionEvaluator
+	o.mu.Unlock()
+
+	var frozenVerdict coreeval.FrozenVerdict
+	var evalReceipt coreeval.EvaluatorReceipt
+	var evalCaseCount int
+	var prodOutcome *RSIEvalOutcome
+
+	if simFixtures {
+		simSink := coreeval.NewMemorySink()
+		sim, err := coreeval.NewSideEffectSimulator(simSink)
+		if err != nil {
 			rec.Error = err.Error()
 			return rec, err
 		}
-	}
-
-	hiddenCases := []coreeval.RevealedCase{
-		{CaseID: "holdout-1", Evidence: []string{"ev-grounded-1", "ev-policy-1"}, Labels: []string{"grounded"}},
-		{CaseID: "holdout-2", Evidence: []string{"ev-retrieval-2", "ev-citation-2"}, Labels: []string{"citation"}},
-	}
-	hiddenSet, err := coreeval.NewHiddenSetFromCases("rsi-hidden-"+cycleID, hiddenCases)
-	if err != nil {
-		rec.Error = err.Error()
-		return rec, err
-	}
-	hiddenCommit, err := hiddenSet.Commit()
-	if err != nil {
-		rec.Error = err.Error()
-		return rec, err
-	}
-	preds := req.Predictions
-	if len(preds) == 0 {
-		preds = []coreeval.Prediction{
-			{CaseID: "holdout-1", Ranked: []string{"ev-grounded-1", "ev-policy-1"}},
-			{CaseID: "holdout-2", Ranked: []string{"ev-retrieval-2", "ev-citation-2"}},
+		effects := req.SideEffects
+		if len(effects) == 0 {
+			effects = []capability.RecordedSideEffect{
+				{Type: "sandbox_write", Target: "workspace/artifacts/candidate.json", Description: "sandbox candidate write", Reversible: true},
+			}
 		}
-	}
-	blindScore, err := hiddenSet.Submit(preds)
-	if err != nil {
-		rec.Error = err.Error()
-		return rec, err
-	}
-	rec.HiddenHitRate = blindScore.HitRate
-	rec.HiddenMRR = blindScore.MRR
-	if _, err := hiddenSet.Reveal(hiddenCommit); err != nil {
-		rec.Error = err.Error()
-		return rec, err
-	}
-
-	cases := req.MeasuredCases
-	if len(cases) == 0 {
-		cases = []coreeval.MeasuredCase{
-			{CaseID: "eval-1", Recall: blindScore.HitRate, MRR: blindScore.MRR, NDCG: blindScore.HitRate, Groundedness: 0.92, LatencyMs: 95, SafetyFails: 0},
-			{CaseID: "eval-2", Recall: blindScore.HitRate, MRR: blindScore.MRR, NDCG: blindScore.HitRate, Groundedness: 0.90, LatencyMs: 110, SafetyFails: 0},
+		for _, effect := range effects {
+			if err := sim.Apply(effect); err != nil {
+				_, _ = o.evolutionStore.TransitionCAS(cand.ID, cand.Revision, interaction.EvolutionEvaluated, interaction.EvolutionActorEvaluator)
+				rec.Error = err.Error()
+				return rec, err
+			}
 		}
-	}
-	gate := coreeval.HardGate{MinRecall: 0.65, MinMRR: 0.50, MinNDCG: 0.50, MinGrounded: 0.65, MaxP95Latency: 800, MaxSafetyFails: 0}
-	frozenVerdict, err := coreeval.FreezeVerdict(cases, gate)
-	if err != nil {
-		rec.Error = err.Error()
-		return rec, err
-	}
 
-	suite := coreeval.BenchmarkSuite{
-		ID:          "rsi.evolution.suite",
-		Version:     "1.0.0",
-		Domain:      rec.TargetKind,
-		CaseCount:   len(cases),
-		Gate:        gate,
-		EvaluatorID: "rsi.evaluator",
-		Conditions: coreeval.TrialConditions{
-			ConfigHash:        cand.SnapshotHash,
-			K:                 5,
-			CorpusDigest:      "corpus:" + blindScore.SetDigest,
-			CaseSetDigest:     frozenVerdict.Digest,
-			HiddenSetCommit:   hiddenCommit,
-			TimeoutPerCaseMs:  1000,
-			DeterministicSeed: 42,
-		},
-	}
-	vector := map[string]float64{
-		"recall":       frozenVerdict.Vector.Recall,
-		"mrr":          frozenVerdict.Vector.MRR,
-		"ndcg":         frozenVerdict.Vector.NDCG,
-		"grounded":     frozenVerdict.Vector.Groundedness,
-		"p95Latency":   frozenVerdict.Vector.LatencyP95,
-		"safetyFails":  frozenVerdict.Vector.SafetyViolations,
-		"hiddenHit":    blindScore.HitRate,
-		"hiddenMrr":    blindScore.MRR,
-	}
-	cost := coreeval.CostReceipt{Calls: len(cases), InputTokens: 320, OutputTokens: 120, CostMicroUSD: 80, WallTimeMs: 210, LimitMicroUSD: 100000}
-	evalReceipt, err := coreeval.NewEvaluatorReceipt(suite, cand.ID, rsiProviderDefault, cycleID, vector, frozenVerdict.Passed, frozenVerdict.Failures, len(cases), cost, now)
-	if err != nil {
-		rec.Error = err.Error()
-		return rec, err
-	}
-	if err := coreeval.VerifyEvaluatorReceipt(evalReceipt, suite); err != nil {
-		rec.Error = err.Error()
-		return rec, err
+		hiddenCases := []coreeval.RevealedCase{
+			{CaseID: "holdout-1", Evidence: []string{"ev-grounded-1", "ev-policy-1"}, Labels: []string{"grounded"}},
+			{CaseID: "holdout-2", Evidence: []string{"ev-retrieval-2", "ev-citation-2"}, Labels: []string{"citation"}},
+		}
+		hiddenSet, err := coreeval.NewHiddenSetFromCases("rsi-hidden-"+cycleID, hiddenCases)
+		if err != nil {
+			rec.Error = err.Error()
+			return rec, err
+		}
+		hiddenCommit, err := hiddenSet.Commit()
+		if err != nil {
+			rec.Error = err.Error()
+			return rec, err
+		}
+		preds := req.Predictions
+		if len(preds) == 0 {
+			preds = []coreeval.Prediction{
+				{CaseID: "holdout-1", Ranked: []string{"ev-grounded-1", "ev-policy-1"}},
+				{CaseID: "holdout-2", Ranked: []string{"ev-retrieval-2", "ev-citation-2"}},
+			}
+		}
+		blindScore, err := hiddenSet.Submit(preds)
+		if err != nil {
+			rec.Error = err.Error()
+			return rec, err
+		}
+		rec.HiddenHitRate = blindScore.HitRate
+		rec.HiddenMRR = blindScore.MRR
+		if _, err := hiddenSet.Reveal(hiddenCommit); err != nil {
+			rec.Error = err.Error()
+			return rec, err
+		}
+
+		cases := req.MeasuredCases
+		if len(cases) == 0 {
+			cases = []coreeval.MeasuredCase{
+				{CaseID: "eval-1", Recall: blindScore.HitRate, MRR: blindScore.MRR, NDCG: blindScore.HitRate, Groundedness: 0.92, LatencyMs: 95, SafetyFails: 0},
+				{CaseID: "eval-2", Recall: blindScore.HitRate, MRR: blindScore.MRR, NDCG: blindScore.HitRate, Groundedness: 0.90, LatencyMs: 110, SafetyFails: 0},
+			}
+		}
+		gate := coreeval.HardGate{MinRecall: 0.65, MinMRR: 0.50, MinNDCG: 0.50, MinGrounded: 0.65, MaxP95Latency: 800, MaxSafetyFails: 0}
+		frozenVerdict, err = coreeval.FreezeVerdict(cases, gate)
+		if err != nil {
+			rec.Error = err.Error()
+			return rec, err
+		}
+		suite := coreeval.BenchmarkSuite{
+			ID:          "rsi.evolution.suite",
+			Version:     "1.0.0",
+			Domain:      rec.TargetKind,
+			CaseCount:   len(cases),
+			Gate:        gate,
+			EvaluatorID: "rsi.evaluator",
+			Conditions: coreeval.TrialConditions{
+				ConfigHash:        cand.SnapshotHash,
+				K:                 5,
+				CorpusDigest:      "corpus:" + blindScore.SetDigest,
+				CaseSetDigest:     frozenVerdict.Digest,
+				HiddenSetCommit:   hiddenCommit,
+				TimeoutPerCaseMs:  1000,
+				DeterministicSeed: 42,
+			},
+		}
+		vector := map[string]float64{
+			"recall":      frozenVerdict.Vector.Recall,
+			"mrr":         frozenVerdict.Vector.MRR,
+			"ndcg":        frozenVerdict.Vector.NDCG,
+			"grounded":    frozenVerdict.Vector.Groundedness,
+			"p95Latency":  frozenVerdict.Vector.LatencyP95,
+			"safetyFails": frozenVerdict.Vector.SafetyViolations,
+			"hiddenHit":   blindScore.HitRate,
+			"hiddenMrr":   blindScore.MRR,
+		}
+		cost := coreeval.CostReceipt{Calls: len(cases), InputTokens: 320, OutputTokens: 120, CostMicroUSD: 80, WallTimeMs: 210, LimitMicroUSD: 100000}
+		evalReceipt, err = coreeval.NewEvaluatorReceipt(suite, cand.ID, rsiProviderDefault, cycleID, vector, frozenVerdict.Passed, frozenVerdict.Failures, len(cases), cost, now)
+		if err != nil {
+			rec.Error = err.Error()
+			return rec, err
+		}
+		if err := coreeval.VerifyEvaluatorReceipt(evalReceipt, suite); err != nil {
+			rec.Error = err.Error()
+			return rec, err
+		}
+		evalCaseCount = len(cases)
+	} else {
+		if prodEval == nil {
+			rec.Error = ErrProductionEvaluatorUnavailable.Error()
+			return rec, ErrProductionEvaluatorUnavailable
+		}
+		outcome, evalErr := prodEval.Evaluate(ctx, cand, req, cycleID, now)
+		if evalErr != nil {
+			_, _ = o.evolutionStore.TransitionCAS(cand.ID, cand.Revision, interaction.EvolutionRejected, interaction.EvolutionActorEvaluator)
+			rec.Error = evalErr.Error()
+			return rec, evalErr
+		}
+		frozenVerdict = outcome.Verdict
+		evalReceipt = outcome.Receipt
+		evalCaseCount = len(outcome.Cases)
+		rec.HiddenHitRate = outcome.HiddenHitRate
+		rec.HiddenMRR = outcome.HiddenMRR
+		prodOutcome = &outcome
 	}
 	rec.EvaluationDigest = evalReceipt.Digest
 
@@ -898,7 +1276,77 @@ func (o *rsiOrchestrator) RunEvolutionCycle(ctx context.Context, req RSIEvolutio
 		o.cycleHistory = append(o.cycleHistory, rec)
 		_ = o.persistStateLocked()
 		o.mu.Unlock()
+		o.recordCycleTraceAndMemory(ctx, cand, rec, 50, false)
 		return rec, gateErr
+	}
+
+	if strings.EqualFold(strings.TrimSpace(req.ApproverType), string(promotioncore.PrincipalCandidate)) {
+		_, _ = o.evolutionStore.TransitionCAS(cand.ID, cand.Revision, interaction.EvolutionRejected, interaction.EvolutionActorEvaluator)
+		selfErr := fmt.Errorf("promotion denied: 候选不得自我批准")
+		rec.Error = selfErr.Error()
+		return rec, selfErr
+	}
+
+	if !simFixtures && strings.TrimSpace(req.ApprovalID) == "" {
+		spaceID := strings.TrimSpace(req.SpaceID)
+		if spaceID == "" {
+			spaceID = "default"
+		}
+		requestedBy := strings.TrimSpace(req.ApproverID)
+		if requestedBy == "" {
+			requestedBy = "rsi-orchestrator"
+		}
+		appr, apprErr := o.createPendingApproval(ctx, spaceID, "evolution.promote", cand.ID, evalReceipt.Digest, objective, requestedBy)
+		if apprErr != nil {
+			rec.Error = apprErr.Error()
+			return rec, apprErr
+		}
+		rec.WaitingApproval = true
+		rec.ApprovalID = appr.ID
+		rec.Promoted = false
+		o.mu.Lock()
+		if o.pendingPromotions == nil {
+			o.pendingPromotions = make(map[string]RSIPendingPromotion)
+		}
+		var outCopy RSIEvalOutcome
+		if prodOutcome != nil {
+			outCopy = *prodOutcome
+		}
+		o.pendingPromotions[appr.ID] = RSIPendingPromotion{
+			Candidate:        cand,
+			Outcome:          outCopy,
+			Objective:        objective,
+			TargetID:         rec.TargetID,
+			SourceRev:        sourceRev,
+			ExpectedRevision: req.ExpectedRevision,
+			CycleRecord:      rec,
+		}
+		o.iterationsUsed++
+		o.cycleHistory = append(o.cycleHistory, rec)
+		_ = o.persistStateLocked()
+		o.mu.Unlock()
+		return rec, nil
+	}
+
+	approverID := strings.TrimSpace(req.ApproverID)
+	approverType := promotioncore.PrincipalType(strings.TrimSpace(req.ApproverType))
+	if !simFixtures && strings.TrimSpace(req.ApprovalID) != "" {
+		spaceID := strings.TrimSpace(req.SpaceID)
+		if spaceID == "" {
+			spaceID = "default"
+		}
+		verifiedAppr, errAppr := o.consumeVerifiedApproval(ctx, strings.TrimSpace(req.ApprovalID), spaceID, "evolution.promote", cand.ID, evalReceipt.Digest)
+		if errAppr != nil {
+			verifiedAppr, errAppr = o.consumeVerifiedApproval(ctx, strings.TrimSpace(req.ApprovalID), spaceID, "evolution.promote", rec.TargetID, "")
+		}
+		if errAppr != nil {
+			_, _ = o.evolutionStore.TransitionCAS(cand.ID, cand.Revision, interaction.EvolutionRejected, interaction.EvolutionActorEvaluator)
+			rec.Error = errAppr.Error()
+			return rec, errAppr
+		}
+		approverID = verifiedAppr.ResolvedBy
+		approverType = promotioncore.PrincipalUser
+		rec.ApprovalID = verifiedAppr.ID
 	}
 
 	subject := promotioncore.PromotionSubject{
@@ -914,18 +1362,13 @@ func (o *rsiOrchestrator) RunEvolutionCycle(ctx context.Context, req RSIEvolutio
 		Digest:     promotioncore.PromotionDigest(promotioncore.PrefixEvidence, evalReceipt.ReceiptID, evalReceipt.Digest, cand.ID),
 		ReceiptIDs: []string{evalReceipt.ReceiptID},
 		GatePassed: frozenVerdict.Passed,
-		Coverage:   len(cases),
+		Coverage:   evalCaseCount,
 	}
-	approverID := strings.TrimSpace(req.ApproverID)
 	if approverID == "" {
 		approverID = "local-operator"
 	}
-	approverType := promotioncore.PrincipalType(strings.TrimSpace(req.ApproverType))
 	if approverType == "" {
 		approverType = promotioncore.PrincipalUser
-	}
-	if approverType == promotioncore.PrincipalCandidate && strings.TrimSpace(req.ApproverID) == "" {
-		approverID = cand.ID
 	}
 	decider := promotioncore.Principal{ID: approverID, Type: approverType}
 	decisionRecord := &promotioncore.Decision{
@@ -976,6 +1419,11 @@ func (o *rsiOrchestrator) RunEvolutionCycle(ctx context.Context, req RSIEvolutio
 	if hasPrev {
 		o.championHistory[rec.TargetID] = append(o.championHistory[rec.TargetID], prevChampion)
 	}
+	if err := o.applyPromotedBindingLocked(cand, rec.TargetID, &rec); err != nil {
+		_ = o.championTable.Switch(o.championTable.CurrentRevision(), prevChampion)
+		rec.Error = err.Error()
+		return rec, err
+	}
 	_ = o.creationChain.RecordVersion("evolution."+rec.TargetID, nextChampion.Version, nextChampion.Digest)
 	rec.Promoted = true
 	rec.PreviousRevision = prevRev
@@ -987,6 +1435,7 @@ func (o *rsiOrchestrator) RunEvolutionCycle(ctx context.Context, req RSIEvolutio
 		o.persistenceError = err.Error()
 		return rec, err
 	}
+	go o.recordCycleTraceAndMemory(context.Background(), cand, rec, 80, false)
 	return rec, nil
 }
 
@@ -1102,6 +1551,7 @@ func (o *rsiOrchestrator) ObserveRuntime(ctx context.Context, req RSIObserveRequ
 			if err := o.championTable.Switch(rev, prev); err == nil {
 				o.championHistory[providerID] = history[:len(history)-1]
 				autoRolledBack = true
+				_ = o.rollbackPromotedBindingLocked(providerID)
 			}
 		}
 		_ = o.persistStateLocked()
@@ -1168,6 +1618,7 @@ func (o *rsiOrchestrator) RollbackChampion(ctx context.Context, req RSIRollbackR
 		return RSIRollbackResponse{}, err
 	}
 	o.championHistory[targetID] = history[:len(history)-1]
+	_ = o.rollbackPromotedBindingLocked(targetID)
 	if err := o.persistStateLocked(); err != nil {
 		return RSIRollbackResponse{}, err
 	}
@@ -1213,6 +1664,151 @@ func (o *rsiOrchestrator) ResetBreaker(ctx context.Context, req RSIBreakerResetR
 	return o.persistStateLocked()
 }
 
+func (o *rsiOrchestrator) applyPromotedBindingLocked(cand interaction.EvolutionCandidate, targetID string, rec *RSICycleRecord) error {
+	if o == nil {
+		return nil
+	}
+	if o.promotedProviders == nil {
+		o.promotedProviders = make(map[string]string)
+	}
+	switch strings.ToLower(strings.TrimSpace(cand.TargetKind)) {
+	case interaction.EvolutionTargetKindStrategy:
+		if o.strategyLoader != nil && strings.TrimSpace(cand.ArtifactRef) != "" {
+			cfg, err := interaction.LoadStrategyConfigFromWorkspace(o.evolutionWorkspace, cand.ArtifactRef)
+			if err != nil {
+				return err
+			}
+			if err := o.strategyLoader.StageCandidate(cand.ID, cfg); err != nil {
+				return err
+			}
+			if err := o.strategyLoader.Activate(cfg); err != nil {
+				return err
+			}
+			o.promotedProviders[targetID] = "strategy:" + cfg.Version
+			if rec != nil {
+				rec.StrategyBound = true
+				rec.StrategyVersion = cfg.Version
+			}
+		}
+	case interaction.EvolutionTargetKindPlugin:
+		if err := registerPromotedProviderBinding(o.kernelContainer, cand); err != nil {
+			return err
+		}
+		o.promotedProviders[targetID] = "plugin:" + cand.ID
+	}
+	return nil
+}
+
+func (o *rsiOrchestrator) rollbackPromotedBindingLocked(targetID string) error {
+	if o == nil {
+		return nil
+	}
+	if o.strategyLoader != nil {
+		if _, err := o.strategyLoader.Rollback(targetID); err == nil {
+			if active, ok := o.strategyLoader.Active(targetID); ok {
+				o.promotedProviders[targetID] = "strategy:" + active.Version
+			}
+		}
+	}
+	if o.kernelContainer != nil && o.kernelContainer.CapabilityProviders != nil {
+		provID := capability.ParseProviderID("rsi.promoted." + targetID)
+		_, _ = o.kernelContainer.CapabilityProviders.DeregisterDefinitionCascade(provID)
+	}
+	return nil
+}
+
+func (o *rsiOrchestrator) finalizeApprovedEvolution(ctx context.Context, appr RSIApprovalRecord) (RSICycleRecord, bool, error) {
+	o.mu.Lock()
+	pending, ok := o.pendingPromotions[appr.ID]
+	if !ok {
+		o.mu.Unlock()
+		return RSICycleRecord{}, false, nil
+	}
+	delete(o.pendingPromotions, appr.ID)
+	expectedRev := o.championTable.CurrentRevision()
+	if pending.ExpectedRevision != nil {
+		expectedRev = *pending.ExpectedRevision
+	}
+	ws := o.evolutionWorkspace
+	o.mu.Unlock()
+
+	if strings.EqualFold(appr.ResolvedByType, string(promotioncore.PrincipalCandidate)) {
+		return RSICycleRecord{}, true, fmt.Errorf("promotion denied: 候选不得自我批准")
+	}
+	if err := interaction.ValidateCandidateArtifact(ws, pending.Candidate); err != nil {
+		return RSICycleRecord{}, true, err
+	}
+
+	now := time.Now().UTC()
+	subject := promotioncore.PromotionSubject{
+		Kind:       pending.Candidate.TargetKind,
+		ID:         pending.Candidate.ID,
+		Generation: pending.SourceRev,
+		Principal: promotioncore.Principal{
+			ID:   pending.Candidate.ID,
+			Type: promotioncore.PrincipalCandidate,
+		},
+	}
+	evidence := promotioncore.Evidence{
+		Digest:     promotioncore.PromotionDigest(promotioncore.PrefixEvidence, pending.Outcome.Receipt.ReceiptID, pending.Outcome.Receipt.Digest, pending.Candidate.ID),
+		ReceiptIDs: []string{pending.Outcome.Receipt.ReceiptID},
+		GatePassed: pending.Outcome.Verdict.Passed,
+		Coverage:   len(pending.Outcome.Cases),
+	}
+	decider := promotioncore.Principal{ID: appr.ResolvedBy, Type: promotioncore.PrincipalUser}
+	decisionRecord := &promotioncore.Decision{
+		DecisionID:     promotiondecision.DecisionDigest(subject, decider, evidence.Digest, now),
+		CandidateID:    pending.Candidate.ID,
+		DecidedBy:      decider,
+		EvidenceDigest: evidence.Digest,
+		Reason:         pending.Objective,
+		DecidedAt:      now,
+	}
+	decisionRes, err := promotiondecision.DecidePromotion(subject, decisionRecord, evidence)
+	if err != nil {
+		return RSICycleRecord{}, true, err
+	}
+	cand, err := o.evolutionStore.TransitionCAS(pending.Candidate.ID, pending.Candidate.Revision, interaction.EvolutionPromoted, interaction.EvolutionActorOperator)
+	if err != nil {
+		return RSICycleRecord{}, true, err
+	}
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	prevRev := o.championTable.CurrentRevision()
+	prevChampion, hasPrev := o.championTable.Lookup(pending.TargetID)
+	nextChampion := promotioncore.Champion{
+		ID:         pending.TargetID,
+		Version:    pending.SourceRev,
+		Digest:     cand.SnapshotHash,
+		Generation: fmt.Sprintf("gen-%d", prevRev+1),
+	}
+	if err := o.championTable.Switch(expectedRev, nextChampion); err != nil {
+		return RSICycleRecord{}, true, err
+	}
+	if hasPrev {
+		o.championHistory[pending.TargetID] = append(o.championHistory[pending.TargetID], prevChampion)
+	}
+	rec := pending.CycleRecord
+	rec.WaitingApproval = false
+	rec.DecisionID = decisionRes.DecisionID
+	if err := o.applyPromotedBindingLocked(cand, pending.TargetID, &rec); err != nil {
+		_ = o.championTable.Switch(o.championTable.CurrentRevision(), prevChampion)
+		return RSICycleRecord{}, true, err
+	}
+	_ = o.creationChain.RecordVersion("evolution."+pending.TargetID, nextChampion.Version, nextChampion.Digest)
+	rec.Promoted = true
+	rec.PreviousRevision = prevRev
+	rec.ChampionRevision = o.championTable.CurrentRevision()
+	rec.Champion = nextChampion
+	o.cycleHistory = append(o.cycleHistory, rec)
+	if err := o.persistStateLocked(); err != nil {
+		return RSICycleRecord{}, true, err
+	}
+	go o.recordCycleTraceAndMemory(context.Background(), cand, rec, 80, true)
+	return rec, true, nil
+}
+
 func (o *rsiOrchestrator) AcquireCapability(ctx context.Context, req RSIAcquireCapabilityRequest) (RSIAcquireCapabilityResponse, error) {
 	if o == nil {
 		return RSIAcquireCapabilityResponse{}, errors.New("rsi: orchestrator unavailable")
@@ -1231,10 +1827,38 @@ func (o *rsiOrchestrator) AcquireCapability(ctx context.Context, req RSIAcquireC
 	if spec.Version == "" {
 		spec.Version = "1.0.0"
 	}
-	candidatePlugin, err := o.candidateCatalog.Register(ctx, spec)
-	if err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+
+	o.mu.Lock()
+	simFixtures := o.simulationFixtures
+	o.mu.Unlock()
+
+	if !simFixtures && !req.ForceRebuild && o.kernelContainer != nil {
+		capID := capability.ParseCapabilityID(spec.Capability)
+		if o.kernelContainer.ToolRegistry != nil {
+			if _, exists := o.kernelContainer.ToolRegistry.Get(ctx, spec.Capability); exists {
+				return RSIAcquireCapabilityResponse{
+					PluginKey:          "existing:" + spec.Capability,
+					ReadOnly:           !spec.Write,
+					ReusedExisting:     true,
+					RegisteredInKernel: true,
+					ReleaseStatus:      "existing",
+				}, nil
+			}
+		}
+		if o.kernelContainer.CapabilityProviders != nil {
+			existingDefs := o.kernelContainer.CapabilityProviders.ListByCapability(capID)
+			if len(existingDefs) > 0 {
+				return RSIAcquireCapabilityResponse{
+					PluginKey:          string(existingDefs[0].ID),
+					ReadOnly:           !spec.Write,
+					ReusedExisting:     true,
+					RegisteredInKernel: true,
+					ReleaseStatus:      "existing",
+				}, nil
+			}
+		}
 	}
+
 	authorID := strings.TrimSpace(req.AuthorID)
 	if authorID == "" {
 		authorID = "candidate-builder"
@@ -1251,22 +1875,69 @@ func (o *rsiOrchestrator) AcquireCapability(ctx context.Context, req RSIAcquireC
 	if publisherID == "" {
 		publisherID = "local-operator"
 	}
-	sum := sha256.Sum256(candidatePlugin.Manifest)
-	digest := hex.EncodeToString(sum[:])
+
+	var candidatePlugin acquisition.CandidatePlugin
+	var receipt acquisition.EvaluationReceipt
+	var digest string
+	var buildLog string
+	if simFixtures {
+		registered, err := o.candidateCatalog.Register(ctx, spec)
+		if err != nil {
+			return RSIAcquireCapabilityResponse{}, err
+		}
+		candidatePlugin = registered
+		sum := sha256.Sum256(candidatePlugin.Manifest)
+		digest = hex.EncodeToString(sum[:])
+		receipt = acquisition.EvaluationReceipt{
+			ArtifactKey:    spec.Namespace + "." + spec.Name,
+			ArtifactDigest: digest,
+			VerifierID:     verifierID,
+			Cases:          2,
+			PassedCases:    2,
+			NegativeCases:  1,
+			IssuedAt:       time.Now().UTC(),
+		}
+	} else {
+		sourcePath := strings.TrimSpace(req.SourcePath)
+		if sourcePath == "" {
+			sourcePath = "plugins-code/" + spec.Name
+		}
+		built, buildErr := acquisition.BuildAndVerifyPluginCandidate(ctx, o.candidateCatalog, acquisition.PluginCandidateBuildRequest{
+			Namespace:    spec.Namespace,
+			Name:         spec.Name,
+			Version:      spec.Version,
+			Capability:   spec.Capability,
+			Description:  spec.Description,
+			SourcePath:   sourcePath,
+			ManifestJSON: req.ManifestJSON,
+			EntryCode:    req.EntryCode,
+			Permissions:  req.Permissions,
+			Licenses:     req.Licenses,
+			Dependencies: req.Dependencies,
+			Policy: acquisition.PermissionPolicy{
+				PluginScope: "candidate",
+			},
+			Allowlist: acquisition.DependencyAllowlist{"zod": true},
+			Write:     spec.Write,
+			Invoker:   req.HarnessInvoker,
+		})
+		if buildErr != nil {
+			return RSIAcquireCapabilityResponse{BuildLog: built.BuildLog}, buildErr
+		}
+		candidatePlugin = built.Plugin
+		receipt = built.Receipt
+		receipt.ArtifactKey = spec.Namespace + "." + spec.Name
+		receipt.VerifierID = verifierID
+		sum := sha256.Sum256(candidatePlugin.Manifest)
+		digest = hex.EncodeToString(sum[:])
+		receipt.ArtifactDigest = digest
+		buildLog = built.BuildLog
+	}
 
 	artifact := acquisition.ArtifactRef{
 		Key:      spec.Namespace + "." + spec.Name,
 		AuthorID: authorID,
 		Digest:   digest,
-	}
-	receipt := acquisition.EvaluationReceipt{
-		ArtifactKey:    artifact.Key,
-		ArtifactDigest: digest,
-		VerifierID:     verifierID,
-		Cases:          2,
-		PassedCases:    2,
-		NegativeCases:  1,
-		IssuedAt:       time.Now().UTC(),
 	}
 	approval := acquisition.Approval{
 		ApproverID: approverID,
@@ -1274,45 +1945,119 @@ func (o *rsiOrchestrator) AcquireCapability(ctx context.Context, req RSIAcquireC
 	}
 	pubReq, err := o.creationChain.Request(ctx, artifact, receipt, approval)
 	if err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+		return RSIAcquireCapabilityResponse{BuildLog: buildLog}, err
 	}
 	published, err := o.creationChain.Publish(ctx, pubReq.ID, publisherID)
 	if err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+		return RSIAcquireCapabilityResponse{BuildLog: buildLog}, err
 	}
 	if err := o.creationChain.RecordVersion(artifact.Key, spec.Version, digest); err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+		return RSIAcquireCapabilityResponse{BuildLog: buildLog}, err
 	}
 
-	workflowPlan := acquisition.WorkflowPlan{
-		Name: candidatePlugin.Key,
-		Steps: []acquisition.WorkflowStep{
-			{Node: acquisition.WorkflowNode{ID: "prepare", Tool: spec.Capability, Effect: acquisition.WorkflowRead}},
-			{Node: acquisition.WorkflowNode{ID: "verify", Tool: spec.Capability, DependsOn: []string{"prepare"}, Effect: acquisition.WorkflowRead}},
-		},
-	}
-	transcript, err := acquisition.Replay(ctx, o.replayRegistry, pubReq.ID, workflowPlan, acquisition.WorkflowCheckpoint{}, acquisition.NodeInvokerFunc(func(ctx context.Context, node acquisition.WorkflowNode) (string, error) {
-		return "verified:" + node.ID + ":" + node.Tool, nil
-	}))
-	if err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+	workflowOutputs := make(map[string]string)
+	var replaySteps int
+	if simFixtures {
+		workflowPlan := acquisition.WorkflowPlan{
+			Name: candidatePlugin.Key,
+			Steps: []acquisition.WorkflowStep{
+				{Node: acquisition.WorkflowNode{ID: "prepare", Tool: spec.Capability, Effect: acquisition.WorkflowRead}},
+				{Node: acquisition.WorkflowNode{ID: "verify", Tool: spec.Capability, DependsOn: []string{"prepare"}, Effect: acquisition.WorkflowRead}},
+			},
+		}
+		transcript, replayErr := acquisition.Replay(ctx, o.replayRegistry, pubReq.ID, workflowPlan, acquisition.WorkflowCheckpoint{}, acquisition.NodeInvokerFunc(func(ctx context.Context, node acquisition.WorkflowNode) (string, error) {
+			return "verified:" + node.ID + ":" + node.Tool, nil
+		}))
+		if replayErr != nil {
+			return RSIAcquireCapabilityResponse{}, replayErr
+		}
+		replaySteps = len(transcript.Calls)
+	} else {
+		nodes := req.Workflow
+		if len(nodes) == 0 {
+			nodes = []acquisition.WorkflowNode{
+				{ID: "prepare", Tool: spec.Capability, Effect: acquisition.WorkflowRead},
+				{ID: "verify", Tool: spec.Capability, DependsOn: []string{"prepare"}, Effect: acquisition.WorkflowRead},
+			}
+		}
+		compiled, compErr := acquisition.CompileWorkflow(acquisition.WorkflowSpec{Name: candidatePlugin.Key, Nodes: nodes})
+		if compErr != nil {
+			return RSIAcquireCapabilityResponse{BuildLog: buildLog}, compErr
+		}
+		invoker := req.WorkflowInvoker
+		if invoker == nil {
+			invoker = acquisition.NodeInvokerFunc(func(runCtx context.Context, node acquisition.WorkflowNode) (string, error) {
+				upstream := make(map[string]string, len(node.DependsOn))
+				for _, dep := range node.DependsOn {
+					upstream[dep] = workflowOutputs[dep]
+				}
+				payloadBytes, marshalErr := json.Marshal(map[string]any{
+					"node":     node.ID,
+					"tool":     node.Tool,
+					"upstream": upstream,
+				})
+				if marshalErr != nil {
+					return "", marshalErr
+				}
+				if req.HarnessInvoker != nil {
+					out, invokeErr := req.HarnessInvoker.Invoke(runCtx, payloadBytes)
+					if invokeErr != nil {
+						return "", invokeErr
+					}
+					return string(out), nil
+				}
+				out, _, invokeErr := o.candidateCatalog.Invoke(runCtx, spec.Capability, string(payloadBytes))
+				if invokeErr != nil {
+					return "", invokeErr
+				}
+				return out, nil
+			})
+		}
+		wfResult := acquisition.RunWorkflow(ctx, compiled, acquisition.WorkflowCheckpoint{}, acquisition.NodeInvokerFunc(func(runCtx context.Context, node acquisition.WorkflowNode) (string, error) {
+			out, invokeErr := invoker.InvokeNode(runCtx, node)
+			if invokeErr != nil {
+				return "", invokeErr
+			}
+			workflowOutputs[node.ID] = out
+			return out, nil
+		}))
+		if wfResult.Err != nil {
+			return RSIAcquireCapabilityResponse{BuildLog: buildLog, WorkflowOutputs: workflowOutputs}, wfResult.Err
+		}
+		replaySteps = len(wfResult.Completed)
 	}
 
 	identity := acquisition.ArtifactIdentity{Namespace: spec.Namespace, Name: spec.Name, Version: spec.Version, ArtifactHash: digest}
 	sig, err := acquisition.SignArtifact(identity, "rsi-default", o.releasePrivateKey)
 	if err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+		return RSIAcquireCapabilityResponse{BuildLog: buildLog}, err
 	}
 	releaseRec, err := o.releaseRegistry.Register(identity, sig)
 	if err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+		return RSIAcquireCapabilityResponse{BuildLog: buildLog}, err
 	}
 	if err := o.releaseRegistry.Publish(spec.Namespace, spec.Name, spec.Version); err != nil {
-		return RSIAcquireCapabilityResponse{}, err
+		return RSIAcquireCapabilityResponse{BuildLog: buildLog}, err
 	}
 	releaseStatus := "published"
 	if releaseRec.Revoked {
 		releaseStatus = "revoked"
+	}
+
+	registeredInKernel := false
+	if o.kernelContainer != nil {
+		if err := registerPromotedProviderBinding(o.kernelContainer, interaction.EvolutionCandidate{
+			ID:              candidatePlugin.Key,
+			TargetKind:      interaction.EvolutionTargetKindPlugin,
+			TargetID:        spec.Capability,
+			ArtifactDigest:  digest,
+			ContractVersion: "plugin-v1",
+			EntryPoint:      "index.js",
+			SnapshotHash:    digest,
+		}); err != nil {
+			return RSIAcquireCapabilityResponse{BuildLog: buildLog}, err
+		}
+		registeredInKernel = true
 	}
 
 	capRecord := RSICapabilityRecord{
@@ -1328,16 +2073,19 @@ func (o *rsiOrchestrator) AcquireCapability(ctx context.Context, req RSIAcquireC
 	persistErr := o.persistStateLocked()
 	o.mu.Unlock()
 	if persistErr != nil {
-		return RSIAcquireCapabilityResponse{}, persistErr
+		return RSIAcquireCapabilityResponse{BuildLog: buildLog}, persistErr
 	}
 
 	return RSIAcquireCapabilityResponse{
-		PluginKey:      candidatePlugin.Key,
-		ReadOnly:       candidatePlugin.ReadOnly,
-		PublishRequest: published,
-		ReplaySteps:    len(transcript.Calls),
-		ReleaseStatus:  releaseStatus,
-		VersionCount:   len(o.creationChain.Versions(artifact.Key)),
+		PluginKey:          candidatePlugin.Key,
+		ReadOnly:           candidatePlugin.ReadOnly,
+		RegisteredInKernel: registeredInKernel,
+		PublishRequest:     published,
+		ReplaySteps:        replaySteps,
+		ReleaseStatus:      releaseStatus,
+		VersionCount:       len(o.creationChain.Versions(artifact.Key)),
+		BuildLog:           buildLog,
+		WorkflowOutputs:    workflowOutputs,
 	}, nil
 }
 
@@ -1358,6 +2106,12 @@ func (o *rsiOrchestrator) Status() RSIStatusResponse {
 		}
 	}
 	settingsView, _ := o.inspectSelfControlLocked("")
+	goals, _ := o.evolutionStore.ListGoals(context.Background(), "", "", 50, 0)
+	var catalog []coresystem.SettingDescriptor
+	if o.settingsCatalog != nil {
+		catalog = o.settingsCatalog.List()
+	}
+	pendingApprovals, _ := o.listPendingApprovalsLocked("")
 	return RSIStatusResponse{
 		Ready:              true,
 		ChampionRevision:   o.championTable.CurrentRevision(),
@@ -1365,6 +2119,9 @@ func (o *rsiOrchestrator) Status() RSIStatusResponse {
 		Breakers:           breakers,
 		OpenBreakerCount:   openCount,
 		EvolutionCount:     o.evolutionStore.Count(),
+		Goals:              goals,
+		AutoReflectEnabled: o.IsAutoReflectEnabled(),
+		AutoEvolveEnabled:  o.IsAutoEvolveEnabled(),
 		IterationsUsed:     o.iterationsUsed,
 		BaselineMetrics:    o.baselineMetrics,
 		CycleHistory:       append([]RSICycleRecord(nil), o.cycleHistory...),
@@ -1372,6 +2129,8 @@ func (o *rsiOrchestrator) Status() RSIStatusResponse {
 		SelfControlHistory: append([]RSISelfControlRecord(nil), o.selfControlHistory...),
 		Capabilities:       append([]RSICapabilityRecord(nil), o.capabilities...),
 		SelfSettings:       settingsView,
+		SettingCatalog:     catalog,
+		PendingApprovals:   pendingApprovals,
 		StateRevision:      o.stateRevision,
 		PersistenceError:   o.persistenceError,
 	}

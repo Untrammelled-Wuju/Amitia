@@ -6,10 +6,10 @@ import (
 )
 
 var (
-	ErrUIHostUnavailable             = errors.New("ui_host: notification host unavailable")
-	ErrDialogHostUnavailable         = errors.New("ui_host: dialog host unavailable")
-	ErrDirectoryPickHostUnavailable  = errors.New("ui_host: directory pick host unavailable")
-	ErrNavigationHostUnavailable     = errors.New("ui_host: navigation host unavailable")
+	ErrUIHostUnavailable            = errors.New("ui_host: notification host unavailable")
+	ErrDialogHostUnavailable        = errors.New("ui_host: dialog host unavailable")
+	ErrDirectoryPickHostUnavailable = errors.New("ui_host: directory pick host unavailable")
+	ErrNavigationHostUnavailable    = errors.New("ui_host: navigation host unavailable")
 )
 
 type NotificationHost interface {
@@ -25,7 +25,15 @@ type DirectoryPickHost interface {
 }
 
 type NavigationHost interface {
-	Navigate(ctx context.Context, extensionID string, target string) error
+	Navigate(ctx context.Context, extensionID string, target string) (NavigationReceipt, error)
+}
+
+type NavigationReceipt struct {
+	RequestID     string `json:"requestId"`
+	DeviceID      string `json:"deviceId"`
+	HostClientID  string `json:"hostClientId"`
+	HostSessionID string `json:"hostSessionId"`
+	Route         string `json:"route"`
 }
 
 type UIHostNotifier interface {
@@ -53,6 +61,6 @@ func (n *DefaultUIHostNotifier) PickDirectory(ctx context.Context, extensionID s
 	return "", ErrDirectoryPickHostUnavailable
 }
 
-func (n *DefaultUIHostNotifier) Navigate(ctx context.Context, extensionID string, target string) error {
-	return ErrNavigationHostUnavailable
+func (n *DefaultUIHostNotifier) Navigate(ctx context.Context, extensionID string, target string) (NavigationReceipt, error) {
+	return NavigationReceipt{}, ErrNavigationHostUnavailable
 }

@@ -131,7 +131,10 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 			result.Outcome = interaction.OutcomeCancelled
 		}
 		if r.services.RSIRuntime != nil {
-			r.services.RSIRuntime.ObserveChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: req.CharacterID, ConversationID: req.ConversationID}, req.RequestID, req.Message, err)
+			observeErr := r.services.RSIRuntime.ObserveChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: req.CharacterID, ConversationID: req.ConversationID}, req.RequestID, "", "", "", req.Message, "", err)
+			if observeErr != nil {
+				return result, errors.Join(err, fmt.Errorf("rsi: observe failed chat turn: %w", observeErr))
+			}
 		}
 		return result, err
 	}
@@ -167,7 +170,16 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 		}
 	}
 	if r.services.RSIRuntime != nil {
-		r.services.RSIRuntime.ObserveChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID}, response.TurnID, response.Text, nil)
+		userMessageID := ""
+		if response.Saved && response.UserRevision > 0 && len(response.Evidence) > 0 {
+			last := response.Evidence[len(response.Evidence)-1]
+			if last.Kind == "message" && last.Revision == response.UserRevision {
+				userMessageID = last.ID
+			}
+		}
+		if err := r.services.RSIRuntime.ObserveChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID}, response.RequestID, response.TurnID, userMessageID, response.ExecutionID, req.Message, response.Text, nil); err != nil {
+			return result, fmt.Errorf("回复已保存，反思同步失败: %w", err)
+		}
 	}
 	return result, nil
 }

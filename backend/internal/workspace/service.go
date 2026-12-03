@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/u-ai/backend/pkg/resourceuri"
+	"gorm.io/gorm"
 	amitialog "log"
 )
 
@@ -61,6 +62,21 @@ func (s *Service) UndoRegistry() *UndoRegistry {
 		return nil
 	}
 	return s.undoRegistry
+}
+
+func (s *Service) EnableUndoPersistence(db *gorm.DB) error {
+	if s == nil {
+		return errors.New("workspace: service is nil")
+	}
+	if db == nil {
+		return nil
+	}
+	reg, err := NewPersistentUndoRegistry(db)
+	if err != nil {
+		return err
+	}
+	s.undoRegistry = reg
+	return nil
 }
 
 func (s *Service) ListMounts(ctx context.Context) ([]WorkspaceMount, error) {

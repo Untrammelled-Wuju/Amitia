@@ -10,6 +10,7 @@ import (
 	"github.com/u-ai/backend/internal/agent/tool"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
+	"github.com/u-ai/backend/internal/extension/kernel/builtin"
 	"github.com/u-ai/backend/internal/mindruntime"
 	applog "github.com/u-ai/backend/log"
 )
@@ -254,6 +255,27 @@ func (s *service) generateOwnedWithTools(ctx context.Context, inference business
 				continue
 			}
 			call.Function.Arguments = arguments
+			if modelName == builtin.UIAgentNavigationToolName {
+				verdict, tokens, err := s.verifyOwnedNavigationIntent(ctx, cfg, inference.Message, json.RawMessage(arguments))
+				totalTokens += tokens
+				if err != nil {
+					return partial(err)
+				}
+				if verdict.Decision != "execute" {
+					messages = append(messages, map[string]interface{}{"role": "tool", "tool_call_id": call.ID, "content": fmt.Sprintf("导航未执行：当前用户消息未明确要求打开该页面；意图判断=%s，原因=%s", verdict.Decision, verdict.Reason)})
+					continue
+				}
+			} else if requiresOwnedActionIntentVerification(modelName) {
+				verdict, tokens, err := s.verifyOwnedActionIntent(ctx, cfg, inference.Message, modelName, json.RawMessage(arguments))
+				totalTokens += tokens
+				if err != nil {
+					return partial(err)
+				}
+				if verdict.Decision != "execute" {
+					messages = append(messages, map[string]interface{}{"role": "tool", "tool_call_id": call.ID, "content": fmt.Sprintf("操作未执行：当前用户消息未明确要求执行 %s；意图判断=%s，原因=%s", modelName, verdict.Decision, verdict.Reason)})
+					continue
+				}
+			}
 			if budget, limited := mindruntime.OwnedToolBudgetFromContext(ctx); limited {
 				if s.usageStore == nil {
 					return partial(errors.New("multi-agent durable tool budget store unavailable"))
@@ -271,7 +293,7 @@ func (s *service) generateOwnedWithTools(ctx context.Context, inference business
 				continue
 			}
 			if strings.EqualFold(result.Status, "UNKNOWN") || result.Error != nil && strings.Contains(strings.ToLower(result.Error.Code), "unknown") {
-				return partial(business.ErrUncertainExecution)
+				return partial(fmt.Errorf("%w: tool %s result=%s visible=%s error=%+v", business.ErrUncertainExecution, modelName, result.Output, result.VisibleText, result.Error))
 			}
 			if len(result.Output) > 1<<20 || len(result.VisibleText) > 1<<20 {
 				return partial(coordination.ErrPendingLimit)

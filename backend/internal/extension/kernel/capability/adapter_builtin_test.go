@@ -7,8 +7,8 @@ import (
 )
 
 func TestBuiltinRuntimeAdapterPreservesStructuredOutput(t *testing.T) {
-	adapter := NewBuiltinRuntimeAdapter(func(_ context.Context, _ string, _ json.RawMessage, _ ToolInvocationContext) (json.RawMessage, error) {
-		return json.RawMessage(`{"categories":[{"slug":"developer"}],"count":1}`), nil
+	adapter := NewBuiltinRuntimeAdapter(func(_ context.Context, _ string, _ json.RawMessage, _ ToolInvocationContext) (BuiltinDispatchResult, error) {
+		return BuiltinDispatchResult{Output: json.RawMessage(`{"categories":[{"slug":"developer"}],"count":1}`), Status: ToolResultStatusSuccess}, nil
 	})
 	result := adapter.Execute(context.Background(), RuntimeBinding{RuntimeType: RuntimeTypeBuiltin}, ToolInvocationContext{InvocationID: "inv-1"}, json.RawMessage(`{}`))
 	if result.Status != ToolResultStatusSuccess {

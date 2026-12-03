@@ -75,7 +75,7 @@ func TestOwnedToolLoopRejectsDuplicateUnknownAndCancelledActions(t *testing.T) {
 			runtime := &ownedToolTestRuntime{}
 			if scenario == "unknown" {
 				runtime.execute = func(context.Context, business.Inference, string, string, json.RawMessage) (ToolResult, error) {
-					return ToolResult{Status: "UNKNOWN"}, nil
+					return ToolResult{Status: "UNKNOWN", Error: &ToolError{Code: "outcome_unknown", Message: "original navigation failure"}}, nil
 				}
 			}
 			if scenario == "cancelled" {
@@ -101,7 +101,7 @@ func TestOwnedToolLoopRejectsDuplicateUnknownAndCancelledActions(t *testing.T) {
 			if scenario == "unauthorized" && runtime.calls != 0 {
 				t.Fatal("unlisted action executed")
 			}
-			if scenario == "unknown" && !errors.Is(err, business.ErrUncertainExecution) {
+			if scenario == "unknown" && (!errors.Is(err, business.ErrUncertainExecution) || !strings.Contains(err.Error(), "original navigation failure")) {
 				t.Fatal("unknown action result retried")
 			}
 			if scenario == "cancelled" && (rounds != 1 || !errors.Is(err, context.Canceled)) {

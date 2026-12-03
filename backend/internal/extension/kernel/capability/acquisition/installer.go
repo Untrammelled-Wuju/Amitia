@@ -559,6 +559,9 @@ func (i *GeneratedSkillInstaller) Install(
 	if err != nil {
 		return InstalledCapability{}, fmt.Errorf("generated skill installer: workshop generate: %w", err)
 	}
+	if err := ValidateWorkshopDraft(draft); err != nil {
+		return InstalledCapability{}, fmt.Errorf("generated skill installer: invalid draft: %w", err)
+	}
 
 	// Step 2: Convert draft to SKILL.md format
 	skillMarkdown := buildSkillMarkdown(draft)

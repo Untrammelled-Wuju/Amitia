@@ -297,11 +297,11 @@
   "uiHosts": [
     {
       "host": "web",
-      "files": 182,
-      "calls": 869,
-      "linked": 790,
+      "files": 183,
+      "calls": 871,
+      "linked": 791,
       "prefixes": 66,
-      "unlinked": 13,
+      "unlinked": 14,
       "unlinkedPaths": [
         "/api/ai/character",
         "/api/chat/messages",
@@ -315,15 +315,16 @@
         "/api/local/workspaces",
         "/api/mcp/servers/:param/resources/${subscribed",
         "/api/public/auth/login",
-        "/api/reminders-archive"
+        "/api/reminders-archive",
+        "/api/rsi"
       ],
-      "digest": "c2503df8a38bf933db39a947b473a675e2ebd82e3bb6c230aea0532101d2c150"
+      "digest": "4c30e73b6322d42bfd12dd27519d778775fe7241737836de3b2e9f2576deb0da"
     },
     {
       "host": "flutter",
       "files": 95,
-      "calls": 853,
-      "linked": 792,
+      "calls": 854,
+      "linked": 793,
       "prefixes": 44,
       "unlinked": 17,
       "unlinkedPaths": [
@@ -343,7 +344,7 @@
         "/api/extensions/workshop/sessions/:param/tests",
         "/api/local/workspaces"
       ],
-      "digest": "e0d438236ff2cc3067219ac9dba150e59dfdaaccc67cf650298ba8e0af1040f4"
+      "digest": "5356f7e8bbfe6e0b993a4a26de9e4eac240d35ed8e35328560d6caa2583575e5"
     }
   ],
   "digest": "99ebd9c7c88c7b3397526deff5caf7ad94781d542b63d94ad057cc949185e585"

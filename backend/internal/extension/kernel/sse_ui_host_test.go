@@ -100,7 +100,7 @@ func TestDefaultUIHostNotifier_FailClosed(t *testing.T) {
 		t.Errorf("Dialog() error = %v, want ErrDialogHostUnavailable", err)
 	}
 
-	if err := n.Navigate(context.Background(), "ext-1", "/target"); !errors.Is(err, ErrNavigationHostUnavailable) {
+	if _, err := n.Navigate(context.Background(), "ext-1", "/target"); !errors.Is(err, ErrNavigationHostUnavailable) {
 		t.Errorf("Navigate() error = %v, want ErrNavigationHostUnavailable", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestSSEUIHostNotifier_HostUnavailableWithoutClients(t *testing.T) {
 		t.Errorf("Dialog() error = %v, want ErrDialogHostUnavailable", err)
 	}
 
-	if err := n.Navigate(context.Background(), "ext-1", "/target"); !errors.Is(err, ErrNavigationHostUnavailable) {
+	if _, err := n.Navigate(context.Background(), "ext-1", "/target"); !errors.Is(err, ErrNavigationHostUnavailable) {
 		t.Errorf("Navigate() error = %v, want ErrNavigationHostUnavailable", err)
 	}
 }
@@ -133,7 +133,7 @@ func TestSSEUIHostNotifier_NilHub(t *testing.T) {
 		t.Errorf("Dialog() error = %v, want ErrDialogHostUnavailable", err)
 	}
 
-	if err := n.Navigate(context.Background(), "ext-1", "/target"); !errors.Is(err, ErrNavigationHostUnavailable) {
+	if _, err := n.Navigate(context.Background(), "ext-1", "/target"); !errors.Is(err, ErrNavigationHostUnavailable) {
 		t.Errorf("Navigate() error = %v, want ErrNavigationHostUnavailable", err)
 	}
 }
@@ -196,9 +196,15 @@ func TestSSEUIHostNotifier_NavigateWithClients(t *testing.T) {
 	fixture := newSSEUITestFixture(t)
 	client := fixture.client
 
-	if err := fixture.notifier.Navigate(fixture.ctx, "ext-1", "/chat"); err != nil {
-		t.Fatalf("Navigate() error = %v, want nil", err)
+	type navigationResult struct {
+		receipt NavigationReceipt
+		err     error
 	}
+	result := make(chan navigationResult, 1)
+	go func() {
+		receipt, err := fixture.notifier.Navigate(fixture.ctx, "ext-1", "/chat")
+		result <- navigationResult{receipt, err}
+	}()
 
 	select {
 	case msg := <-client.Events:
@@ -225,6 +231,25 @@ func TestSSEUIHostNotifier_NavigateWithClients(t *testing.T) {
 		}
 		if payload["target"] != "/chat" {
 			t.Errorf("expected payload target '/chat', got %v", payload["target"])
+		}
+		requestID := data["requestId"].(string)
+		select {
+		case outcome := <-result:
+			t.Fatalf("navigation completed before receipt: %v", outcome.err)
+		default:
+		}
+		if fixture.notifier.ResolveNavigationWithHost(requestID, fixture.clientID, "wrong-session", "/chat", "") {
+			t.Fatal("accepted wrong session")
+		}
+		if !fixture.notifier.ResolveNavigationWithHost(requestID, fixture.clientID, fixture.hostSession, "/chat", "") {
+			t.Fatal("rejected matching receipt")
+		}
+		if fixture.notifier.ResolveNavigationWithHost(requestID, fixture.clientID, fixture.hostSession, "/chat", "") {
+			t.Fatal("accepted duplicate receipt")
+		}
+		outcome := <-result
+		if outcome.err != nil || outcome.receipt.RequestID != requestID || outcome.receipt.HostSessionID != fixture.hostSession || outcome.receipt.Route != "/chat" {
+			t.Fatalf("navigation receipt: %+v %v", outcome.receipt, outcome.err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timeout waiting for SSE event")

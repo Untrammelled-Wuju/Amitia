@@ -180,3 +180,20 @@ func TestInteractionCanceled(t *testing.T) {
 	}
 	t.Logf("m09-s01 canceled rejected=true")
 }
+
+func TestInteractionIgnoresQuotedAndDiscussionCommands(t *testing.T) {
+	for _, text := range []string{
+		"请解释这句话：‘打开设置页面’",
+		"别人说 \"创建一个插件\" 怎么理解？",
+		"创建插件是什么意思？",
+		"讨论一下自我进化原理是什么",
+	} {
+		intent, err := ClassifyInteraction(context.Background(), directInput(text))
+		if err != nil {
+			t.Fatalf("text=%q err=%v", text, err)
+		}
+		if intent.Class != ClassChat || intent.Actionable {
+			t.Fatalf("expected non-actionable chat for %q, got %+v", text, intent)
+		}
+	}
+}

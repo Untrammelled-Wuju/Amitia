@@ -1218,3 +1218,22 @@ type idempotencyBeginResult struct {
 	hit bool
 	err error
 }
+
+func TestPipelineUnknownOutcomeDoesNotRetryOrReplay(t *testing.T) {
+	adapter := &testAdapter{result: capability.UnifiedToolResult{InvocationID: "inv-001", Status: capability.ToolResultStatusUnknown, Error: &capability.ToolError{Code: capability.ErrorCodeConnectionLost, Message: "original uncertain receipt", Retryable: true}}}
+	p := buildPipelineForTest(adapter, NewExecutionIdempotencyStorage(newTestIdempotencyDB(t)))
+	p.ToolResolver = func(ctx context.Context, toolID string) (capability.ToolDefinition, error) {
+		def := newTestTool(toolID)
+		def.Retryable = true
+		def.ExecutionPolicy.RetryPolicy.MaxRetries = 2
+		return def, nil
+	}
+	inv := newTestInvocation("user-001")
+	inv.IdempotencyKey = "unknown-result-key"
+	request := ToolExecutionRequest{ToolID: "test/tool", Input: json.RawMessage(`{}`), Invocation: inv}
+	first := p.Execute(context.Background(), request)
+	second := p.Execute(context.Background(), request)
+	if first.Status != capability.ToolResultStatusUnknown || first.Error == nil || first.Error.Message != "original uncertain receipt" || first.Error.Retryable || second.Status == capability.ToolResultStatusSuccess || adapter.CallCount() != 1 {
+		t.Fatalf("first=%+v second=%+v calls=%d", first, second, adapter.CallCount())
+	}
+}

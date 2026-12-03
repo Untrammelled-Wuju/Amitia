@@ -65,6 +65,9 @@ type ToolFacade struct {
 	scopeManager          scope.ScopeManager
 	mcpSyncMu             sync.Mutex
 	gameHostGuard         GameHostExecutionGuard
+	schemaStore           *capability.SchemaStore
+	descriptorIndex       *capability.DescriptorIndex
+	exactRouteIndex       *capability.ExactRouteIndex
 }
 
 type GameHostExecutionGuard interface {
@@ -80,8 +83,21 @@ func NewToolFacade(toolRegistry *capability.ToolRegistry, executionKernel *execu
 	}
 	var exposureManager *capability.ToolExposureManager
 	var agentCtx *agentcontext.AgentContextBuilder
+	var schemaStore *capability.SchemaStore
+	var descriptorIndex *capability.DescriptorIndex
+	var exactRouteIndex *capability.ExactRouteIndex
 	if toolRegistry != nil {
-		exposureManager = capability.NewTaskScopedExposureManager(toolRegistry, nil)
+		tools := normalizeToolsForDescriptorIndex(toolRegistry.List(context.Background(), capability.ToolFilter{}))
+		schemaStore = capability.NewSchemaStore(capability.DefaultSchemaTTL)
+		exactRouteIndex = capability.NewExactRouteIndex()
+		exactRouteIndex.Rebuild(tools)
+		if builtIndex, indexErr := capability.BuildDescriptorIndex(schemaStore, tools); indexErr == nil {
+			descriptorIndex = builtIndex
+		}
+		selector := capability.NewTaskSelector(toolRegistry, nil).WithExactRoutes(exactRouteIndex)
+		exposureManager = capability.NewToolExposureManager(toolRegistry, nil).
+			WithTaskSelector(selector).
+			WithSchemaSource(descriptorIndex, schemaStore)
 		if built, err := agentcontext.NewAgentContextBuilder(exposureManager); err == nil {
 			agentCtx = built
 		}
@@ -93,7 +109,50 @@ func NewToolFacade(toolRegistry *capability.ToolRegistry, executionKernel *execu
 		executionKernel: executionKernel,
 		counters:        NewToolFacadeCounters(),
 		config:          config,
+		schemaStore:     schemaStore,
+		descriptorIndex: descriptorIndex,
+		exactRouteIndex: exactRouteIndex,
 	}
+}
+
+func (f *ToolFacade) RefreshSchemaIndex(ctx context.Context) error {
+	if f == nil || f.toolRegistry == nil {
+		return nil
+	}
+	tools := normalizeToolsForDescriptorIndex(f.toolRegistry.List(ctx, capability.ToolFilter{}))
+	if f.exactRouteIndex != nil {
+		f.exactRouteIndex.Rebuild(tools)
+	}
+	if f.schemaStore == nil {
+		f.schemaStore = capability.NewSchemaStore(capability.DefaultSchemaTTL)
+	}
+	built, err := capability.BuildDescriptorIndex(f.schemaStore, tools)
+	if err != nil {
+		return err
+	}
+	f.descriptorIndex = built
+	if f.exposureManager != nil {
+		f.exposureManager.WithSchemaSource(built, f.schemaStore)
+	}
+	return nil
+}
+
+func normalizeToolsForDescriptorIndex(tools []capability.ToolDefinition) []capability.ToolDefinition {
+	out := make([]capability.ToolDefinition, len(tools))
+	for i, item := range tools {
+		if strings.TrimSpace(item.ModelName) == "" {
+			if strings.TrimSpace(item.Name) != "" {
+				item.ModelName = item.Name
+			} else {
+				item.ModelName = item.ID
+			}
+		}
+		if len(item.InputSchema) == 0 || !json.Valid(item.InputSchema) {
+			item.InputSchema = json.RawMessage(`{"type":"object"}`)
+		}
+		out[i] = item
+	}
+	return out
 }
 
 func (f *ToolFacade) Counters() *ToolFacadeCounters {
@@ -515,7 +574,37 @@ func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScop
 		}
 		return f.modelToolsFromKernelDefs(ctx, scope, selected), nil
 	}
+	if trimmedQuery != "" {
+		filtered := make([]capability.ToolDefinition, 0, len(defs))
+		for _, def := range defs {
+			if !def.ModelExposure.ExposedByDefault && !definitionMatchesQuery(def, trimmedQuery) {
+				continue
+			}
+			filtered = append(filtered, def)
+		}
+		return f.modelToolsFromKernelDefs(ctx, scope, filtered), nil
+	}
 	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
+}
+
+func definitionMatchesQuery(def capability.ToolDefinition, query string) bool {
+	lowered := strings.ToLower(strings.TrimSpace(query))
+	if lowered == "" {
+		return false
+	}
+	for _, cat := range def.ModelExposure.Categories {
+		token := strings.ToLower(strings.TrimSpace(cat))
+		if token != "" && strings.Contains(lowered, token) {
+			return true
+		}
+	}
+	for _, field := range []string{def.ModelName, def.Name} {
+		token := strings.ToLower(strings.TrimSpace(field))
+		if token != "" && strings.Contains(lowered, token) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *ToolFacade) BuildAgentContext(ctx context.Context, scope InvocationScope, query string, tokenBudget int, limit int, detail bool) (agentcontext.AgentContext, error) {
@@ -1434,9 +1523,14 @@ func unifiedResultToDispatch(result capability.UnifiedToolResult) ToolDispatchRe
 		dispatch.VisibleText = text
 	}
 	if result.Error != nil {
+		detail := fmt.Sprintf("category=%s domainCode=%s details=%+v", result.Error.Category, result.Error.DomainCode, result.Error.Details)
+		if result.Error.Cause != nil {
+			detail += " cause=" + result.Error.Cause.Error()
+		}
 		dispatch.Error = &ToolDispatchError{
 			Code:      result.Error.Code,
 			Message:   result.Error.Message,
+			Detail:    detail,
 			Retryable: result.Error.Retryable,
 		}
 	}

@@ -58,6 +58,10 @@ func (v *ResultValidator) Validate(ctx context.Context, tool capability.ToolDefi
 		return v.validateCancelled(inv, result)
 	case capability.ToolResultStatusTimedOut:
 		return v.validateTimedOut(inv, tool, result)
+	case capability.ToolResultStatusUnknown:
+		result = v.validateFailed(inv, tool, result)
+		result.Error.Retryable = false
+		return result
 	}
 
 	return result

@@ -56,13 +56,25 @@ type EvolutionOpportunity struct {
 }
 
 type EvolutionGoal struct {
-	ID            string
-	OpportunityID string
-	Objective     string
-	Scope         string
-	Status        EvolutionState
-	Revision      int64
-	CreatedAt     time.Time
+	ID              string    `json:"id"`
+	OpportunityID   string    `json:"opportunityId"`
+	OriginType      string    `json:"originType,omitempty"`
+	SpaceID         string    `json:"spaceId,omitempty"`
+	CharacterID     string    `json:"characterId,omitempty"`
+	ConversationID  string    `json:"conversationId,omitempty"`
+	SourceRequestID string    `json:"sourceRequestId,omitempty"`
+	SourceTurnID    string    `json:"sourceTurnId,omitempty"`
+	UserMessageID   string    `json:"userMessageId,omitempty"`
+	TargetKind      string    `json:"targetKind,omitempty"`
+	TargetID        string    `json:"targetId,omitempty"`
+	Objective       string    `json:"objective"`
+	Scope           string    `json:"scope"`
+	EvidenceRefs    []string  `json:"evidenceRefs,omitempty"`
+	BudgetRef       string    `json:"budgetRef,omitempty"`
+	Status          EvolutionState `json:"status"`
+	Revision        int64     `json:"revision"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt,omitempty"`
 }
 
 type EvolutionProposal struct {
@@ -77,16 +89,23 @@ type EvolutionProposal struct {
 }
 
 type EvolutionCandidate struct {
-	ID             string
-	ProposalID     string
-	SnapshotHash   string
-	ParentIDs      []string
-	DependsOn      []string
-	Conflicts      []string
-	TargetRevision string
-	State          EvolutionState
-	Revision       int64
-	CreatedAt      time.Time
+	ID              string
+	ProposalID      string
+	GoalID          string
+	TargetKind      string
+	TargetID        string
+	SnapshotHash    string
+	ArtifactRef     string
+	ArtifactDigest  string
+	ContractVersion string
+	EntryPoint      string
+	ParentIDs       []string
+	DependsOn       []string
+	Conflicts       []string
+	TargetRevision  string
+	State           EvolutionState
+	Revision        int64
+	CreatedAt       time.Time
 }
 
 type EvolutionTrialOutcome string

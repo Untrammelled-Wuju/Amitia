@@ -479,7 +479,7 @@ func TestB19ResultValidatorCloneDoesNotMutateOriginal(t *testing.T) {
 	}
 }
 
-func TestB19ResultValidatorUnknownStatusBecomesInvalidResult(t *testing.T) {
+func TestB19ResultValidatorUnrecognizedStatusBecomesInvalidResult(t *testing.T) {
 	v := NewResultValidator()
 
 	tool := capability.ToolDefinition{
@@ -494,7 +494,7 @@ func TestB19ResultValidatorUnknownStatusBecomesInvalidResult(t *testing.T) {
 	result := capability.UnifiedToolResult{
 		InvocationID: inv.InvocationID,
 		ToolID:       "test/unknown-status",
-		Status:       capabilityToolResultStatus("unknown"),
+		Status:       capabilityToolResultStatus("unrecognized"),
 	}
 
 	validated := v.Validate(context.Background(), tool, inv, result)

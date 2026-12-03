@@ -5,7 +5,13 @@ import (
 	"encoding/json"
 )
 
-type DispatchFunc func(ctx context.Context, handlerName string, input json.RawMessage, invocation ToolInvocationContext) (json.RawMessage, error)
+type BuiltinDispatchResult struct {
+	Output json.RawMessage
+	Status ToolResultStatus
+	Error  *ToolError
+}
+
+type DispatchFunc func(ctx context.Context, handlerName string, input json.RawMessage, invocation ToolInvocationContext) (BuiltinDispatchResult, error)
 
 type HandlerVerifier func(handlerName string) bool
 
@@ -50,23 +56,23 @@ func (a *BuiltinRuntimeAdapter) Execute(
 
 	output, err := a.dispatcher(ctx, binding.HandlerName, input, invocation)
 	if err != nil {
+		toolError := ToolErrorFromCause(err, ErrorCodeExecutionFailed, "")
+		toolError.UserVisible = true
 		return UnifiedToolResult{
 			InvocationID: invocation.InvocationID,
 			Status:       ToolResultStatusFailed,
-			Error: &ToolError{
-				Code:        ErrorCodeExecutionFailed,
-				Message:     err.Error(),
-				UserVisible: true,
-			},
+			Error:        toolError,
+			Structured:   append(json.RawMessage(nil), output.Output...),
 		}
 	}
 
 	return UnifiedToolResult{
 		InvocationID: invocation.InvocationID,
-		Status:       ToolResultStatusSuccess,
-		Structured:   append(json.RawMessage(nil), output...),
+		Status:       output.Status,
+		Error:        output.Error,
+		Structured:   append(json.RawMessage(nil), output.Output...),
 		Content: []ToolContent{
-			{Type: ToolContentText, Text: string(output)},
+			{Type: ToolContentText, Text: string(output.Output)},
 		},
 	}
 }

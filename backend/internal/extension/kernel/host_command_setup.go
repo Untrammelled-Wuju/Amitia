@@ -68,9 +68,12 @@ func SetupDefaultHostCommands(registry *HostCommandRegistry, gateway *host_api.D
 
 func makeNavigateHandler(gateway *host_api.DefaultGateway, route string) HostCommandHandler {
 	return func(ctx context.Context, execCtx HostCommandExecContext, input []byte) ([]byte, error) {
-		navInput, _ := json.Marshal(map[string]any{
+		navInput, err := json.Marshal(map[string]any{
 			"target": route,
 		})
+		if err != nil {
+			return nil, err
+		}
 		callReq := host_api.CallRequest{
 			CallID:               fmt.Sprintf("host-cmd-nav-%s", uuid.NewString()),
 			RuntimeIdentity:      buildIdentity(execCtx),
@@ -81,14 +84,7 @@ func makeNavigateHandler(gateway *host_api.DefaultGateway, route string) HostCom
 			PermissionSnapshotID: execCtx.PermissionSnapshotID,
 		}
 		result := gateway.Call(ctx, callReq)
-		if result.Error != nil {
-			return nil, fmt.Errorf("host command navigate to %s failed: %s", route, result.Error.Message)
-		}
-		output := result.Output
-		if len(output) == 0 {
-			output = json.RawMessage(`{"navigated":true,"route":"` + route + `"}`)
-		}
-		return output, nil
+		return confirmedNavigationOutput(result, route)
 	}
 }
 
@@ -111,9 +107,12 @@ func makeExtensionDetailHandler(gateway *host_api.DefaultGateway) HostCommandHan
 			targetExtID = execCtx.ExtensionID
 		}
 		route := fmt.Sprintf("/extensions/%s", targetExtID)
-		navInput, _ := json.Marshal(map[string]any{
+		navInput, err := json.Marshal(map[string]any{
 			"target": route,
 		})
+		if err != nil {
+			return nil, err
+		}
 		callReq := host_api.CallRequest{
 			CallID:               fmt.Sprintf("host-cmd-ext-detail-%s", uuid.NewString()),
 			RuntimeIdentity:      buildIdentity(execCtx),
@@ -124,15 +123,28 @@ func makeExtensionDetailHandler(gateway *host_api.DefaultGateway) HostCommandHan
 			PermissionSnapshotID: execCtx.PermissionSnapshotID,
 		}
 		result := gateway.Call(ctx, callReq)
-		if result.Error != nil {
-			return nil, fmt.Errorf("host command open extension detail failed: %s", result.Error.Message)
-		}
-		output := result.Output
-		if len(output) == 0 {
-			output = json.RawMessage(`{"navigated":true,"extensionId":"` + targetExtID + `"}`)
-		}
-		return output, nil
+		return confirmedNavigationOutput(result, route)
 	}
+}
+
+func confirmedNavigationOutput(result host_api.CallResult, target string) ([]byte, error) {
+	if result.Error != nil {
+		return nil, fmt.Errorf("host command navigate to %s failed: %w; detail: %s", target, result.Error, result.Error.Detail)
+	}
+	if result.Status != host_api.StatusSuccess {
+		return nil, fmt.Errorf("host command navigate to %s failed: status %s", target, result.Status)
+	}
+	var output struct {
+		OK      bool              `json:"ok"`
+		Receipt NavigationReceipt `json:"receipt"`
+	}
+	if err := json.Unmarshal(result.Output, &output); err != nil {
+		return nil, fmt.Errorf("host command navigate to %s returned invalid receipt: %w", target, err)
+	}
+	if !output.OK || output.Receipt.RequestID == "" || output.Receipt.DeviceID == "" || output.Receipt.HostClientID == "" || output.Receipt.HostSessionID == "" || output.Receipt.Route != target {
+		return nil, fmt.Errorf("host command navigate to %s returned unverified receipt: %s", target, result.Output)
+	}
+	return result.Output, nil
 }
 
 func makeNotifyHandler(gateway *host_api.DefaultGateway, action string) HostCommandHandler {

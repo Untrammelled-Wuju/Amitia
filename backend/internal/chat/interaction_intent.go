@@ -103,6 +103,39 @@ func (i InteractionIntent) Validate() error {
 	return nil
 }
 
+func stripQuotedSpans(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	var quoteCloser rune
+	for _, r := range text {
+		if quoteCloser != 0 {
+			if r == quoteCloser {
+				quoteCloser = 0
+			}
+			continue
+		}
+		switch r {
+		case '"', '\'', '`':
+			quoteCloser = r
+		case '“':
+			quoteCloser = '”'
+		case '‘':
+			quoteCloser = '’'
+		case '「':
+			quoteCloser = '」'
+		case '『':
+			quoteCloser = '』'
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func isInterrogativeOrDiscussion(lowered string) bool {
+	return containsAny(lowered, "是什么意思", "什么意思", "怎么用", "如何工作", "原理是什么", "解释一下", "讨论一下", "explain ", "what does ", "how does ", "meaning of ")
+}
+
 func containsAny(text string, needles ...string) bool {
 	for _, needle := range needles {
 		if strings.Contains(text, needle) {
@@ -152,8 +185,13 @@ func ClassifyInteraction(ctx context.Context, input InteractionInput) (Interacti
 		intent.Reason = "non-direct source is treated as data, never as a command"
 		return intent, nil
 	}
-	lowered := strings.ToLower(text)
+	unquoted := stripQuotedSpans(text)
+	lowered := strings.ToLower(unquoted)
 	switch {
+	case unquoted == "" || isInterrogativeOrDiscussion(lowered):
+		intent.Class = ClassChat
+		intent.Confidence = 0.85
+		intent.Reason = "quoted or interrogative discussion is not an execution command"
 	case containsAny(lowered, "自我进化", "提升能力", "进化自己", "研究提升", "evolve yourself", "self-improve"):
 		intent.Class = ClassEvolve
 		intent.Confidence = 0.85

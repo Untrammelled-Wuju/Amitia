@@ -64,6 +64,7 @@ import (
 	"github.com/u-ai/backend/internal/embedding"
 	"github.com/u-ai/backend/internal/extension"
 	"github.com/u-ai/backend/internal/extension/kernel"
+	"github.com/u-ai/backend/internal/extension/kernel/builtin"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	kernelexecution "github.com/u-ai/backend/internal/extension/kernel/execution"
 	extensionmcp "github.com/u-ai/backend/internal/extension/kernel/mcp"
@@ -212,7 +213,7 @@ type trackerTaskExperienceSource struct {
 
 func (s *trackerTaskExperienceSource) ListInteractionRecords(ctx context.Context, scope interaction.ReflectionScopeKey, cutoff time.Time, limit int) ([]*interaction.InteractionRecord, error) {
 	if s == nil || s.tracker == nil {
-		return nil, nil
+		return nil, errors.New("reflection: interaction tracker unavailable")
 	}
 	records, err := s.tracker.ListByScope(ctx, interaction.InteractionScope{
 		SpaceID:        scope.SpaceID,
@@ -282,7 +283,16 @@ func (a reflectionMemoryServiceAdapter) SubmitReflectionCandidate(req interactio
 	if _, ok := business.NormalizeMemoryType(kind); !ok {
 		kind = string(business.MemoryTypeFact)
 	}
-	result, err := a.runtime.engine.SubmitMemoryCandidate(ctx, request, business.MemoryCandidateInput{Key: "reflection:" + strings.TrimSpace(req.CandidateID) + ":" + req.Topic, Value: req.Abstract, MemoryType: kind, Importance: req.Importance})
+	statusTag := strings.TrimSpace(req.Status)
+	if statusTag == "" {
+		if req.Verified {
+			statusTag = "verified"
+		} else {
+			statusTag = "hypothesis"
+		}
+	}
+	memKey := "reflection:" + statusTag + ":" + strings.TrimSpace(req.CandidateID) + ":" + req.Topic
+	result, err := a.runtime.engine.SubmitMemoryCandidate(ctx, request, business.MemoryCandidateInput{Key: memKey, Value: req.Abstract, MemoryType: kind, Importance: req.Importance, Pinned: req.Verified})
 	if err != nil {
 		return err
 	}
@@ -781,6 +791,11 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	breakerTable := promotionlifecycle.NewBreakerTable()
 	mutationJournal := chat.NewMutationJournal()
 	rsiRuntime := newRSIOrchestrator(ctx.DB, reflectionService, evolutionStore, evolutionWorkspace, championTable, breakerTable, mutationJournal, nil, workspaceService, kernelContainer)
+	if err := rsiRuntime.WireRuntimeConsumers(); err != nil {
+		return nil, fmt.Errorf("wire rsi setting consumers: %w", err)
+	}
+	rsiRuntime.WireProductionEvaluator()
+	rsiRuntime.SetReflectionSubmitter(reflectionMemoryAdapter.SubmitReflectionCandidate)
 
 	defaultCharProvider := &defaultCharacterProvider{repo: charRepo}
 	resolver := interaction.NewScopeResolverWithDefaultChar(interaction.NewConversationScopeBindingLookup(ctx.DB), defaultCharProvider)
@@ -1352,6 +1367,7 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		agentAdminController.ownedData = deviceMeshRuntime
 		services.OwnedIngress = newOwnedChatIngress(services, localSpace.SpaceID())
 		entry.SetEntryExecutor(services.OwnedIngress)
+		builtin.SetRSIControlToolRunner(newServerRSIControlToolRunner(services, localSpace.SpaceID()))
 		if kernelContainer != nil && kernelContainer.GameHost != nil {
 			kernelContainer.GameHost.SetAgentWakeupPort(&gameHostAgentWakeupAdapter{entry: entry, defaultCharacterProvider: defaultCharProvider, bindLocal: services.OwnedIngress.bindLocalSource, withOwner: services.OwnedBusiness.WithExecutionScope})
 		}

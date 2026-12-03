@@ -4,6 +4,7 @@ import { ElNotification, ElMessageBox } from "element-plus";
 import { resolveApiUrl } from "../runtime/runtime-adapter";
 import { createAuthenticatedFetchInit } from "../runtime/request-auth";
 import { isNavigationAllowed } from "../navigation/nav-whitelist";
+import { navigateAndConfirm } from "../ui-runtime/navigationCommand";
 import { useChatStore } from "../stores/chat";
 import { useExtensionUIStore } from "../stores/extensionUI";
 import { browserClientPluginRuntime, type BrowserDeclarativeClientPackage } from "../ui-runtime/clientPluginRuntime";
@@ -437,16 +438,30 @@ return null;
     });
   }
 
-  function handleNavigate(event: MessageEvent) {
+  async function handleNavigate(event: MessageEvent) {
     const envelope = parseEnvelope(event);
     if (!envelope || !envelope.payload) return;
     if (!shouldProcess(envelope)) return;
-    const target = envelope.payload.target as string;
-    if (target && isNavigationAllowed(target, router)) {
-      router.push(target).catch((error) => {
-  console.error("[original-error]", error);
-// ignore navigation errors
+    const target = String(envelope.payload.target ?? "");
+    let route = "";
+    let failure = "";
+    try {
+      route = await navigateAndConfirm(router, target);
+    } catch (error) {
+      failure = originalErrorText(error);
+    }
+    try {
+      const path = "/api/extensions/ui/navigation-response";
+      const url = await resolveApiUrl(path);
+      const init = await createAuthenticatedFetchInit(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId: envelope.requestId, hostClientId: envelope.hostClientId, hostSessionId: envelope.hostSessionId, route, error: failure }),
       });
+      const response = await fetch(url, init);
+      if (!response.ok) throw new Error(`navigation response failed (${response.status}): ${await response.text()}`);
+    } catch (error) {
+      ElNotification({ title: "导航回执发送失败", message: `${failure}\n${originalErrorText(error)}`, type: "error", duration: 0 });
     }
   }
 
@@ -652,7 +667,7 @@ return null;
         handleNotify(event);
         break;
       case "ui_navigate":
-        handleNavigate(event);
+        void handleNavigate(event);
         break;
       case "ui_dialog":
         handleDialog(event);

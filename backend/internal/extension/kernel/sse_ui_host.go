@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/u-ai/backend/internal/timeoutpolicy"
 	"sort"
@@ -34,6 +35,17 @@ type pendingDialog struct {
 type pendingDirectoryPick struct {
 	resultCh      chan string
 	errCh         chan error
+	hostClientID  string
+	hostSessionID string
+}
+
+type navigationResponse struct {
+	route string
+	err   string
+}
+
+type pendingNavigation struct {
+	response      chan navigationResponse
 	hostClientID  string
 	hostSessionID string
 }
@@ -80,6 +92,7 @@ type SSEUIHostNotifier struct {
 	mu                           sync.Mutex
 	pendingDialogs               map[string]*pendingDialog
 	pendingDirectoryPicks        map[string]*pendingDirectoryPick
+	pendingNavigations           map[string]*pendingNavigation
 	pendingClientRuntimeCommands map[string]*pendingClientRuntimeCommand
 	clientRuntimeSessions        map[string]*clientRuntimeSessionState
 	clientRuntimeDB              *sql.DB
@@ -91,6 +104,7 @@ func NewSSEUIHostNotifier(hub *sse.Hub, registry *host_registry.Registry) *SSEUI
 		hostRegistry:                 registry,
 		pendingDialogs:               make(map[string]*pendingDialog),
 		pendingDirectoryPicks:        make(map[string]*pendingDirectoryPick),
+		pendingNavigations:           make(map[string]*pendingNavigation),
 		pendingClientRuntimeCommands: make(map[string]*pendingClientRuntimeCommand),
 		clientRuntimeSessions:        make(map[string]*clientRuntimeSessionState),
 	}
@@ -182,26 +196,102 @@ func (n *SSEUIHostNotifier) Dialog(ctx context.Context, extensionID string, dial
 	}
 }
 
-func (n *SSEUIHostNotifier) Navigate(ctx context.Context, extensionID string, target string) error {
+type navigationOutcomeUnknown struct{ cause error }
+
+func (e navigationOutcomeUnknown) Error() string                  { return e.cause.Error() }
+func (e navigationOutcomeUnknown) Unwrap() error                  { return e.cause }
+func (e navigationOutcomeUnknown) NavigationOutcomeUnknown() bool { return true }
+
+func (n *SSEUIHostNotifier) Navigate(ctx context.Context, extensionID string, target string) (NavigationReceipt, error) {
 	if n.hostRegistry == nil {
-		return ErrNavigationHostUnavailable
+		return NavigationReceipt{}, ErrNavigationHostUnavailable
 	}
-	host, err := n.hostRegistry.FindTargetHostString(ctx, uiHostSpaceID(ctx), host_registry.EndpointFeatureUINavigate, "", "")
+	actor, ok := auth.FromContext(ctx)
+	if !ok || actor == nil || actor.SpaceID == "" || actor.DeviceID == "" {
+		return NavigationReceipt{}, fmt.Errorf("%w: authenticated target device is unavailable", ErrNavigationHostUnavailable)
+	}
+	switch actor.PrincipalType {
+	case auth.PrincipalLocalUI, auth.PrincipalTrustedDevice, auth.PrincipalDeviceRuntime:
+	default:
+		return NavigationReceipt{}, fmt.Errorf("%w: navigation requires an authenticated device principal", ErrNavigationHostUnavailable)
+	}
+	if n.hub == nil {
+		return NavigationReceipt{}, ErrNavigationHostUnavailable
+	}
+	hosts, err := n.hostRegistry.ListReadyHostsString(ctx, actor.SpaceID.String(), host_registry.EndpointFeatureUINavigate)
 	if err != nil {
-		return err
+		return NavigationReceipt{}, err
 	}
-	if host == nil || n.hub == nil || !n.hub.ClientExists(host.HostClientID) {
-		return ErrNavigationHostUnavailable
+	var host *host_registry.RuntimeEntry
+	for _, candidate := range hosts {
+		if candidate == nil || candidate.DeviceID != actor.DeviceID || !n.hub.ClientExists(candidate.HostClientID) {
+			continue
+		}
+		if host != nil {
+			return NavigationReceipt{}, fmt.Errorf("%w: multiple active UI host sessions for device %s", ErrNavigationHostUnavailable, actor.DeviceID)
+		}
+		host = candidate
+	}
+	if host == nil {
+		return NavigationReceipt{}, ErrNavigationHostUnavailable
 	}
 	payload := map[string]interface{}{
 		"target": target,
 	}
-	envelope := NewSSEEventEnvelope("ui_navigate", extensionID, payload, defaultEventTTL)
+	envelope := NewSSEEventEnvelope("ui_navigate", extensionID, payload, clientRuntimeCommandTimeout)
+	pending := &pendingNavigation{response: make(chan navigationResponse, 1), hostClientID: host.HostClientID, hostSessionID: host.HostSessionID}
+	n.mu.Lock()
+	n.pendingNavigations[envelope.RequestID] = pending
+	n.mu.Unlock()
+	defer func() {
+		n.mu.Lock()
+		delete(n.pendingNavigations, envelope.RequestID)
+		n.mu.Unlock()
+	}()
 	envelopeMap := envelope.ToMap()
 	envelopeMap["hostClientId"] = host.HostClientID
 	envelopeMap["hostSessionId"] = host.HostSessionID
 	n.hub.SendToClient(host.HostClientID, "ui_navigate", envelopeMap)
-	return nil
+	timer := time.NewTimer(timeoutpolicy.Bounded(clientRuntimeCommandTimeout))
+	defer timer.Stop()
+	select {
+	case response := <-pending.response:
+		if response.err != "" {
+			return NavigationReceipt{}, navigationOutcomeUnknown{cause: errors.New(response.err)}
+		}
+		if response.route != target {
+			return NavigationReceipt{}, navigationOutcomeUnknown{cause: fmt.Errorf("ui_host: navigation target %q was not confirmed; actual route %q", target, response.route)}
+		}
+		return NavigationReceipt{RequestID: envelope.RequestID, DeviceID: host.DeviceID.String(), HostClientID: host.HostClientID, HostSessionID: host.HostSessionID, Route: response.route}, nil
+	case <-timer.C:
+		return NavigationReceipt{}, navigationOutcomeUnknown{cause: fmt.Errorf("ui_host: navigation outcome unknown: request %s timed out", envelope.RequestID)}
+	case <-ctx.Done():
+		return NavigationReceipt{}, navigationOutcomeUnknown{cause: fmt.Errorf("ui_host: navigation outcome unknown for request %s: %w", envelope.RequestID, ctx.Err())}
+	}
+}
+
+func (n *SSEUIHostNotifier) NavigateOriginatingUI(ctx context.Context, target string) (map[string]interface{}, error) {
+	receipt, err := n.Navigate(ctx, "com.amitia.builtin.uiagent", target)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{"requestId": receipt.RequestID, "deviceId": receipt.DeviceID, "hostClientId": receipt.HostClientID, "hostSessionId": receipt.HostSessionID, "route": receipt.Route}, nil
+}
+
+func (n *SSEUIHostNotifier) ResolveNavigationWithHost(requestID, hostClientID, hostSessionID, route, responseError string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	pending, ok := n.pendingNavigations[requestID]
+	if !ok || pending.hostClientID != hostClientID || pending.hostSessionID != hostSessionID {
+		return false
+	}
+	select {
+	case pending.response <- navigationResponse{route: route, err: responseError}:
+		delete(n.pendingNavigations, requestID)
+		return true
+	default:
+		return false
+	}
 }
 
 func (n *SSEUIHostNotifier) PickDirectory(ctx context.Context, extensionID string, requestID string, title string, startPath string) (string, error) {

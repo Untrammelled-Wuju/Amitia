@@ -39,16 +39,17 @@ type SettingPlan struct {
 }
 
 type SettingApplyResult struct {
-	Key              string
-	PreviousValue    string
-	PreviousRevision int64
-	Value            string
-	Revision         int64
-	Changed          bool
+	Key              string `json:"key"`
+	PreviousValue    string `json:"previousValue"`
+	PreviousRevision int64  `json:"previousRevision"`
+	Value            string `json:"value"`
+	Revision         int64  `json:"revision"`
+	Changed          bool   `json:"changed"`
+	WriteStatus      string `json:"writeStatus"`
 }
 
 func ApplySettingPlan(ctx context.Context, store SettingCASStore, plan SettingPlan) (SettingApplyResult, error) {
-	result := SettingApplyResult{Key: plan.Key}
+	result := SettingApplyResult{Key: plan.Key, WriteStatus: "not_applied"}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -79,10 +80,18 @@ func ApplySettingPlan(ctx context.Context, store SettingCASStore, plan SettingPl
 		result.Changed = false
 		return result, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	result.Value = plan.TargetValue
+	result.WriteStatus = "unknown"
 	newRevision, err := store.SetWithCAS(plan.Key, plan.TargetValue, currentRevision)
 	if err != nil {
 		return result, fmt.Errorf("system: write setting %q: %w", plan.Key, err)
 	}
+	result.Revision = newRevision
+	result.Changed = true
+	result.WriteStatus = "applied_unverified"
 	readback, readbackRevision, err := store.Get(plan.Key)
 	if err != nil {
 		return result, fmt.Errorf("system: read back setting %q: %w", plan.Key, err)
@@ -96,5 +105,6 @@ func ApplySettingPlan(ctx context.Context, store SettingCASStore, plan SettingPl
 	result.Value = readback
 	result.Revision = readbackRevision
 	result.Changed = true
+	result.WriteStatus = "verified"
 	return result, nil
 }

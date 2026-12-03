@@ -113,18 +113,26 @@ func (s *ProviderInvocationService) Invoke(
 		result.Output = execResult.Structured
 		return result, nil
 	case ToolResultStatusFailed:
-		return result, fmt.Errorf("provider invocation: execution failed for capability %s: %s", request.CapabilityID, execResult.Error.Message)
+		return result, providerOperationResultError(request.CapabilityID, execResult.Status, execResult.Error)
 	case ToolResultStatusCancelled:
-		return result, fmt.Errorf("provider invocation: execution cancelled for capability %s", request.CapabilityID)
+		return result, providerOperationResultError(request.CapabilityID, execResult.Status, execResult.Error)
 	case ToolResultStatusTimedOut:
-		return result, fmt.Errorf("provider invocation: execution timed out for capability %s", request.CapabilityID)
+		return result, providerOperationResultError(request.CapabilityID, execResult.Status, execResult.Error)
+	case ToolResultStatusUnknown:
+		return result, providerOperationResultError(request.CapabilityID, execResult.Status, execResult.Error)
 	default:
 		if execResult.Error != nil {
 			return result, fmt.Errorf("provider invocation: execution error for capability %s: %s", request.CapabilityID, execResult.Error.Message)
 		}
-		result.Output = execResult.Structured
-		return result, nil
+		return result, fmt.Errorf("provider invocation: invalid execution status %q for capability %s", execResult.Status, request.CapabilityID)
 	}
+}
+
+func providerOperationResultError(id CapabilityID, status ToolResultStatus, cause *ToolError) error {
+	if cause != nil {
+		return fmt.Errorf("provider invocation: execution %s for capability %s: %w", status, id, cause)
+	}
+	return fmt.Errorf("provider invocation: execution %s for capability %s", status, id)
 }
 
 func (s *ProviderInvocationService) InvokeLocal(

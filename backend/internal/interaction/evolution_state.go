@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+
+	"gorm.io/gorm"
 )
 
 type EvolutionActor string
@@ -116,11 +118,20 @@ func ValidEvolutionTransitions(from EvolutionState) []EvolutionState {
 
 type EvolutionStore struct {
 	mu         sync.RWMutex
+	db         *gorm.DB
 	candidates map[string]EvolutionCandidate
+	goals      map[string]EvolutionGoal
+	goalByReq  map[string]string
+	trials     []EvolutionTrialTrace
 }
 
 func NewEvolutionStore() *EvolutionStore {
-	return &EvolutionStore{candidates: map[string]EvolutionCandidate{}}
+	return &EvolutionStore{
+		candidates: map[string]EvolutionCandidate{},
+		goals:      map[string]EvolutionGoal{},
+		goalByReq:  map[string]string{},
+		trials:     []EvolutionTrialTrace{},
+	}
 }
 
 func (s *EvolutionStore) Add(candidate EvolutionCandidate) error {
@@ -143,6 +154,11 @@ func (s *EvolutionStore) Add(candidate EvolutionCandidate) error {
 	}
 	if _, ok := s.candidates[candidate.ID]; ok {
 		return fmt.Errorf("%w: 候选 %s 已存在", ErrEvolutionVersion, candidate.ID)
+	}
+	if s.db != nil {
+		if err := s.persistCandidateLocked(candidate); err != nil {
+			return err
+		}
 	}
 	s.candidates[candidate.ID] = candidate
 	return nil
@@ -192,6 +208,11 @@ func (s *EvolutionStore) TransitionCAS(id string, expectedRevision int64, target
 	next := candidate
 	next.State = target
 	next.Revision = candidate.Revision + 1
+	if s.db != nil {
+		if err := s.transitionCandidateCASLocked(candidate, next); err != nil {
+			return candidate, err
+		}
+	}
 	s.candidates[id] = next
 	return next, nil
 }
