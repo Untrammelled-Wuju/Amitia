@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/u-ai/backend/internal/conversationstream"
@@ -314,4 +315,81 @@ func publishRuntime(ctx context.Context, inference Inference, event Event) error
 	}
 	_, err := ownedRuntimeManager.Publish(ctx, conversationstream.AgentUIEvent{ConversationID: RuntimeKey(inference.Scope, inference.ConversationID), RequestID: inference.Scope.RequestID, TurnID: inference.Scope.TurnID, ExecutionID: inference.Scope.ExecutionID, BlockID: blockID, CallID: call, Type: typeName, Status: status, Payload: payload}, false)
 	return err
+}
+
+type OwnedToolExecutionRecord struct {
+	RequestID  string `json:"requestId,omitempty"`
+	TurnStatus string `json:"turnStatus,omitempty"`
+	ToolName   string `json:"toolName"`
+	Status     string `json:"status"`
+	Arguments  string `json:"arguments,omitempty"`
+	Result     string `json:"result,omitempty"`
+	ErrorCode  string `json:"errorCode,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+}
+
+func OwnedCheckpointToolExecutions(resources []coordination.Resource, conversationID string) []OwnedToolExecutionRecord {
+	conversationID = strings.TrimSpace(conversationID)
+	type checkpointEntry struct {
+		updatedAt string
+		requestID string
+		saved     checkpoint
+	}
+	entries := make([]checkpointEntry, 0)
+	for _, row := range resources {
+		if row.Deleted || row.Kind != "checkpoint" || !strings.HasPrefix(row.ID, "turn/") {
+			continue
+		}
+		var saved checkpoint
+		if json.Unmarshal(row.Body, &saved) != nil || saved.Runtime == nil || len(saved.Runtime.Blocks) == 0 {
+			continue
+		}
+		if conversationID != "" && saved.ConversationID != conversationID {
+			continue
+		}
+		updatedAt := row.UpdatedAt
+		if updatedAt == "" {
+			updatedAt = saved.Runtime.StartedAt
+		}
+		entries = append(entries, checkpointEntry{
+			updatedAt: updatedAt,
+			requestID: strings.TrimPrefix(row.ID, "turn/"),
+			saved:     saved,
+		})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].updatedAt != entries[j].updatedAt {
+			return entries[i].updatedAt < entries[j].updatedAt
+		}
+		return entries[i].requestID < entries[j].requestID
+	})
+	records := make([]OwnedToolExecutionRecord, 0)
+	for _, entry := range entries {
+		blocks := append([]conversationstream.BlockState(nil), entry.saved.Runtime.Blocks...)
+		sort.SliceStable(blocks, func(i, j int) bool { return blocks[i].BlockSequence < blocks[j].BlockSequence })
+		for _, block := range blocks {
+			if block.Type != "tool_call" {
+				continue
+			}
+			toolName, _ := block.Payload["toolName"].(string)
+			toolName = strings.TrimSpace(toolName)
+			if toolName == "" {
+				continue
+			}
+			arguments, _ := block.Payload["arguments"].(string)
+			result, _ := block.Payload["result"].(string)
+			errorCode, _ := block.Payload["errorCode"].(string)
+			records = append(records, OwnedToolExecutionRecord{
+				RequestID:  entry.requestID,
+				TurnStatus: entry.saved.Status,
+				ToolName:   toolName,
+				Status:     block.Status,
+				Arguments:  arguments,
+				Result:     result,
+				ErrorCode:  errorCode,
+				UpdatedAt:  entry.updatedAt,
+			})
+		}
+	}
+	return records
 }

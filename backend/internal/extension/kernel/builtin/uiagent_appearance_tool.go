@@ -86,7 +86,7 @@ func UIAgentAppearanceToolDefinition() capability.ToolDefinition {
 		HasSideEffects: true,
 		Idempotent:     false,
 		Retryable:      false,
-		TimeoutMS:      30000,
+		TimeoutMS:      360000,
 		Enabled:        true,
 		Compatible:     true,
 		ToolVersion: capability.ToolVersion{
@@ -95,11 +95,14 @@ func UIAgentAppearanceToolDefinition() capability.ToolDefinition {
 		},
 		ModelExposure: capability.ModelExposureRule{
 			ExposedByDefault: true,
-			Categories:       []string{"ui", "style", "appearance"},
+			Categories:       []string{"ui", "style", "appearance", "界面", "样式", "外观", "颜色", "主题", "字体", "输入框", "背景", "修改"},
 			Priority:         78,
 		},
+		Metadata: map[string]interface{}{
+			"keywords": []string{"ui", "style", "appearance", "theme", "color", "font", "background", "composer", "界面", "样式", "外观", "颜色", "主题", "字体", "输入框", "背景", "透明", "圆角", "修改", "还原", "撤销", "恢复"},
+		},
 		ExecutionPolicy: capability.ToolExecutionPolicy{
-			Timeout:          30 * time.Second,
+			Timeout:          6 * time.Minute,
 			MaxConcurrency:   1,
 			Idempotent:       false,
 			ApprovalRequired: false,

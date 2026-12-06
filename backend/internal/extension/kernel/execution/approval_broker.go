@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -15,17 +16,19 @@ import (
 type ApprovalStatus string
 
 const (
-	ApprovalStatusPending  ApprovalStatus = "pending"
-	ApprovalStatusApproved ApprovalStatus = "approved"
-	ApprovalStatusDenied   ApprovalStatus = "denied"
-	ApprovalStatusExpired  ApprovalStatus = "expired"
+	ApprovalStatusPending   ApprovalStatus = "pending"
+	ApprovalStatusApproved  ApprovalStatus = "approved"
+	ApprovalStatusDenied    ApprovalStatus = "denied"
+	ApprovalStatusCancelled ApprovalStatus = "cancelled"
+	ApprovalStatusExpired   ApprovalStatus = "expired"
 )
 
 type ApprovalRequest struct {
-	RuntimeKey     string         `json:"-"`
-	ID             string         `json:"id"`
-	SpaceID        string         `json:"-"`
-	AgentID        string         `json:"agentId,omitempty"`
+	RuntimeKey      string         `json:"-"`
+	ID              string         `json:"id"`
+	SpaceID         string         `json:"-"`
+	ResourceOwnerID string         `json:"resourceOwnerId,omitempty"`
+	AgentID         string         `json:"agentId,omitempty"`
 	TeamID         string         `json:"teamId,omitempty"`
 	CharacterID    string         `json:"characterId,omitempty"`
 	ConversationID string         `json:"conversationId"`
@@ -180,13 +183,17 @@ func (b *ApprovalBroker) Await(ctx context.Context, request ApprovalRequest, tim
 	case approved := <-entry.decision:
 		return approved, nil
 	case <-ctx.Done():
-		if err := b.expire(request.ID); err != nil {
-			return false, err
+		status := ApprovalStatusCancelled
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			status = ApprovalStatusExpired
+		}
+		if err := b.resolveSystem(request.ID, status); err != nil {
+			return false, errors.Join(ctx.Err(), err)
 		}
 		return false, ctx.Err()
 	case <-timer.C:
-		if err := b.expire(request.ID); err != nil {
-			return false, err
+		if err := b.resolveSystem(request.ID, ApprovalStatusExpired); err != nil {
+			return false, errors.Join(context.DeadlineExceeded, err)
 		}
 		return false, context.DeadlineExceeded
 	}
@@ -296,7 +303,7 @@ func (b *ApprovalBroker) HasPending(id string) bool {
 	return ok && entry != nil && !entry.resolved
 }
 
-func (b *ApprovalBroker) expire(id string) error {
+func (b *ApprovalBroker) resolveSystem(id string, status ApprovalStatus) error {
 	if b == nil {
 		return fmt.Errorf("approval broker unavailable")
 	}
@@ -307,7 +314,7 @@ func (b *ApprovalBroker) expire(id string) error {
 		return nil
 	}
 	request := entry.value
-	request.Status = ApprovalStatusExpired
+	request.Status = status
 	request.ResolvedByType = "system"
 	request.ResolvedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	entry.resolved = true
@@ -318,7 +325,7 @@ func (b *ApprovalBroker) expire(id string) error {
 	b.mu.Unlock()
 	if persistence != nil {
 		persisted := request
-		persisted.Status = ApprovalStatusExpired
+		persisted.Status = status
 		if err := persistence.SaveApprovalResolution(context.Background(), persisted, ApprovalActor{PrincipalType: "system"}); err != nil {
 			return err
 		}

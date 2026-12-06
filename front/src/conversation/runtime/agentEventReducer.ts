@@ -243,7 +243,7 @@ export class AgentEventReducer {
         (turn.requestId && event.requestId && turn.requestId !== event.requestId) ||
         (turn.executionId && event.executionId && turn.executionId !== event.executionId)) return "stale";
 
-    if (["turn.queued", "turn.started", "turn.waiting", "turn.cancelling", "turn.steered", "approval.requested", "approval.approved", "approval.denied", "approval.expired"].includes(type)) {
+    if (["turn.queued", "turn.started", "turn.waiting", "turn.cancelling", "turn.steered", "approval.requested", "approval.approved", "approval.denied", "approval.cancelled", "approval.expired"].includes(type)) {
       if (isTerminalTurn(turn.status)) return "stale";
       let nextStatus = normalizedTurnStatus(event.status || turn.status);
       if (type === "turn.queued") nextStatus = "queued";
@@ -251,7 +251,7 @@ export class AgentEventReducer {
       if (type === "turn.waiting") nextStatus = normalizedTurnStatus(event.status || "needs_reconciliation");
       if (type === "turn.cancelling") nextStatus = "cancelling";
       if (type === "approval.requested") nextStatus = "waiting_approval";
-      if (type === "approval.approved" || type === "approval.denied" || type === "approval.expired") nextStatus = "running";
+      if (type === "approval.approved" || type === "approval.denied" || type === "approval.cancelled" || type === "approval.expired") nextStatus = "running";
       turn = {
         ...turn,
         requestId: event.requestId || turn.requestId,

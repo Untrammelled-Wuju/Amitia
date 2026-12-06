@@ -97,6 +97,44 @@ type ChatAttachmentRead struct {
 	Length         int64  `json:"length"`
 }
 
+func ChatAttachmentFromMessage(message Resource, conversationID, artifactID string) (ChatAttachmentReference, error) {
+	var document struct {
+		ConversationID string                    `json:"conversationId"`
+		ExecutionScope ExecutionScope            `json:"executionScope"`
+		Attachments    []ChatAttachmentReference `json:"attachments"`
+	}
+	if err := json.Unmarshal(message.Body, &document); err != nil {
+		return ChatAttachmentReference{}, fmt.Errorf("decode attachment message: %w", err)
+	}
+	if document.ConversationID != conversationID {
+		return ChatAttachmentReference{}, fmt.Errorf("attachment conversation does not match message: %w", ErrWrongOwner)
+	}
+	if document.ExecutionScope.ResourceOwnerID != message.OwnerID || document.ExecutionScope.InitiatorDeviceID == "" {
+		return ChatAttachmentReference{}, fmt.Errorf("attachment message execution scope does not match owner: %w", ErrWrongOwner)
+	}
+	var reference ChatAttachmentReference
+	found := false
+	for _, item := range document.Attachments {
+		if item.ArtifactID != artifactID {
+			continue
+		}
+		if found {
+			return ChatAttachmentReference{}, fmt.Errorf("duplicate attachment reference: %w", ErrWrongOwner)
+		}
+		reference, found = item, true
+	}
+	if !found {
+		return ChatAttachmentReference{}, fmt.Errorf("attachment is not referenced by message: %w", ErrWrongOwner)
+	}
+	if err := reference.Validate(); err != nil {
+		return ChatAttachmentReference{}, fmt.Errorf("attachment message reference is invalid: %w", err)
+	}
+	if reference.OwnerDeviceID != document.ExecutionScope.InitiatorDeviceID {
+		return ChatAttachmentReference{}, fmt.Errorf("attachment uploader does not match message initiator: %w", ErrWrongOwner)
+	}
+	return reference, nil
+}
+
 type ChatAttachmentChunk struct {
 	ArtifactID string `json:"artifactId"`
 	Digest     string `json:"digest"`

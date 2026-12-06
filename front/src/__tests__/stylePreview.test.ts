@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   StylePreviewError,
-  commitStylePreview,
   diffStyleState,
   previewStyleCommand,
   validateStyleCommand,
@@ -110,19 +109,6 @@ describe("布局预览与差异", () => {
 
   it("无差异的命令被拒绝", () => {
     expect(codeOf(() => previewStyleCommand("apply", 3, { palette: { primary: "#112233" } }, current()))).toBe("empty_command");
-  });
-
-  it("提交成功返回补丁且不改动预览对象", () => {
-    const preview = previewStyleCommand("apply", 3, { layout: { radius: 8 } }, current());
-    const commit = commitStylePreview(preview, 3);
-    expect(commit.revision).toBe(4);
-    expect(commit.patch.layout).toEqual({ radius: 8 });
-    expect(preview.patch.layout).toEqual({ radius: 8 });
-  });
-
-  it("提交时 revision 已变化则冲突", () => {
-    const preview = previewStyleCommand("apply", 3, { layout: { radius: 8 } }, current());
-    expect(codeOf(() => commitStylePreview(preview, 4))).toBe("revision_conflict");
   });
 
   it("部分重置只移除匹配规则", () => {

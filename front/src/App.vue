@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <div class="desktop-stage">
       <UpdateDialog />
       <RuntimeRecoveryBanner />
-      <AgentApprovalGuard />
+      <OperationApprovalDialog />
       <PrivacyConsent v-if="!isPublicPage && !renderError" />
       <NotFoundView v-if="renderError" :error="capturedError" />
       <div v-else class="workspace-root">
@@ -38,7 +38,7 @@ import { apiClient } from "./ui-index";
 import PrivacyConsent from "./components/PrivacyConsent.vue";
 import UpdateDialog from "./components/UpdateDialog.vue";
 import RuntimeRecoveryBanner from "./components/RuntimeRecoveryBanner.vue";
-import AgentApprovalGuard from "./components/AgentApprovalGuard.vue";
+import OperationApprovalDialog from "./components/OperationApprovalDialog.vue";
 import DesktopTitleBar from "./components/DesktopTitleBar.vue";
 import { useTheme } from "./ui-index";
 import { isDesktopShell } from "./runtime/runtime-capabilities";

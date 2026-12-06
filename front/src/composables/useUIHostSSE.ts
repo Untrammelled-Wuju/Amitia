@@ -10,7 +10,6 @@ import { useExtensionUIStore } from "../stores/extensionUI";
 import { browserClientPluginRuntime, type BrowserDeclarativeClientPackage } from "../ui-runtime/clientPluginRuntime";
 import { resolveUIHostDeviceId } from "../ui-runtime/deviceIdentity";
 import { executeStyleCommand } from "../ui-runtime/styleCommand";
-import { useStyleCommandApprovalStore, type StyleApprovalRequest } from "../stores/styleCommandApproval";
 import { resolveHostEnvironment } from "./useHostEnvironment";
 import { deliverScheduledBrowserNotification, registerScheduledBrowserEndpoint, type ScheduledBrowserEnvelope } from '../runtime/scheduled-notifications';
 import { reportNotificationPresence } from "../runtime/device-notifications";
@@ -43,7 +42,6 @@ const DEDUP_MAX_SIZE = 200;
 
 export function useUIHostSSE(connected?: Ref<boolean>) {
   const router = useRouter();
-  const styleApproval = useStyleCommandApprovalStore();
   let abortController: AbortController | null = null;
   let connectionVersion = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -371,26 +369,6 @@ return false;
     try {
       const expiresAt = Date.parse(envelope.expiresAt ?? "");
       if (!Number.isFinite(expiresAt)) throw new Error(`invalid style command expiresAt: ${String(envelope.expiresAt)}`);
-      if ((action === "apply" || action === "reset" || action === "undo") && expectedRevision > 0) {
-        const preview = await executeStyleCommand("preview", expectedRevision, changes, action, expiresAt);
-        const decision = await styleApproval.request({
-          preview: {
-            patch: preview.patch as StyleApprovalRequest["preview"]["patch"],
-            rules: preview.rules as StyleApprovalRequest["preview"]["rules"],
-            expectedUiRevision: preview.expectedUiRevision as number,
-            diff: preview.diff as StyleApprovalRequest["preview"]["diff"],
-          },
-          expectedRevision,
-          expiresAt,
-        });
-        if (!decision.approved) {
-          const message = originalErrorText(decision.error);
-          await sendClientRuntimeResponse(commandId, payloadHostClientId, payloadHostSessionId, {}, message);
-          return;
-        }
-        await sendClientRuntimeResponse(commandId, payloadHostClientId, payloadHostSessionId, decision.result ?? {});
-        return;
-      }
       const result = await executeStyleCommand(action, expectedRevision, changes, "apply", expiresAt);
       await sendClientRuntimeResponse(
         commandId,

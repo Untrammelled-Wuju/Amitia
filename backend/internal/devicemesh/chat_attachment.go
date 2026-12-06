@@ -79,38 +79,49 @@ func (rt *Runtime) ChatAttachmentReference(ctx context.Context, scope coordinati
 	if err != nil {
 		return coordination.ChatAttachmentReference{}, fmt.Errorf("read attachment message: %w", err)
 	}
-	if message == nil || message.Deleted || message.OwnerID != scope.ResourceOwnerID {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("attachment message is unavailable: %w", coordination.ErrWrongOwner)
-	}
-	var document struct {
-		ConversationID string                                 `json:"conversationId"`
-		Attachments    []coordination.ChatAttachmentReference `json:"attachments"`
-	}
-	if err := json.Unmarshal(message.Body, &document); err != nil {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("decode attachment message: %w", err)
-	}
-	if document.ConversationID != conversationID {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("attachment conversation does not match message: %w", coordination.ErrWrongOwner)
-	}
-	var reference coordination.ChatAttachmentReference
-	found := false
-	for _, item := range document.Attachments {
-		if item.ArtifactID != artifactID {
-			continue
+	messageConversationID := conversationID
+	if message == nil && scope.Coordinated && scope.ResourceOwnerID == scope.CoreID && scope.TargetDeviceID != scope.CoreID {
+		conversation, lookupErr := rt.Resource(ctx, scope, "conversation", conversationID)
+		if lookupErr != nil {
+			return coordination.ChatAttachmentReference{}, fmt.Errorf("read attachment continuation: %w", lookupErr)
 		}
-		if found {
-			return coordination.ChatAttachmentReference{}, fmt.Errorf("duplicate attachment reference: %w", coordination.ErrWrongOwner)
+		if conversation != nil && !conversation.Deleted {
+			var current struct {
+				Origin *struct {
+					OwnerID string `json:"ownerId"`
+					ID      string `json:"id"`
+				} `json:"conversationOrigin"`
+			}
+			if err := json.Unmarshal(conversation.Body, &current); err != nil {
+				return coordination.ChatAttachmentReference{}, fmt.Errorf("decode attachment continuation: %w", err)
+			}
+			if current.Origin != nil && current.Origin.OwnerID == scope.TargetDeviceID && current.Origin.ID != "" {
+				history, historyErr := rt.HistoricalSnapshot(ctx, scope, coordination.DataQuery{ConversationID: current.Origin.ID, ResourceKind: "message", ResourceID: messageID, Limit: 1})
+				if historyErr != nil {
+					return coordination.ChatAttachmentReference{}, fmt.Errorf("read historical attachment message: %w", historyErr)
+				}
+				if history != nil && history.OwnerID == current.Origin.OwnerID {
+					for i := range history.Resources {
+						candidate := &history.Resources[i]
+						if candidate.Kind == "message" && candidate.ID == messageID && candidate.OwnerID == history.OwnerID {
+							message = candidate
+							messageConversationID = current.Origin.ID
+							break
+						}
+					}
+				}
+			}
 		}
-		reference, found = item, true
 	}
-	if !found {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("attachment is not referenced by message: %w", coordination.ErrWrongOwner)
+	if message == nil {
+		return coordination.ChatAttachmentReference{}, fmt.Errorf("attachment message is unavailable: %w; message not found in authorized conversation %q for resource owner %q, message %q", coordination.ErrWrongOwner, conversationID, scope.ResourceOwnerID, messageID)
 	}
-	if err := reference.Validate(); err != nil {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("attachment message reference is invalid: %w", err)
+	if message.Deleted {
+		return coordination.ChatAttachmentReference{}, fmt.Errorf("attachment message is unavailable: %w; message %q is deleted", coordination.ErrWrongOwner, messageID)
 	}
-	if reference.OwnerDeviceID != message.OwnerID {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("attachment uploader does not own message: %w", coordination.ErrWrongOwner)
+	reference, err := coordination.ChatAttachmentFromMessage(*message, messageConversationID, artifactID)
+	if err != nil {
+		return coordination.ChatAttachmentReference{}, err
 	}
 	if err := rt.validateDataRoute(ctx, scope); err != nil {
 		return coordination.ChatAttachmentReference{}, err

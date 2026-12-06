@@ -11,6 +11,7 @@ import (
 	_ "github.com/glebarez/sqlite"
 	"github.com/u-ai/backend/internal/attention"
 	"github.com/u-ai/backend/internal/extension/kernel"
+	"github.com/u-ai/backend/internal/extension/kernel/execution"
 	"github.com/u-ai/backend/internal/extension/kernel/observability"
 	ksqlite "github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/workflow"
@@ -59,9 +60,54 @@ func TestCollectAttentionItemsIncludesFailedAutomations(t *testing.T) {
 		t.Fatalf("items=%+v", items)
 	}
 	item := items[0]
-	if item.Kind != "automation_failed" || !item.RequiresAction || item.WorkflowRunID != run.ExecutionID || item.WorkflowID != run.WorkflowID || item.ConversationID != "conversation-a" || !strings.Contains(item.Route, "runId=workflow-run-failed") {
+	if item.Kind != "automation_failed" || !item.RequiresAction || item.WorkflowRunID != run.ExecutionID || item.WorkflowID != run.WorkflowID || item.ConversationID != "meshconv1:device-a:conversation-a" || !strings.Contains(item.Route, "runId=workflow-run-failed") {
 		t.Fatalf("unexpected automation item: %+v", item)
 	}
+}
+
+func TestCollectAttentionItemsIncludesCanonicalAgentApprovalReference(t *testing.T) {
+	broker := execution.NewApprovalBroker()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = broker.Await(t.Context(), execution.ApprovalRequest{
+			SpaceID:         "space-a",
+			ResourceOwnerID: "device-owner",
+			CharacterID:     "char-1",
+			ConversationID:  "2484b16d-7452-5796-adc0-a7c76fb820dd",
+			TurnID:          "turn-1",
+			RequestID:       "req-1",
+			ToolName:        "uiagent.appearance",
+			RiskLevel:       "medium",
+		}, time.Minute)
+	}()
+	var pending []execution.ApprovalRequest
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		pending = broker.List("space-a", "")
+		if len(pending) == 1 {
+			break
+		}
+	}
+	if len(pending) != 1 {
+		t.Fatalf("expected 1 pending approval, got %d", len(pending))
+	}
+	services := &AppServices{KernelContainer: &kernel.Container{ApprovalBroker: broker}}
+	items, err := collectAttentionItems(context.Background(), services, "space-a", "device-other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items=%+v", items)
+	}
+	item := items[0]
+	wantConv := "meshconv1:device-owner:2484b16d-7452-5796-adc0-a7c76fb820dd"
+	if item.ConversationID != wantConv || item.RoleID != "char-1" || !strings.Contains(item.Route, "conversationId=meshconv1%3Adevice-owner%3A2484b16d-7452-5796-adc0-a7c76fb820dd") || !strings.Contains(item.Route, "characterId=char-1") {
+		t.Fatalf("unexpected agent approval item: %+v", item)
+	}
+	if err := broker.Resolve(pending[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	<-done
 }
 
 func attentionNotificationTestService(t *testing.T, shadow bool) (*attention.Service, *gorm.DB) {

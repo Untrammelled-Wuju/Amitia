@@ -165,11 +165,19 @@ func collectAttentionItems(ctx context.Context, services *AppServices, spaceID, 
 		for _, approval := range services.KernelContainer.ApprovalBroker.List(spaceID, "") {
 			expires, _ := time.Parse(time.RFC3339Nano, approval.ExpiresAt)
 			created, _ := time.Parse(time.RFC3339Nano, approval.CreatedAt)
+			conversationRef := ownedConversationReference(firstNonEmptyText(approval.ResourceOwnerID, deviceID), approval.ConversationID)
+			chatRoute := "/chat"
+			if conversationRef != "" {
+				chatRoute += "?conversationId=" + url.QueryEscape(conversationRef)
+				if strings.TrimSpace(approval.CharacterID) != "" {
+					chatRoute += "&characterId=" + url.QueryEscape(strings.TrimSpace(approval.CharacterID))
+				}
+			}
 			items = append(items, attention.Item{
 				ID: "agent-approval:" + approval.ID, Kind: "agent_approval", Decision: "pending", Priority: 100, RequiresAction: true,
 				Title: "工具执行需要批准", Summary: approval.ToolName, Reason: "敏感工具调用正在等待你的决定",
-				SpaceID: spaceID, ConversationID: approval.ConversationID, RequestID: approval.RequestID, ApprovalID: approval.ID, TurnID: approval.TurnID,
-				Route: "/chat?conversationId=" + approval.ConversationID, CreatedAt: created, ExpiresAt: &expires,
+				SpaceID: spaceID, RoleID: strings.TrimSpace(approval.CharacterID), ConversationID: conversationRef, RequestID: approval.RequestID, ApprovalID: approval.ID, TurnID: approval.TurnID,
+				Route: chatRoute, CreatedAt: created, ExpiresAt: &expires,
 				Payload: map[string]any{"toolName": approval.ToolName, "arguments": approval.Arguments, "riskLevel": approval.RiskLevel},
 			})
 		}
@@ -192,7 +200,7 @@ func collectAttentionItems(ctx context.Context, services *AppServices, spaceID, 
 			items = append(items, attention.Item{
 				ID: "task-approval:" + approval.ID, Kind: "task_approval", Decision: "pending", Priority: 98, RequiresAction: true,
 				Title: "设备任务需要批准", Summary: approval.Binding.Target.TaskID, Reason: "设备资源审批正在等待你的决定",
-				SpaceID: spaceID, RoleID: roleID, ConversationID: conversationID, RequestID: approval.Binding.Scope.RequestID, ApprovalID: approval.ID,
+				SpaceID: spaceID, RoleID: roleID, ConversationID: ownedConversationReference(deviceID, conversationID), RequestID: approval.Binding.Scope.RequestID, ApprovalID: approval.ID,
 				Route: "/kernel/tasks", CreatedAt: approval.CreatedAt, ExpiresAt: &expires,
 				Payload: map[string]any{"binding": approval.Binding, "revision": approval.Revision},
 			})
@@ -239,7 +247,7 @@ func collectAttentionItems(ctx context.Context, services *AppServices, spaceID, 
 						items = append(items, attention.Item{
 							ID: "continuity:" + document.Thread.ID, Kind: "continuity", Decision: string(document.Thread.Status), Priority: 85, RequiresAction: true,
 							Title: firstNonEmptyText(document.Thread.Title, "持续事项需要处理"), Summary: summary, Reason: "持续事项当前处于" + string(document.Thread.Status),
-							SpaceID: spaceID, RoleID: document.Thread.CharacterID, ConversationID: conversationID, ThreadID: document.Thread.ID, Route: "/continuity?threadId=" + document.Thread.ID,
+							SpaceID: spaceID, RoleID: document.Thread.CharacterID, ConversationID: ownedConversationReference(targetDevice, conversationID), ThreadID: document.Thread.ID, Route: "/continuity?threadId=" + document.Thread.ID,
 							CreatedAt: document.Thread.CreatedAt, Payload: map[string]any{"waits": document.Waits},
 						})
 					}
@@ -273,7 +281,7 @@ func collectAttentionItems(ctx context.Context, services *AppServices, spaceID, 
 			items = append(items, attention.Item{
 				ID: "task:" + ref.CoordinationID, Kind: kind, Decision: ref.Status, Priority: priority, RequiresAction: requiresAction,
 				Title: firstNonEmptyText(taskAttentionTitle(kind), "Agent 任务"), Summary: firstAssignmentObjective(ref), Reason: reason,
-				SpaceID: spaceID, RoleID: row.CharacterID, ConversationID: row.ConversationID, RequestID: row.RequestID,
+				SpaceID: spaceID, RoleID: row.CharacterID, ConversationID: ownedConversationReference(deviceID, row.ConversationID), RequestID: row.RequestID,
 				CoordinationID: ref.CoordinationID, Route: "/kernel/tasks", CreatedAt: row.UpdatedAt,
 				Payload: map[string]any{"interactionId": row.ID, "status": row.Status, "errorCode": row.ErrorCode, "errorMessage": row.ErrorMessage, "resultRef": row.ResultRef, "recovery": ref},
 			})
@@ -299,7 +307,7 @@ func collectAttentionItems(ctx context.Context, services *AppServices, spaceID, 
 				items = append(items, attention.Item{
 					ID: "automation:" + run.ExecutionID, Kind: kind, Decision: string(run.Status), Priority: priority, RequiresAction: true,
 					Title: title, Summary: summary, Reason: reason,
-					SpaceID: spaceID, RoleID: run.Context.CharacterID, ConversationID: run.Context.ConversationID,
+					SpaceID: spaceID, RoleID: run.Context.CharacterID, ConversationID: ownedConversationReference(firstNonEmptyText(run.Context.DeviceID, deviceID), run.Context.ConversationID),
 					RequestID: run.Context.InvocationID, WorkflowID: run.WorkflowID, WorkflowRunID: run.ExecutionID,
 					Route:     "/extensions/workflows/" + url.PathEscape(run.WorkflowID) + "?runId=" + url.QueryEscape(run.ExecutionID),
 					CreatedAt: run.UpdatedAt,
@@ -351,6 +359,29 @@ func firstNonEmptyText(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func ownedConversationReference(ownerID, conversationID string) string {
+	owner := strings.TrimSpace(ownerID)
+	id := strings.TrimSpace(conversationID)
+	if id == "" || strings.HasPrefix(id, "meshconv1:") || owner == "" {
+		return id
+	}
+	return "meshconv1:" + encodeURIComponent(owner) + ":" + encodeURIComponent(id)
+}
+
+func encodeURIComponent(value string) string {
+	var builder strings.Builder
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '-' || c == '_' || c == '.' || c == '!' || c == '~' || c == '*' || c == '\'' || c == '(' || c == ')' {
+			builder.WriteByte(c)
+		} else {
+			fmt.Fprintf(&builder, "%%%02X", c)
+		}
+	}
+	return builder.String()
 }
 
 func stringMetadata(metadata map[string]any, key string) string {

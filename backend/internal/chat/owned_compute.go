@@ -129,6 +129,9 @@ func ownedPromptContext(ctx context.Context, inference business.Inference, knowl
 		}
 		contextData["historicalDeviceData"] = historical
 	}
+	if recentTools := ownedRecentToolExecutions(inference); len(recentTools) > 0 {
+		contextData["recentToolExecutions"] = recentTools
+	}
 	encoded, err := json.Marshal(contextData)
 	if err != nil {
 		return nil, err
@@ -566,6 +569,47 @@ func (s *service) ExtractOwnedMemory(ctx context.Context, inference business.Inf
 		result.Items = append(result.Items, business.DerivedMemory{Kind: "vector", Key: item.Key, Body: encoded})
 	}
 	return result.Items, nil
+}
+
+func ownedRecentToolExecutions(inference business.Inference) []business.OwnedToolExecutionRecord {
+	records := make([]business.OwnedToolExecutionRecord, 0)
+	if inference.HistoricalSnapshot != nil {
+		records = append(records, business.OwnedCheckpointToolExecutions(inference.HistoricalSnapshot.Resources, inference.ConversationID)...)
+	}
+	records = append(records, business.OwnedCheckpointToolExecutions(inference.Snapshot.Resources, inference.ConversationID)...)
+	if len(records) == 0 {
+		return nil
+	}
+	const maxItems = 16
+	if len(records) > maxItems {
+		records = records[len(records)-maxItems:]
+	}
+	bounded := make([]business.OwnedToolExecutionRecord, 0, len(records))
+	totalRunes := 0
+	for i := len(records) - 1; i >= 0; i-- {
+		item := records[i]
+		item.Arguments = truncateRunes(item.Arguments, 240)
+		item.Result = truncateRunes(item.Result, 400)
+		size := len([]rune(item.ToolName)) + len([]rune(item.Arguments)) + len([]rune(item.Result)) + len([]rune(item.ErrorCode)) + 32
+		if len(bounded) > 0 && totalRunes+size > 3200 {
+			break
+		}
+		totalRunes += size
+		bounded = append(bounded, item)
+	}
+	for left, right := 0, len(bounded)-1; left < right; left, right = left+1, right-1 {
+		bounded[left], bounded[right] = bounded[right], bounded[left]
+	}
+	return bounded
+}
+
+func truncateRunes(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	if limit <= 0 || len([]rune(value)) <= limit {
+		return value
+	}
+	runes := []rune(value)
+	return string(runes[:limit]) + "…"
 }
 
 var _ business.Model = (*service)(nil)

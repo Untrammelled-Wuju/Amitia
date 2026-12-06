@@ -140,6 +140,9 @@ func resolveSavedChatAttachment(ctx context.Context, services *AppServices, core
 		RequestID:        uuid.NewString(),
 		HistoricalRoleID: target.HistoricalRoleID,
 	}
+	if target.ConversationOwnerID == coreID {
+		request.ResourceOwnerID = coreID
+	}
 	if target.ConversationOwnerID != "" {
 		request.ConversationOrigin = &business.ConversationOrigin{OwnerID: target.ConversationOwnerID, ID: target.ConversationID}
 	}

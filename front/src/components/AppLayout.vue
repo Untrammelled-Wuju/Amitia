@@ -5,7 +5,6 @@ import ExtensionSlot from "./extension/ExtensionSlot.vue";
 import UIPortalHost from "./extension/UIPortalHost.vue";
 import UIRightPaneHost from "./extension/UIRightPaneHost.vue";
 import UIProviderHost from "./ui-runtime/UIProviderHost.vue";
-import StyleCommandApprovalCard from "./StyleCommandApprovalCard.vue";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAppClientModules } from "@/composables/useAppClientModules";
@@ -32,7 +31,6 @@ const dshShellNavigate = (target: string) => router.push(target);
 <template>
   <div class="app-shell-target" data-amitia-ui="app.shell">
     <UIPortalHost />
-    <StyleCommandApprovalCard />
     <UIRightPaneHost />
     <ExtensionSlot
       slot-id="app.shell.quota_notice"

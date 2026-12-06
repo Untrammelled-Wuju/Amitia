@@ -1966,6 +1966,7 @@ class ConversationRuntimeController extends ChangeNotifier {
       }
     } else if (type == 'approval.approved' ||
         type == 'approval.denied' ||
+        type == 'approval.cancelled' ||
         type == 'approval.expired') {
       final approvalId = (event.payload['approvalId'] ?? '').toString().trim();
       if (approvalId.isNotEmpty) _pendingApprovals.remove(approvalId);

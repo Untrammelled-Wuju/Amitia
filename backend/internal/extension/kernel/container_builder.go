@@ -859,9 +859,12 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		runtimeKey, manager := approvalRuntimeTarget(request)
 		runtime := manager.RuntimeSnapshot(runtimeKey)
 		eventType := "approval.denied"
-		if request.Status == execution.ApprovalStatusApproved {
+		switch request.Status {
+		case execution.ApprovalStatusApproved:
 			eventType = "approval.approved"
-		} else if request.Status == execution.ApprovalStatusExpired {
+		case execution.ApprovalStatusCancelled:
+			eventType = "approval.cancelled"
+		case execution.ApprovalStatusExpired:
 			eventType = "approval.expired"
 		}
 		event := conversationstream.AgentUIEvent{ConversationID: runtimeKey, RequestID: request.RequestID, TurnID: request.TurnID, Type: eventType, Status: "running", CallID: request.ToolCallID, Payload: map[string]any{"approvalId": request.ID, "approved": request.Status == execution.ApprovalStatusApproved, "status": request.Status}}
@@ -911,12 +914,14 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 			toolName = strings.TrimSpace(tool.Name)
 		}
 		runtimeKey := ""
+		resourceOwnerID := ""
 		manager := conversationstream.DefaultManager()
 		if scope, ok := coordination.FromContext(ctx); ok {
 			if err := coordination.ValidateCurrent(ctx); err != nil {
 				return false, err
 			}
 			runtimeKey, manager = business.RuntimeKey(scope, inv.ConversationID), business.RuntimeManager()
+			resourceOwnerID = scope.ResourceOwnerID
 		}
 		key := inv.ConversationID
 		if runtimeKey != "" {
@@ -928,16 +933,17 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 			turnID = runtime.ActiveTurn.TurnID
 		}
 		return approvalBroker.Await(ctx, execution.ApprovalRequest{
-			RuntimeKey:     runtimeKey,
-			SpaceID:        inv.SpaceID,
-			CharacterID:    inv.CharacterID,
-			ConversationID: inv.ConversationID,
-			TurnID:         turnID,
-			RequestID:      inv.OperationID,
-			ToolCallID:     inv.ExternalCallID,
-			ToolName:       toolName,
-			Arguments:      string(input),
-			RiskLevel:      string(tool.RiskLevel),
+			RuntimeKey:      runtimeKey,
+			SpaceID:         inv.SpaceID,
+			ResourceOwnerID: resourceOwnerID,
+			CharacterID:     inv.CharacterID,
+			ConversationID:  inv.ConversationID,
+			TurnID:          turnID,
+			RequestID:       inv.OperationID,
+			ToolCallID:      inv.ExternalCallID,
+			ToolName:        toolName,
+			Arguments:       string(input),
+			RiskLevel:       string(tool.RiskLevel),
 		}, 5*time.Minute)
 	}
 	executionKernel := &execution.ExecutionPipeline{

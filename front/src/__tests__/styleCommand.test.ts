@@ -87,6 +87,7 @@ describe("style command", () => {
   it("applies theme, tokens and background with a revision", async () => {
     const { executeStyleCommand } = await import("../ui-runtime/styleCommand");
     const result = await executeStyleCommand("apply", 0, {
+      schemaVersion: 1,
       themeMode: "dark",
       palette: { accentPrimary: "#52B788" },
       background: {
@@ -134,8 +135,8 @@ describe("style command", () => {
     await expect(executeStyleCommand("reset", 0, {})).rejects.toMatchObject({ cause: resetError, errors: [resetError, restoreError] });
   });
 
-  it("预览提交在执行队列中超过截止时间后拒绝写入", async () => {
-    const { executeStyleCommand, commitStyleCommandPreview } = await import("../ui-runtime/styleCommand");
+  it("样式命令在执行队列中超过截止时间后拒绝写入", async () => {
+    const { executeStyleCommand } = await import("../ui-runtime/styleCommand");
     const profile = await import("../ui-runtime/styleProfile");
     profile.styleRevision.value = 1;
     profile.stylePatch.value = { palette: { primary: "#112233" } };
@@ -144,7 +145,7 @@ describe("style command", () => {
       let finishInitialization!: () => void;
       mocks.background.init.mockReturnValueOnce(new Promise<void>(resolve => { finishInitialization = resolve; }));
       const inspect = executeStyleCommand("inspect", 1, {});
-      const commit = commitStyleCommandPreview({ patch: { palette: { primary: "#445566" } }, rules: [], expectedUiRevision: 1 }, 1, 150);
+      const commit = executeStyleCommand("apply", 1, { palette: { primary: "#445566" } }, "apply", 150);
       const rejected = expect(commit).rejects.toThrow("style command expired");
       clock.mockReturnValue(151);
       finishInitialization();

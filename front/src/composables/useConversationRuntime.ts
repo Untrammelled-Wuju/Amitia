@@ -302,15 +302,19 @@ export function useConversationRuntime(
       publishApprovalState({
         action: "requested",
         id: String(event.payload?.approvalId || ""),
+        approvalId: String(event.payload?.approvalId || ""),
         conversationId: event.conversationId,
+        roleId: characterId?.value || "",
         turnId: event.turnId || "",
+        requestId: event.requestId || "",
         toolCallId: event.callId || "",
         toolName: event.payload?.tool || event.payload?.toolName || "工具调用",
         arguments: event.payload?.arguments || "",
         riskLevel: event.payload?.risk || event.payload?.riskLevel || "",
+        createdAt: event.createdAt || new Date().toISOString(),
         expiresAt: event.payload?.expiresAt || "",
       });
-    } else if (["approval.approved", "approval.denied", "approval.expired"].includes(event.type)) {
+    } else if (["approval.approved", "approval.denied", "approval.cancelled", "approval.expired"].includes(event.type)) {
       publishApprovalState({
         action: "resolved",
         id: String(event.payload?.approvalId || ""),
@@ -366,7 +370,14 @@ export function useConversationRuntime(
     syncReducerState();
     const active = reducer.turn(reducer.activeTurnId);
     publishApprovalState({ action: "reset", conversationId: conversationId.value });
-    for (const approval of snapshot.approvals || []) publishApprovalState({ action: "requested", ...approval });
+    for (const approval of snapshot.approvals || []) {
+      publishApprovalState({
+        action: "requested",
+        ...approval,
+        approvalId: approval.approvalId || approval.id || "",
+        roleId: approval.roleId || approval.characterId || characterId?.value || "",
+      });
+    }
     const previousGroupMessages = groupSending?.value ? persistedMessages.value.filter((message) => message.groupRoundId && message.deliveryId || message.role === "user" && message.status === "sending") : [];
     const snapshotMessages = (snapshot.messages || []).map((message) => normalizeRealtimeMessage({
       ...message,

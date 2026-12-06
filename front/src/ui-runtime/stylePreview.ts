@@ -1,4 +1,4 @@
-import type { StyleDocument, StylePatch, StyleRule } from "./styleProfile";
+import type { StylePatch, StyleRule } from "./styleProfile";
 import { isSafeStyleProperty, isSafeStyleValue } from "./styleEngine";
 import { DYNAMIC_STYLE_PATCH_KEYS } from "./uiCompileBoundary";
 
@@ -56,14 +56,14 @@ export interface StylePreview {
 
 const ACTION_FIELDS: Record<StyleAction, readonly string[]> = {
   apply: [
-    "targets", "rules", "target",
+    "schemaVersion", "targets", "rules", "target",
     "themeMode", "accentColor", "fontScale", "cornerStyle", "dynamicEffect", "reduceAnimation", "customPalette",
     "background",
     "palette", "typography", "layout", "icons", "components", "componentVariants",
     "transactionId", "platform", "page", "surface", "states", "state", "properties", "property", "source", "scope",
   ],
-  reset: ["scope", "platform", "page", "surface", "target", "states", "state", "properties", "property", "source", "transactionId", "ruleIds"],
-  inspect: ["scope", "platform", "page", "surface", "target", "limit", "includeComputed"],
+  reset: ["schemaVersion", "scope", "platform", "page", "surface", "target", "states", "state", "properties", "property", "source", "transactionId", "ruleIds"],
+  inspect: ["schemaVersion", "scope", "platform", "page", "surface", "target", "limit", "includeComputed"],
   undo: ["transactionId"],
 };
 
@@ -86,6 +86,7 @@ export function validateStyleCommand(action: string, changes: Record<string, unk
   const kind = asAction(action);
   const allowed = ACTION_FIELDS[kind];
   const problems: string[] = [];
+  if (changes.schemaVersion !== undefined && changes.schemaVersion !== 1) problems.push("schemaVersion must be 1");
   for (const key of Object.keys(changes)) {
     if (!allowed.includes(key)) problems.push(`style field is not allowed for ${kind}: ${key}`);
   }
@@ -251,19 +252,4 @@ function hasPartialReset(changes: Record<string, unknown>): boolean {
   return ["scope", "platform", "page", "surface", "target", "states", "state", "properties", "property", "source", "transactionId", "ruleIds"].some(
     (key) => changes[key] !== undefined
   );
-}
-
-export function commitStylePreview(preview: StylePreview, currentRevision: number): { patch: StylePatch; rules: StyleRule[]; revision: number } {
-  if (preview.expectedUiRevision !== currentRevision) {
-    throw new StylePreviewError(
-      "revision_conflict",
-      `style revision conflict: expected ${preview.expectedUiRevision}, current ${currentRevision}`,
-      { expected: preview.expectedUiRevision, actual: currentRevision }
-    );
-  }
-  return { patch: clone(preview.patch), rules: clone(preview.rules), revision: preview.revision };
-}
-
-export function previewDocumentOf(document: StyleDocument): StylePreviewInput {
-  return { revision: document.revision, patch: document.patch, rules: document.rules };
 }

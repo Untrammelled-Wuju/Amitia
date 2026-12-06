@@ -175,6 +175,17 @@ func (p *ExecutionPipeline) execute(ctx context.Context, request ToolExecutionRe
 			}))), nil
 		}
 	}
+	if tool.ID == "builtin.uiagent.appearance" {
+		var appearance struct {
+			Action string `json:"action"`
+		}
+		if err := json.Unmarshal(request.Input, &appearance); err != nil {
+			return p.finalizeCancellation(timeoutCtx, inv, p.failWithAudit(timeoutCtx, inv, toolID, capability.NewToolFailureResult(inv.InvocationID, toolID, &capability.ToolError{Code: capability.ErrorCodeInvalidInput, Message: err.Error(), Cause: err}))), nil
+		}
+		if appearance.Action == "apply" || appearance.Action == "reset" || appearance.Action == "undo" {
+			tool.Permissions = append(append([]capability.PermissionRequirement(nil), tool.Permissions...), capability.PermissionRequirement{Capability: "ui.appearance.write"})
+		}
+	}
 
 	if result, cancelled := p.checkTimeout(timeoutCtx, inv, toolID, budget, TimeoutPhasePreDispatch); cancelled {
 		return result, nil
@@ -1035,7 +1046,7 @@ func (p *ExecutionPipeline) handleApproval(ctx context.Context, tool capability.
 		return &r
 	}
 
-	approvalDecision := p.runApprovalWithReEvaluate(ctx, tool, inv, decision, budget, input)
+	approvalDecision, approvalErr := p.runApprovalWithReEvaluate(ctx, tool, inv, decision, budget, input)
 	switch approvalDecision {
 	case approvalDecisionApproved:
 		grantedPerms := collectGrantedPermissionIDs(tool)
@@ -1044,23 +1055,43 @@ func (p *ExecutionPipeline) handleApproval(ctx context.Context, tool capability.
 		}
 		return nil
 	case approvalDecisionDenied:
+		message := "approval denied"
+		if approvalErr != nil {
+			message += ": " + approvalErr.Error()
+		}
 		r := p.finalizeCancellation(ctx, inv, p.failWithAudit(ctx, inv, toolID, capability.NewToolFailureResult(inv.InvocationID, toolID, &capability.ToolError{
 			Code:     capability.ErrorCodePermissionDenied,
 			Category: capability.ToolErrorCategoryPermission,
-			Message:  "approval denied",
+			Message:  message,
+			Cause:    approvalErr,
 		})))
 		return &r
 	case approvalDecisionTimedOut:
-		r := p.finalizeTimeout(ctx, inv, capability.NewToolTimedOutResult(inv.InvocationID, toolID), budget)
+		result := capability.NewToolTimedOutResult(inv.InvocationID, toolID)
+		if approvalErr != nil {
+			result.Error.Message += ": " + approvalErr.Error()
+			result.Error.Cause = approvalErr
+		}
+		r := p.finalizeTimeout(ctx, inv, result, budget)
 		return &r
 	case approvalDecisionCancelled:
-		r := p.finalizeCancellation(ctx, inv, capability.NewToolCancelledResult(inv.InvocationID, toolID))
+		result := capability.NewToolCancelledResult(inv.InvocationID, toolID)
+		if approvalErr != nil {
+			result.Error.Message += ": " + approvalErr.Error()
+			result.Error.Cause = approvalErr
+		}
+		r := p.finalizeCancellation(ctx, inv, result)
 		return &r
 	default:
+		message := "approval unavailable"
+		if approvalErr != nil {
+			message += ": " + approvalErr.Error()
+		}
 		r := p.finalizeCancellation(ctx, inv, p.failWithAudit(ctx, inv, toolID, capability.NewToolFailureResult(inv.InvocationID, toolID, &capability.ToolError{
 			Code:     capability.ErrorCodePermissionDenied,
 			Category: capability.ToolErrorCategoryPermission,
-			Message:  "approval unavailable",
+			Message:  message,
+			Cause:    approvalErr,
 		})))
 		return &r
 	}
@@ -1076,9 +1107,9 @@ const (
 	approvalDecisionError     approvalFlowDecision = "error"
 )
 
-func (p *ExecutionPipeline) runApprovalWithReEvaluate(ctx context.Context, tool capability.ToolDefinition, inv capability.ToolInvocationContext, decision PermissionDecision, budget TimeoutBudget, input json.RawMessage) approvalFlowDecision {
+func (p *ExecutionPipeline) runApprovalWithReEvaluate(ctx context.Context, tool capability.ToolDefinition, inv capability.ToolInvocationContext, decision PermissionDecision, budget TimeoutBudget, input json.RawMessage) (approvalFlowDecision, error) {
 	if p.PermissionGate == nil || p.PermissionGate.Broker == nil {
-		return approvalDecisionError
+		return approvalDecisionError, errors.New("permission broker unavailable")
 	}
 
 	broker := p.PermissionGate.Broker
@@ -1087,19 +1118,19 @@ func (p *ExecutionPipeline) runApprovalWithReEvaluate(ctx context.Context, tool 
 
 	if appErr != nil {
 		if approvalTimeout(appErr) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return approvalDecisionTimedOut
+			return approvalDecisionTimedOut, appErr
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return approvalDecisionCancelled
+			return approvalDecisionCancelled, appErr
 		}
-		return approvalDecisionError
+		return approvalDecisionError, appErr
 	}
 
 	if !approved {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return approvalDecisionCancelled
+			return approvalDecisionCancelled, context.Cause(ctx)
 		}
-		return approvalDecisionDenied
+		return approvalDecisionDenied, nil
 	}
 
 	permissionIDs := collectGrantedPermissionIDs(tool)
@@ -1117,7 +1148,7 @@ func (p *ExecutionPipeline) runApprovalWithReEvaluate(ctx context.Context, tool 
 
 	record, err := broker.RecordApproval(ctx, recordReq)
 	if err != nil {
-		return approvalDecisionError
+		return approvalDecisionError, err
 	}
 
 	reEvalReq := permission.PermissionEvaluationRequest{
@@ -1136,14 +1167,14 @@ func (p *ExecutionPipeline) runApprovalWithReEvaluate(ctx context.Context, tool 
 
 	switch reEvalResult.Decision {
 	case permission.DecisionAllow:
-		return approvalDecisionApproved
+		return approvalDecisionApproved, nil
 	case permission.DecisionAllowOnce:
 		if err := consumeAllowOnceGrants(ctx, broker, reEvalResult.MatchedGrants); err != nil {
-			return approvalDecisionError
+			return approvalDecisionError, err
 		}
-		return approvalDecisionApproved
+		return approvalDecisionApproved, nil
 	default:
-		return approvalDecisionDenied
+		return approvalDecisionDenied, fmt.Errorf("approval re-evaluation decision=%s reasons=%+v", reEvalResult.Decision, reEvalResult.Reasons)
 	}
 }
 

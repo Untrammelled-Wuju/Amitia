@@ -7,6 +7,24 @@ import (
 	"github.com/u-ai/backend/internal/runtimeidentity"
 )
 
+func TestAppearancePermissionUsesExistingApprovalModes(t *testing.T) {
+	broker := NewDefaultPermissionBroker(NewPermissionDefinitionRegistry(), NewMemoryPermissionStorage())
+	request := PermissionEvaluationRequest{
+		Subject:          PermissionSubject{Type: SubjectSystem, ID: "core"},
+		Requirements:     []PermissionRequirement{{PermissionID: "ui.appearance.write"}},
+		InvocationID:     "appearance-test",
+		ExecutionContext: PermissionExecutionContext{Placement: ExecutionPlacementLocal, SpaceID: runtimeidentity.ParseSpaceID("space-1"), Source: "model"},
+	}
+	request.ApprovalMode = string(ApprovalManual)
+	if result := broker.Evaluate(context.Background(), request); result.Decision != DecisionRequireApproval {
+		t.Fatalf("manual decision=%s reasons=%+v", result.Decision, result.Reasons)
+	}
+	request.ApprovalMode = string(ApprovalFullControl)
+	if result := broker.Evaluate(context.Background(), request); result.Decision != DecisionAllow {
+		t.Fatalf("full access decision=%s reasons=%+v", result.Decision, result.Reasons)
+	}
+}
+
 func TestFullControlAllowsDeclaredAndroidCapabilities(t *testing.T) {
 	ctx := context.Background()
 	broker := NewDefaultPermissionBroker(NewPermissionDefinitionRegistry(), NewMemoryPermissionStorage())

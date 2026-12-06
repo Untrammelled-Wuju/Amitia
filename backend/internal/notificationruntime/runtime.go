@@ -368,7 +368,7 @@ func interestingEvent(eventType string) bool {
 	case "turn.queued", "turn.started", "turn.waiting", "turn.cancelling", "turn.completed", "turn.failed", "turn.interrupted",
 		"tool.started", "tool.progress", "tool.running", "tool.completed", "tool.failed", "tool.cancelled", "tool.interrupted",
 		"tool_call.started", "tool_call.completed", "tool_call.failed", "tool_call.cancelled",
-		"approval.requested", "approval.approved", "approval.denied", "approval.expired",
+		"approval.requested", "approval.approved", "approval.denied", "approval.cancelled", "approval.expired",
 		"agent.tool.started", "agent.tool.progress", "agent.tool.completed", "agent.tool.failed", "agent.tool.cancelled":
 		return true
 	default:

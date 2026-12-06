@@ -73,6 +73,9 @@ class UIStyleCommandService {
     checkDeadline();
     await init();
     checkDeadline();
+    if (changes.containsKey('schemaVersion') && changes['schemaVersion'] != 1) {
+      throw StateError('schemaVersion must be 1');
+    }
     switch (action) {
       case 'inspect':
         return _inspect(changes);
@@ -166,8 +169,8 @@ class UIStyleCommandService {
         'effective': _inspect(changes),
       };
     } catch (error, stackTrace) {
-  print("[original-error] $error\n$stackTrace");
-await _restoreSnapshot(snapshot);
+      print("[original-error] $error\n$stackTrace");
+      await _restoreSnapshot(snapshot);
       rethrow;
     }
   }
@@ -205,8 +208,8 @@ await _restoreSnapshot(snapshot);
         'effective': _inspect(changes),
       };
     } catch (error, stackTrace) {
-  print("[original-error] $error\n$stackTrace");
-await _restoreSnapshot(snapshot);
+      print("[original-error] $error\n$stackTrace");
+      await _restoreSnapshot(snapshot);
       rethrow;
     }
   }
@@ -257,8 +260,8 @@ await _restoreSnapshot(snapshot);
         'effective': _inspect(changes),
       };
     } catch (error, stackTrace) {
-  print("[original-error] $error\n$stackTrace");
-await _restoreSnapshot(snapshot);
+      print("[original-error] $error\n$stackTrace");
+      await _restoreSnapshot(snapshot);
       rethrow;
     }
   }
@@ -288,8 +291,8 @@ await _restoreSnapshot(snapshot);
         'effective': _inspect(),
       };
     } catch (error, stackTrace) {
-  print("[original-error] $error\n$stackTrace");
-await _patch.pushHistory(snapshot);
+      print("[original-error] $error\n$stackTrace");
+      await _patch.pushHistory(snapshot);
       rethrow;
     }
   }
@@ -694,12 +697,11 @@ await _patch.pushHistory(snapshot);
           _stringValue(scope['platform']) ??
           _stringValue(raw['platform']) ??
           'mobile',
-      page:
-          amitiaStylePageId(
-            _stringValue(scope['page']) ??
-                _stringValue(raw['page']) ??
-                fallbackPage,
-          ),
+      page: amitiaStylePageId(
+        _stringValue(scope['page']) ??
+            _stringValue(raw['page']) ??
+            fallbackPage,
+      ),
       surface: _stringValue(scope['surface']) ?? _stringValue(raw['surface']),
       instance:
           _stringValue(scope['instance']) ?? _stringValue(raw['instance']),

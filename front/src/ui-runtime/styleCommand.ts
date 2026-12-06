@@ -34,8 +34,7 @@ import {
 import { applyStyleRuntime, applyStyleRules } from "./styleRuntime";
 import { inspectDomTargets } from "./styleEngine";
 import { normalizeStylePageId } from "./stylePage";
-import { diffStyleState, previewStyleCommand, validateStyleCommand, type StylePreview } from "./stylePreview";
-import { LayoutActivation } from "./layoutActivation";
+import { diffStyleState, previewStyleCommand, validateStyleCommand } from "./stylePreview";
 
 type Json = Record<string, unknown>;
 
@@ -46,10 +45,15 @@ function serializeStyleCommand<T>(run: () => Promise<T>): Promise<T> {
   styleCommandQueue = queued;
   return queued;
 }
-
 function requireStyleCommandDeadline(expiresAt?: number) {
   if (expiresAt !== undefined && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) {
     throw new Error(`style command expired (deadline: ${expiresAt})`);
+  }
+}
+
+function verifyStyleDocument(revision: number, patch: StylePatch, rules: StyleRule[]) {
+  if (styleRevision.value !== revision || JSON.stringify(stylePatch.value) !== JSON.stringify(patch) || JSON.stringify(styleRules.value) !== JSON.stringify(rules)) {
+    throw new Error("style application verification failed");
   }
 }
 
@@ -417,7 +421,10 @@ async function runStyleCommand(
       }
       const patch = mergeStylePatch(changes);
       replaceStylePatch(patch, nextRevision);
+      const expectedPatch = JSON.parse(JSON.stringify(stylePatch.value)) as StylePatch;
+      const expectedRules = JSON.parse(JSON.stringify(styleRules.value)) as StyleRule[];
       applyStyleRuntime(stylePatch.value, styleRules.value);
+      verifyStyleDocument(nextRevision, expectedPatch, expectedRules);
       return {
         ok: true,
         revision: nextRevision,
@@ -442,7 +449,10 @@ async function runStyleCommand(
         const result = removeStyleRules(filters);
         const nextRevision = revision + 1;
         replaceStylePatch(stylePatch.value, nextRevision);
+        const expectedPatch = JSON.parse(JSON.stringify(stylePatch.value)) as StylePatch;
+        const expectedRules = JSON.parse(JSON.stringify(styleRules.value)) as StyleRule[];
         applyStyleRuntime(stylePatch.value, styleRules.value);
+        verifyStyleDocument(nextRevision, expectedPatch, expectedRules);
         return {
           ok: true,
           revision: nextRevision,
@@ -460,6 +470,7 @@ async function runStyleCommand(
       const nextRevision = revision + 1;
       clearStylePatch(nextRevision);
       applyStyleRuntime({}, []);
+      verifyStyleDocument(nextRevision, {}, []);
       return { ok: true, revision: nextRevision, previousRevision: revision, reset: true, partial: false };
     } catch (error) {
       return restoreAfterFailure(previous, error);
@@ -471,40 +482,56 @@ async function runStyleCommand(
       const previous = await snapshot(revision);
       requireStyleCommandDeadline(expiresAt);
       pushStyleHistory(previous);
-      const result = removeStyleRules({ transactionId });
-      const nextRevision = revision + 1;
-      replaceStylePatch(stylePatch.value, nextRevision);
-      applyStyleRules(styleRules.value);
-      return {
-        ok: true,
-        revision: nextRevision,
-        previousRevision: revision,
-        undo: true,
-        transactionId,
-        removedRules: result.removedRules,
-        changedRules: result.changedRules,
-      };
+      try {
+        const result = removeStyleRules({ transactionId });
+        const nextRevision = revision + 1;
+        replaceStylePatch(stylePatch.value, nextRevision);
+        const expectedPatch = JSON.parse(JSON.stringify(stylePatch.value)) as StylePatch;
+        const expectedRules = JSON.parse(JSON.stringify(styleRules.value)) as StyleRule[];
+        applyStyleRules(styleRules.value);
+        verifyStyleDocument(nextRevision, expectedPatch, expectedRules);
+        return {
+          ok: true,
+          revision: nextRevision,
+          previousRevision: revision,
+          undo: true,
+          transactionId,
+          removedRules: result.removedRules,
+          changedRules: result.changedRules,
+        };
+      } catch (error) {
+        return restoreAfterFailure(previous, error);
+      }
     }
     const transaction = peekStyleTransaction();
     if (transaction) {
       const previous = await snapshot(revision);
       requireStyleCommandDeadline(expiresAt);
-      popStyleTransaction();
       pushStyleHistory(previous);
-      const result = removeStyleRules({ ruleIds: transaction.ruleIds });
-      const nextRevision = revision + 1;
-      replaceStylePatch(stylePatch.value, nextRevision);
-      applyStyleRules(styleRules.value);
-      return {
-        ok: true,
-        revision: nextRevision,
-        previousRevision: revision,
-        undo: true,
-        transactionId: transaction.id,
-        removedRules: result.removedRules,
-        changedRules: result.changedRules,
-      };
+      try {
+        popStyleTransaction();
+        const result = removeStyleRules({ ruleIds: transaction.ruleIds });
+        const nextRevision = revision + 1;
+        replaceStylePatch(stylePatch.value, nextRevision);
+        const expectedPatch = JSON.parse(JSON.stringify(stylePatch.value)) as StylePatch;
+        const expectedRules = JSON.parse(JSON.stringify(styleRules.value)) as StyleRule[];
+        applyStyleRules(styleRules.value);
+        verifyStyleDocument(nextRevision, expectedPatch, expectedRules);
+        return {
+          ok: true,
+          revision: nextRevision,
+          previousRevision: revision,
+          undo: true,
+          transactionId: transaction.id,
+          removedRules: result.removedRules,
+          changedRules: result.changedRules,
+        };
+      } catch (error) {
+        return restoreAfterFailure(previous, error);
+      }
     }
+    const previous = await snapshot(revision);
+    requireStyleCommandDeadline(expiresAt);
     const value = popStyleHistory();
     if (!value) throw new Error("no style revision to undo");
     try {
@@ -517,69 +544,8 @@ async function runStyleCommand(
       return { ok: true, revision: nextRevision, previousRevision: revision, undo: true };
     } catch (error) {
       pushStyleHistory(value);
-      throw error;
+      return restoreAfterFailure(previous, error);
     }
   }
   throw new Error(`unsupported style action: ${action}`);
-}
-
-export function commitStyleCommandPreview(
-  preview: Pick<StylePreview, "patch" | "rules" | "expectedUiRevision">,
-  expectedRevision: number,
-  expiresAt?: number,
-): Promise<Record<string, unknown>> {
-  return serializeStyleCommand(() => activateStyleCommandPreview(preview, expectedRevision, expiresAt));
-}
-
-async function activateStyleCommandPreview(
-  preview: Pick<StylePreview, "patch" | "rules" | "expectedUiRevision">,
-  expectedRevision: number,
-  expiresAt?: number,
-): Promise<Record<string, unknown>> {
-  requireStyleCommandDeadline(expiresAt);
-  if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
-    throw new Error("style commit requires a positive expected revision");
-  }
-  if (preview.expectedUiRevision !== expectedRevision) {
-    throw new Error(`style preview was built for revision ${preview.expectedUiRevision}, commit asked for ${expectedRevision}`);
-  }
-  const revision = styleRevision.value;
-  if (expectedRevision !== revision) {
-    throw new Error(`style revision conflict: expected ${expectedRevision}, current ${revision}`);
-  }
-  const previous = captureStyleDocument();
-  let mutationStarted = false;
-  const activation = new LayoutActivation(
-    { revision, patch: previous.patch, rules: previous.rules as unknown as Record<string, unknown>[], schema: null },
-    {
-      apply: async (candidate) => {
-        requireStyleCommandDeadline(expiresAt);
-        mutationStarted = true;
-        replaceStyleDocument({ ...previous, revision: candidate.revision, patch: candidate.patch, rules: candidate.rules as unknown as StyleRule[] });
-        applyStyleRuntime(stylePatch.value, styleRules.value);
-      },
-      verify: (candidate) => (
-        styleRevision.value === candidate.revision &&
-        JSON.stringify(stylePatch.value) === JSON.stringify(candidate.patch) &&
-        JSON.stringify(styleRules.value) === JSON.stringify(candidate.rules)
-      ),
-      restore: async (snapshotValue) => {
-        if (!mutationStarted) return;
-        replaceStyleDocument({ ...previous, revision: snapshotValue.revision, patch: snapshotValue.patch, rules: snapshotValue.rules as unknown as StyleRule[] });
-        applyStyleRuntime(stylePatch.value, styleRules.value);
-      },
-    },
-  );
-  const result = await activation.activate(
-    { patch: preview.patch, rules: preview.rules as unknown as Record<string, unknown>[], schema: null },
-    revision,
-  );
-  return {
-    ok: true,
-    applied: true,
-    revision: result.revision,
-    previousRevision: result.previousRevision,
-    snapshotHash: result.snapshotHash,
-    ruleCount: preview.rules.length,
-  };
 }

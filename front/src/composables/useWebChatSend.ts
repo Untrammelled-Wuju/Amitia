@@ -51,6 +51,7 @@ export function useWebChatSend(
   groupDiscussion?: Ref<boolean>,
   groupConversation?: Ref<OwnedGroupState | null>,
   enqueueWhenBusy?: (text: string, attachments: OwnedAttachment[]) => Promise<unknown>,
+  onConversationStarted?: (conversationId: string) => void | Promise<void>,
 ) {
   const owned = useDeviceOwnedConversation();
   const { messageStyle } = useChatAppearancePreference();
@@ -429,6 +430,7 @@ if (convId.value === response.conversationId && characterId.value === originalRo
               localStorage.setItem("webchat-conv-id", event.conversationId);
               window.dispatchEvent(new CustomEvent("amitia:owned-runtime-refresh", { detail: { conversationId: event.conversationId } }));
               syncSendState();
+              void onConversationStarted?.(event.conversationId);
             }
             const assistantIndex = messages.value.findIndex((message) => message.role === "assistant" && message.requestId === requestEnvelope.requestId);
             const startedAssistant = { id: assistantId, uiKey: `request:${requestEnvelope.requestId}`, ownerId: event.executionScope?.resourceOwnerId, requestId: requestEnvelope.requestId, role: "assistant", status: "streaming", characterId: event.executionScope?.roleId || originalRole, conversationId: event.conversationId, executionScope: event.executionScope };

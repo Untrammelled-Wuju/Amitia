@@ -292,6 +292,7 @@ class AgentEventReducer {
         type == 'approval.requested' ||
         type == 'approval.approved' ||
         type == 'approval.denied' ||
+        type == 'approval.cancelled' ||
         type == 'approval.expired') {
       if (_isTerminal(turn.status)) return AgentEventApplyResult.stale;
       var nextStatus = _normalizeStatus(
@@ -308,6 +309,7 @@ class AgentEventReducer {
       if (type == 'approval.requested') nextStatus = 'waiting_approval';
       if (type == 'approval.approved' ||
           type == 'approval.denied' ||
+          type == 'approval.cancelled' ||
           type == 'approval.expired') {
         nextStatus = 'running';
       }

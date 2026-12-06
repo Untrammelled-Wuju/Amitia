@@ -1,15 +1,9 @@
 <template>
-  <el-dialog
-    v-model="visible"
-    :close-on-click-modal="false"
-    :close-on-press-escape="false"
-    width="min(620px, calc(100vw - 32px))"
-    append-to-body
-  >
+  <OperationConfirmDialog v-model="visible">
     <template #header>
       <div class="approval-header">
         <div>
-          <strong>{{ current?.title || "需要你的处理" }}</strong>
+          <strong>{{ isStyleApproval ? "样式变更需要批准" : current?.title || "需要你的处理" }}</strong>
           <span>{{ kindLabel(current?.kind) }}</span>
         </div>
         <el-tag :type="tagType(current)">{{ tagLabel(current) }}</el-tag>
@@ -47,6 +41,11 @@
       surface-role="main"
     />
     <section v-if="current?.kind === 'agent_approval'" class="approval-arguments">
+      <template v-if="isStyleApproval">
+        <strong>样式变更预览</strong>
+        <pre v-if="stylePreview">{{ stylePreview }}</pre>
+        <pre v-if="stylePreviewError" role="alert">{{ stylePreviewError }}</pre>
+      </template>
       <strong>调用参数</strong>
       <pre>{{ prettyArguments }}</pre>
     </section>
@@ -75,7 +74,7 @@
         </template>
       </div>
     </template>
-  </el-dialog>
+  </OperationConfirmDialog>
 </template>
 
 <script setup lang="ts">
@@ -86,6 +85,9 @@ import { apiClient } from "@/composables/useApi";
 import { ownedChatRuntimeRequest } from "@/runtime/owned-chat-management";
 import { decideSourceTaskApproval } from "@/views/kernel/tasks/api";
 import ExtensionSlot from "@/components/extension/ExtensionSlot.vue";
+import OperationConfirmDialog from "@/components/OperationConfirmDialog.vue";
+import { executeStyleCommand } from "@/ui-runtime/styleCommand";
+import { originalErrorText } from "@/runtime/original-error";
 
 interface AttentionItem {
   id: string;
@@ -122,18 +124,32 @@ interface TimelineEvent {
 const route = useRoute();
 const router = useRouter();
 const items = ref<AttentionItem[]>([]);
+const liveApprovals = ref<Record<string, AttentionItem>>({});
 const dismissed = ref(new Set<string>());
 const resolving = ref(false);
 const timelineLoading = ref(false);
 const timeline = ref<TimelineEvent[]>([]);
+const stylePreview = ref("");
+const stylePreviewError = ref("");
+let stylePreviewEpoch = 0;
 let refreshEpoch = 0;
 
 const conversationId = computed(() =>
   route.path.startsWith("/chat") ? String(route.query.conversationId || "").trim() : "",
 );
 const attentionId = computed(() => String(route.query.attentionId || "").trim());
+const mergedItems = computed(() => {
+  const byId = new Map<string, AttentionItem>();
+  for (const item of Object.values(liveApprovals.value)) {
+    byId.set(item.id, item);
+  }
+  for (const item of items.value) {
+    byId.set(item.id, item);
+  }
+  return Array.from(byId.values());
+});
 const candidates = computed(() =>
-  items.value
+  mergedItems.value
     .filter((item) => item.requiresAction && item.conversationId === conversationId.value && (!dismissed.value.has(item.id) || item.id === attentionId.value))
     .sort((left, right) => right.priority - left.priority || Date.parse(left.createdAt) - Date.parse(right.createdAt)),
 );
@@ -145,6 +161,7 @@ const current = computed(() => {
   }
   return candidates.value[0];
 });
+const isStyleApproval = computed(() => current.value?.kind === "agent_approval" && current.value.payload?.toolName === "uiagent.appearance");
 const visible = computed({
   get: () => Boolean(current.value),
   set: (value: boolean) => {
@@ -158,7 +175,7 @@ const prettyArguments = computed(() => {
     return JSON.stringify(JSON.parse(raw), null, 2);
   } catch (error) {
     console.error("[original-error]", error);
-    return raw.slice(0, 8000);
+    return raw;
   }
 });
 
@@ -245,6 +262,9 @@ async function resolveAgent(item: AttentionItem, approved: boolean) {
     if (result.id !== item.approvalId || (result.turnId || "") !== (item.turnId || "") || result.approved !== approved) {
       throw new Error("审批结果与当前请求不匹配");
     }
+    const nextLive = { ...liveApprovals.value };
+    delete nextLive[item.id];
+    liveApprovals.value = nextLive;
     dismissed.value.add(item.id);
     ElMessage.success(approved ? "本次工具调用已允许" : "本次工具调用已拒绝");
     await loadItems();
@@ -296,7 +316,59 @@ function openRoute(target: string) {
   void router.push(target);
 }
 
-function onApprovalEvent() {
+function onApprovalEvent(event?: Event) {
+  const detail = (event as CustomEvent<Record<string, any>> | undefined)?.detail;
+  if (detail && typeof detail === "object") {
+    const action = String(detail.action || "").trim();
+    const rawId = String(detail.approvalId || detail.id || "").trim();
+    const targetConversationId = String(detail.conversationId || "").trim();
+    if (action === "reset") {
+      if (!targetConversationId) {
+        liveApprovals.value = {};
+      } else {
+        const next: Record<string, AttentionItem> = {};
+        for (const [key, item] of Object.entries(liveApprovals.value)) {
+          if (item.conversationId !== targetConversationId) next[key] = item;
+        }
+        liveApprovals.value = next;
+      }
+    } else if (action === "requested" && rawId) {
+      const itemId = rawId.startsWith("agent-approval:") ? rawId : `agent-approval:${rawId}`;
+      liveApprovals.value = {
+        ...liveApprovals.value,
+        [itemId]: {
+          id: itemId,
+          kind: "agent_approval",
+          decision: "pending",
+          priority: 100,
+          requiresAction: true,
+          title: "工具执行需要批准",
+          summary: String(detail.toolName || detail.tool || "工具调用"),
+          reason: "敏感工具调用正在等待你的决定",
+          roleId: String(detail.roleId || detail.characterId || ""),
+          conversationId: targetConversationId,
+          requestId: String(detail.requestId || ""),
+          approvalId: rawId,
+          turnId: String(detail.turnId || ""),
+          createdAt: String(detail.createdAt || new Date().toISOString()),
+          expiresAt: String(detail.expiresAt || ""),
+          payload: {
+            toolName: String(detail.toolName || detail.tool || "工具调用"),
+            arguments: String(detail.arguments || ""),
+            riskLevel: String(detail.riskLevel || detail.risk || ""),
+            toolCallId: String(detail.toolCallId || ""),
+          },
+        },
+      };
+    } else if (action === "resolved" && rawId) {
+      const itemId = rawId.startsWith("agent-approval:") ? rawId : `agent-approval:${rawId}`;
+      const next = { ...liveApprovals.value };
+      delete next[itemId];
+      delete next[rawId];
+      liveApprovals.value = next;
+      items.value = items.value.filter((item) => item.id !== itemId && item.approvalId !== rawId);
+    }
+  }
   void loadItems();
 }
 function refreshWhenVisible() {
@@ -311,8 +383,26 @@ watch(
   },
 );
 
-watch(current, (next, previous) => {
+watch(current, async (next, previous) => {
   if (next?.id !== previous?.id) timeline.value = [];
+  const epoch = ++stylePreviewEpoch;
+  stylePreview.value = "";
+  stylePreviewError.value = "";
+  if (next?.kind !== "agent_approval" || next.payload?.toolName !== "uiagent.appearance") return;
+  try {
+    const args = JSON.parse(String(next.payload.arguments || "{}")) as Record<string, unknown>;
+    const action = String(args.action || "");
+    const revision = Number(args.expectedRevision || 0);
+    if ((action !== "apply" && action !== "reset" && action !== "undo") || revision <= 0) return;
+    const changes = args.changes && typeof args.changes === "object" && !Array.isArray(args.changes) ? { ...args.changes as Record<string, unknown> } : {};
+    for (const key of ["scope", "target", "targets", "rules", "states", "properties", "transactionId", "source"]) {
+      if (changes[key] === undefined && args[key] !== undefined) changes[key] = args[key];
+    }
+    const preview = await executeStyleCommand("preview", revision, changes, action);
+    if (epoch === stylePreviewEpoch) stylePreview.value = JSON.stringify(preview.diff, null, 2);
+  } catch (error) {
+    if (epoch === stylePreviewEpoch) stylePreviewError.value = originalErrorText(error);
+  }
 });
 
 onMounted(() => {

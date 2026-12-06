@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -90,7 +89,7 @@ func serveSavedChatAttachment(c *gin.Context, services *AppServices, coreID stri
 		ctx:            c.Request.Context(),
 		runtime:        services.DeviceMesh,
 		scope:          view.Scope,
-		conversationID: target.ConversationID,
+		conversationID: view.ConversationID,
 		messageID:      target.MessageID,
 		reference:      reference,
 	}
@@ -117,11 +116,15 @@ func serveSavedChatAttachment(c *gin.Context, services *AppServices, coreID stri
 
 func savedChatAttachmentReference(view business.QueryResult, conversationID, messageID, artifactID string) (coordination.ChatAttachmentReference, error) {
 	var resource *coordination.Resource
-	for _, snapshot := range []coordination.DataSnapshot{view.Snapshot, dereferenceSnapshot(view.HistoricalSnapshot)} {
+	messageConversationID := conversationID
+	for snapshotIndex, snapshot := range []coordination.DataSnapshot{view.Snapshot, dereferenceSnapshot(view.HistoricalSnapshot)} {
 		for index := range snapshot.Resources {
 			row := &snapshot.Resources[index]
 			if row.Kind == "message" && row.ID == messageID && !row.Deleted {
 				resource = row
+				if snapshotIndex == 0 && view.ConversationID != "" {
+					messageConversationID = view.ConversationID
+				}
 				break
 			}
 		}
@@ -132,29 +135,7 @@ func savedChatAttachmentReference(view business.QueryResult, conversationID, mes
 	if resource == nil {
 		return coordination.ChatAttachmentReference{}, fmt.Errorf("附件消息不存在: %w", coordination.ErrWrongOwner)
 	}
-	var document struct {
-		ConversationID string                                 `json:"conversationId"`
-		Attachments    []coordination.ChatAttachmentReference `json:"attachments"`
-	}
-	if err := json.Unmarshal(resource.Body, &document); err != nil {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("解析附件消息失败: %w", err)
-	}
-	if document.ConversationID != conversationID {
-		return coordination.ChatAttachmentReference{}, fmt.Errorf("附件消息不属于当前会话: %w", coordination.ErrWrongOwner)
-	}
-	for _, reference := range document.Attachments {
-		if reference.ArtifactID != artifactID {
-			continue
-		}
-		if err := reference.Validate(); err != nil {
-			return coordination.ChatAttachmentReference{}, err
-		}
-		if reference.OwnerDeviceID != resource.OwnerID {
-			return coordination.ChatAttachmentReference{}, fmt.Errorf("附件上传设备与消息归属不一致: %w", coordination.ErrWrongOwner)
-		}
-		return reference, nil
-	}
-	return coordination.ChatAttachmentReference{}, fmt.Errorf("消息未引用该附件: %w", coordination.ErrWrongOwner)
+	return coordination.ChatAttachmentFromMessage(*resource, messageConversationID, artifactID)
 }
 
 func dereferenceSnapshot(snapshot *coordination.DataSnapshot) coordination.DataSnapshot {

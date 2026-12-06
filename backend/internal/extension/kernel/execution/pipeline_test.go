@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -864,6 +865,97 @@ func TestPipelineApprovalGateRequire(t *testing.T) {
 
 	if result.Status != capability.ToolResultStatusFailed {
 		t.Fatalf("expected failed when approval denied, got %s", result.Status)
+	}
+}
+
+func TestAppearanceActionsUseExistingPermissionGate(t *testing.T) {
+	for _, tc := range []struct {
+		action         string
+		mode           capability.ApprovalMode
+		wantPermission bool
+		wantApproval   bool
+	}{
+		{"inspect", capability.ApprovalModeManual, false, false},
+		{"apply", capability.ApprovalModeManual, true, true},
+		{"reset", capability.ApprovalModeManual, true, true},
+		{"undo", capability.ApprovalModeManual, true, true},
+		{"apply", capability.ApprovalModeFullControl, true, false},
+	} {
+		t.Run(tc.action+"/"+string(tc.mode), func(t *testing.T) {
+			adapter := &testAdapter{result: capability.UnifiedToolResult{InvocationID: "inv-001", Status: capability.ToolResultStatusSuccess, Content: []capability.ToolContent{{Type: capability.ToolContentText, Text: "ok"}}}}
+			pipeline := buildPipeline(adapter)
+			permissionSeen, approvalSeen := false, false
+			pipeline.PermissionGate.OnEvaluate = func(_ context.Context, def capability.ToolDefinition, _ capability.ToolInvocationContext) PermissionDecision {
+				for _, requirement := range def.Permissions {
+					permissionSeen = permissionSeen || requirement.Capability == "ui.appearance.write"
+				}
+				if permissionSeen && tc.mode == capability.ApprovalModeManual {
+					return PermissionRequireApproval
+				}
+				return PermissionAllow
+			}
+			pipeline.ApprovalGate.OnEvaluate = func(_ context.Context, _ capability.ToolDefinition, _ capability.ToolInvocationContext, _ PermissionDecision, _ json.RawMessage) (bool, error) {
+				approvalSeen = true
+				return true, nil
+			}
+			invocation := newTestInvocation("user-001")
+			invocation.ApprovalMode = tc.mode
+			result := pipeline.Execute(context.Background(), ToolExecutionRequest{ToolID: "builtin.uiagent.appearance", Input: json.RawMessage(`{"action":"` + tc.action + `"}`), Invocation: invocation})
+			if result.Status != capability.ToolResultStatusSuccess || permissionSeen != tc.wantPermission || approvalSeen != tc.wantApproval {
+				t.Fatalf("status=%s permission=%t approval=%t error=%+v", result.Status, permissionSeen, approvalSeen, result.Error)
+			}
+		})
+	}
+}
+
+func TestAppearanceApprovalPolicyIntegration(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		action       string
+		mode         capability.ApprovalMode
+		approve      bool
+		wantApproval bool
+		wantCalls    int
+	}{
+		{"inspect", "inspect", capability.ApprovalModeManual, false, false, 1},
+		{"approved", "apply", capability.ApprovalModeManual, true, true, 1},
+		{"rejected", "apply", capability.ApprovalModeManual, false, true, 0},
+		{"full access", "apply", capability.ApprovalModeFullControl, false, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := &testAdapter{result: capability.UnifiedToolResult{InvocationID: "inv-001", Status: capability.ToolResultStatusSuccess, Content: []capability.ToolContent{{Type: capability.ToolContentText, Text: "ok"}}}}
+			pipeline := buildPipeline(adapter)
+			pipeline.PermissionGate.Broker = permission.NewDefaultPermissionBroker(permission.NewPermissionDefinitionRegistry(), permission.NewMemoryPermissionStorage())
+			approvalSeen := false
+			pipeline.ApprovalGate.OnEvaluate = func(_ context.Context, _ capability.ToolDefinition, _ capability.ToolInvocationContext, _ PermissionDecision, _ json.RawMessage) (bool, error) {
+				approvalSeen = true
+				return tc.approve, nil
+			}
+			invocation := newTestInvocation("space-1")
+			invocation.ApprovalMode = tc.mode
+			result := pipeline.Execute(context.Background(), ToolExecutionRequest{ToolID: "builtin.uiagent.appearance", Input: json.RawMessage(`{"action":"` + tc.action + `"}`), Invocation: invocation})
+			if approvalSeen != tc.wantApproval || adapter.CallCount() != tc.wantCalls {
+				t.Fatalf("approval=%t calls=%d status=%s error=%+v", approvalSeen, adapter.CallCount(), result.Status, result.Error)
+			}
+		})
+	}
+}
+
+func TestAppearanceApprovalPreservesOriginalError(t *testing.T) {
+	original := errors.New("approval transport disconnected")
+	adapter := &testAdapter{}
+	pipeline := buildPipeline(adapter)
+	pipeline.PermissionGate.OnEvaluate = func(context.Context, capability.ToolDefinition, capability.ToolInvocationContext) PermissionDecision {
+		return PermissionRequireApproval
+	}
+	pipeline.ApprovalGate.OnEvaluate = func(context.Context, capability.ToolDefinition, capability.ToolInvocationContext, PermissionDecision, json.RawMessage) (bool, error) {
+		return false, original
+	}
+	invocation := newTestInvocation("space-1")
+	invocation.ApprovalMode = capability.ApprovalModeManual
+	result := pipeline.Execute(context.Background(), ToolExecutionRequest{ToolID: "builtin.uiagent.appearance", Input: json.RawMessage(`{"action":"apply"}`), Invocation: invocation})
+	if result.Error == nil || !strings.Contains(result.Error.Message, original.Error()) || !errors.Is(result.Error.Cause, original) || adapter.CallCount() != 0 {
+		t.Fatalf("approval error lost: result=%+v error=%+v", result, result.Error)
 	}
 }
 

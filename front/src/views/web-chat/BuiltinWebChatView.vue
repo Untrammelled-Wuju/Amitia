@@ -1132,6 +1132,13 @@ const {
   groupDiscussion,
   groupConversation,
   async (text, attachments) => enqueueQueuedMessage(text, attachments),
+  async (conversationId) => {
+    if (convId.value !== conversationId || props.embedded) return;
+    await router.replace({
+      path: "/chat",
+      query: { ...route.query, conversationId },
+    });
+  },
 );
 
 const queue = useConversationQueue(convId, characterId, activeTurnId);

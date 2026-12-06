@@ -611,6 +611,21 @@ func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScop
 	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
 }
 
+func (f *ToolFacade) ModelToolByName(ctx context.Context, scope InvocationScope, modelName string) (tool.Tool, bool) {
+	if f == nil || f.toolRegistry == nil {
+		return tool.Tool{}, false
+	}
+	def, ok := f.toolRegistry.GetByModelName(ctx, modelName)
+	if !ok {
+		return tool.Tool{}, false
+	}
+	tools := buildModelToolsFromDefinitions([]capability.ToolDefinition{def}, scope)
+	if len(tools) == 0 {
+		return tool.Tool{}, false
+	}
+	return tools[0], true
+}
+
 func (f *ToolFacade) DiscoverCapabilitiesForModel(ctx context.Context, execCtx tool.ToolExecutionContext, args map[string]interface{}) (map[string]interface{}, error) {
 	if f == nil || f.agentContext == nil {
 		return nil, fmt.Errorf("%w: agent context builder unavailable", agentcontext.ErrAgentContextInvalid)
@@ -904,6 +919,14 @@ func (f *ToolFacade) ExecuteTool(ctx context.Context, toolID capability.Capabili
 	}
 	if !workflowToolAllowedForSpace(def, scope.SpaceID) {
 		return ToolDispatchResult{Status: "FAILED", VisibleText: "workflow tool is not available for this Space", Error: &ToolDispatchError{Code: "TOOL_NOT_FOUND", Message: string(toolID)}}, false
+	}
+	if f.acquisitionBridge != nil {
+		switch def.ID {
+		case capability.BuildToolID(capability.ToolSourceAcquisition, "capability", "find"):
+			return f.executeModelToolSpecial(ctx, acquisition.FindCapabilitiesToolID, input, scope)
+		case capability.BuildToolID(capability.ToolSourceAcquisition, "capability", "acquire"):
+			return f.executeModelToolSpecial(ctx, acquisition.AcquireCapabilityToolID, input, scope)
+		}
 	}
 	f.counters.IncPipelineExecution()
 	return f.executeResolvedTool(ctx, def, input, scope, externalCallID, idempotencyKey), true

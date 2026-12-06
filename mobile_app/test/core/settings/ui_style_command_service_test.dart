@@ -40,6 +40,7 @@ void main() {
         action: 'apply',
         expectedRevision: 0,
         changes: <String, dynamic>{
+          'schemaVersion': 1,
           'themeMode': 'dark',
           'accentColor': '#52B788',
           'fontScale': 1.15,
@@ -55,6 +56,20 @@ void main() {
       );
 
       expect(applied['ok'], true);
+      await expectLater(
+        service.execute(
+          action: 'apply',
+          expectedRevision: 1,
+          changes: <String, dynamic>{'schemaVersion': 2},
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            'schemaVersion must be 1',
+          ),
+        ),
+      );
       expect(container.read(uiStylePatchProvider).revision, 1);
       expect(container.read(appearancePreferencesProvider).fontScale, 1.15);
       expect(

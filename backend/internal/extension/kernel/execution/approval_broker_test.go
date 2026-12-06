@@ -51,3 +51,31 @@ func TestApprovalBrokerResolveAndList(t *testing.T) {
 		t.Fatalf("expected pending approval to be removed, got %d", len(remaining))
 	}
 }
+
+func TestApprovalBrokerDistinguishesCancelledFromExpired(t *testing.T) {
+	broker := NewApprovalBroker()
+	var statuses []ApprovalStatus
+	broker.SetObservers(nil, func(request ApprovalRequest) error {
+		statuses = append(statuses, request.Status)
+		return nil
+	})
+
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		cancel()
+	}()
+	if _, err := broker.Await(cancelCtx, ApprovalRequest{SpaceID: "space-1", ConversationID: "conv-1", ToolName: "uiagent.appearance"}, time.Minute); err == nil {
+		t.Fatal("expected context cancellation error")
+	}
+
+	deadlineCtx, stop := context.WithTimeout(context.Background(), 15*time.Millisecond)
+	defer stop()
+	if _, err := broker.Await(deadlineCtx, ApprovalRequest{SpaceID: "space-1", ConversationID: "conv-1", ToolName: "uiagent.appearance"}, time.Minute); err == nil {
+		t.Fatal("expected deadline error")
+	}
+
+	if len(statuses) != 2 || statuses[0] != ApprovalStatusCancelled || statuses[1] != ApprovalStatusExpired {
+		t.Fatalf("statuses=%+v, want [cancelled expired]", statuses)
+	}
+}

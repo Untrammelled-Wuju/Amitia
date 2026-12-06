@@ -10,6 +10,7 @@ const route = vi.hoisted(() => ({
 const push = vi.hoisted(() => vi.fn());
 const replace = vi.hoisted(() => vi.fn());
 const get = vi.hoisted(() => vi.fn());
+const previewStyle = vi.hoisted(() => vi.fn());
 
 vi.mock("vue-router", () => ({
   useRoute: () => route,
@@ -22,8 +23,9 @@ vi.mock("@/composables/useApi", () => ({ apiClient: { get } }));
 vi.mock("@/runtime/owned-chat-management", () => ({ ownedChatRuntimeRequest: vi.fn() }));
 vi.mock("@/views/kernel/tasks/api", () => ({ decideSourceTaskApproval: vi.fn() }));
 vi.mock("@/components/extension/ExtensionSlot.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("@/ui-runtime/styleCommand", () => ({ executeStyleCommand: previewStyle }));
 
-import AgentApprovalGuard from "../components/AgentApprovalGuard.vue";
+import AgentApprovalGuard from "../components/OperationApprovalDialog.vue";
 import { ownedChatRuntimeRequest } from "@/runtime/owned-chat-management";
 
 const stubs = {
@@ -47,6 +49,21 @@ describe("attention action guard", () => {
     get.mockReset();
     push.mockReset();
     replace.mockReset();
+    previewStyle.mockReset();
+  });
+
+  it("shows the style diff in the shared tool approval dialog", async () => {
+    route.query = { conversationId: "conversation-1" };
+    route.fullPath = "/chat?conversationId=conversation-1";
+    previewStyle.mockResolvedValue({ diff: { addedRules: ["composer"] } });
+    get.mockResolvedValue({ data: [{ id: "style-approval", kind: "agent_approval", priority: 100, requiresAction: true, conversationId: "conversation-1", approvalId: "approval-1", title: "工具执行需要批准", createdAt: "2026-11-02T10:00:00Z", payload: { toolName: "uiagent.appearance", arguments: JSON.stringify({ action: "apply", expectedRevision: 3, changes: { targets: [{ target: "chat.composer.input", properties: { opacity: 0.5 } }] } }) } }] });
+    const wrapper = mount(AgentApprovalGuard, { global: { stubs, plugins: [createPinia()] } });
+    await flushPromises();
+    expect(wrapper.text()).toContain("样式变更预览");
+    expect(wrapper.text()).toContain("composer");
+    expect(wrapper.text()).toContain("chat.composer.input");
+    expect(previewStyle).toHaveBeenCalledWith("preview", 3, expect.any(Object), "apply");
+    wrapper.unmount();
   });
 
   it("does not show an attention dialog outside a conversation detail page", async () => {
@@ -215,6 +232,46 @@ describe("conversation scoped approval", () => {
     expect(call[0]).toBe("approval");
     expect(call[1]).toMatchObject({ conversationId: "conversation-2", turnId: "", approvalId: "approval:conversation", approved: true });
     expect(get.mock.calls.some(([path]) => String(path).includes("attention"))).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("displays and clears live SSE approval requests without waiting for attention items", async () => {
+    route.query = { conversationId: "meshconv1:device-a:conv-1" };
+    route.fullPath = "/chat?conversationId=meshconv1%3Adevice-a%3Aconv-1";
+    get.mockResolvedValue({ data: [] });
+    previewStyle.mockResolvedValue({ diff: { addedRules: ["chat.composer.input"] } });
+    const wrapper = mount(AgentApprovalGuard, { global: { stubs, plugins: [createPinia()] } });
+    await flushPromises();
+    expect(wrapper.get('[data-test="approval-dialog"]').attributes("data-visible")).toBe("false");
+
+    window.dispatchEvent(new CustomEvent("amitia:agent-approval", {
+      detail: {
+        action: "requested",
+        id: "approval-live-1",
+        approvalId: "approval-live-1",
+        conversationId: "meshconv1:device-a:conv-1",
+        roleId: "role-1",
+        turnId: "turn-1",
+        toolName: "uiagent.appearance",
+        riskLevel: "medium",
+        arguments: JSON.stringify({ action: "apply", expectedRevision: 3, changes: { targets: [{ target: "chat.composer.input", properties: { backgroundColor: "#000000" } }] } }),
+      },
+    }));
+    await flushPromises();
+    expect(wrapper.get('[data-test="approval-dialog"]').attributes("data-visible")).toBe("true");
+    expect(wrapper.text()).toContain("uiagent.appearance");
+
+    window.dispatchEvent(new CustomEvent("amitia:agent-approval", {
+      detail: {
+        action: "resolved",
+        id: "approval-live-1",
+        conversationId: "meshconv1:device-a:conv-1",
+        turnId: "turn-1",
+        approved: false,
+      },
+    }));
+    await flushPromises();
+    expect(wrapper.get('[data-test="approval-dialog"]').attributes("data-visible")).toBe("false");
     wrapper.unmount();
   });
 });

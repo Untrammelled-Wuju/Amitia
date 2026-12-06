@@ -13,6 +13,7 @@ import '../../../../core/models/attention.dart';
 import '../../../../core/services/mcp_interaction_events.dart';
 import '../../../../core/services/providers.dart';
 import '../../runtime/conversation_runtime_controller.dart';
+import 'operation_approval_dialog.dart';
 
 class AgentApprovalGuard extends ConsumerStatefulWidget {
   final String conversationId;
@@ -89,8 +90,10 @@ class _AgentApprovalGuardState extends ConsumerState<AgentApprovalGuard>
       final approved = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('工具执行需要批准'),
+        builder: (dialogContext) => OperationApprovalDialog(
+          title: Text(
+            toolName == 'uiagent.appearance' ? '样式变更需要批准' : '工具执行需要批准',
+          ),
           content: SizedBox(
             width: 560,
             child: SingleChildScrollView(
@@ -113,7 +116,10 @@ class _AgentApprovalGuardState extends ConsumerState<AgentApprovalGuard>
                     style: AppTypography.caption(dialogContext),
                   ),
                   SizedBox(height: AppSpacing.sm),
-                  Text('参数', style: AppTypography.label(dialogContext)),
+                  Text(
+                    toolName == 'uiagent.appearance' ? '样式变更详情' : '参数',
+                    style: AppTypography.label(dialogContext),
+                  ),
                   SizedBox(height: AppSpacing.xs),
                   Container(
                     width: double.infinity,
@@ -181,7 +187,7 @@ class _AgentApprovalGuardState extends ConsumerState<AgentApprovalGuard>
       return const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
     } catch (error, stackTrace) {
       print("[original-error] $error\n$stackTrace");
-      return raw.length > 8000 ? raw.substring(0, 8000) : raw;
+      return raw;
     }
   }
 
@@ -195,7 +201,7 @@ class _AgentApprovalGuardState extends ConsumerState<AgentApprovalGuard>
         barrierDismissible: false,
         builder: (dialogContext) {
           final isTaskApproval = item.kind == 'task_approval';
-          return AlertDialog(
+          return OperationApprovalDialog(
             title: Text(item.title),
             content: SizedBox(
               width: 560,

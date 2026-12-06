@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/u-ai/backend/internal/conversationstream"
 	"github.com/u-ai/backend/internal/decision"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
@@ -163,5 +164,52 @@ func TestOwnedPromptIncludesOwnerReunionPolicy(t *testing.T) {
 	raw, _ := json.Marshal(messages)
 	if !strings.Contains(string(raw), "关系时间上下文") || !strings.Contains(string(raw), "用户整体回归") {
 		t.Fatalf("reunion omitted: %s", raw)
+	}
+}
+
+func TestOwnedPromptIncludesRecentCheckpointToolExecutions(t *testing.T) {
+	ctx, inference, _ := cachePromptFixture(t, "same-role", 0)
+	checkpointBody, err := json.Marshal(map[string]any{
+		"status":         "completed",
+		"conversationId": inference.ConversationID,
+		"runtime": conversationstream.ActiveTurnState{
+			TurnID:    "turn-1",
+			RequestID: "req-1",
+			Blocks: []conversationstream.BlockState{
+				{
+					BlockID:       "turn-1/tool/call-1",
+					BlockSequence: 1,
+					Type:          "tool_call",
+					Status:        "completed",
+					CallID:        "call-1",
+					Payload: map[string]any{
+						"toolName":  "uiagent.appearance",
+						"arguments": `{"action":"apply"}`,
+						"result":    `{"ok":true,"revision":4,"ruleCount":4}`,
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inference.Snapshot.Resources = append(inference.Snapshot.Resources, coordination.Resource{
+		OwnerID:   "device",
+		Kind:      "checkpoint",
+		ID:        "turn/req-1",
+		RoleID:    "role",
+		Revision:  1,
+		UpdatedAt: "2026-12-06T23:34:10Z",
+		Body:      checkpointBody,
+	})
+	messages, err := ownedPromptContext(ctx, inference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(messages)
+	text := string(raw)
+	if !strings.Contains(text, "recentToolExecutions") || !strings.Contains(text, "uiagent.appearance") || !strings.Contains(text, "ruleCount") {
+		t.Fatalf("recentToolExecutions missing from prompt: %s", text)
 	}
 }

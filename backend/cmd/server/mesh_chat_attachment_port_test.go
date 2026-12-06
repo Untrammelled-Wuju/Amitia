@@ -87,7 +87,7 @@ func TestMeshChatAttachmentStorageValidatesReferenceAndChunks(t *testing.T) {
 
 func TestSavedChatAttachmentReferenceRequiresMessageConversationAndOwner(t *testing.T) {
 	reference := coordination.ChatAttachmentReference{ArtifactID: "art-a", OwnerDeviceID: "device-a", StorageDeviceID: "core", Kind: "file", Name: "a.bin", MIMEType: "application/octet-stream", SHA256: strings.Repeat("a", 64), SizeBytes: 1}
-	body, err := json.Marshal(map[string]any{"conversationId": "chat-a", "attachments": []coordination.ChatAttachmentReference{reference}})
+	body, err := json.Marshal(map[string]any{"conversationId": "chat-a", "executionScope": coordination.ExecutionScope{ResourceOwnerID: "device-a", InitiatorDeviceID: "device-a"}, "attachments": []coordination.ChatAttachmentReference{reference}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,98 @@ func TestSavedChatAttachmentReferenceRequiresMessageConversationAndOwner(t *test
 	}
 	if _, err := savedChatAttachmentReference(view, "chat-a", "message-a", "art-b"); !errors.Is(err, coordination.ErrWrongOwner) {
 		t.Fatalf("unreferenced artifact accepted: %v", err)
+	}
+}
+
+func TestSavedChatAttachmentReferenceSeparatesUploaderAndMessageOwner(t *testing.T) {
+	reference := coordination.ChatAttachmentReference{ArtifactID: "art-a", OwnerDeviceID: "device-a", StorageDeviceID: "core", Kind: "file", Name: "a.bin", MIMEType: "application/octet-stream", SHA256: strings.Repeat("a", 64), SizeBytes: 1}
+	makeView := func(initiator string) business.QueryResult {
+		body, err := json.Marshal(map[string]any{"conversationId": "chat-a", "executionScope": coordination.ExecutionScope{ResourceOwnerID: "core", InitiatorDeviceID: initiator}, "attachments": []coordination.ChatAttachmentReference{reference}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return business.QueryResult{Snapshot: coordination.DataSnapshot{OwnerID: "core", Resources: []coordination.Resource{{Kind: "message", ID: "message-a", OwnerID: "core", Body: body}}}}
+	}
+	resolved, err := savedChatAttachmentReference(makeView("device-a"), "chat-a", "message-a", "art-a")
+	if err != nil || resolved != reference {
+		t.Fatalf("reference=%+v error=%v", resolved, err)
+	}
+	if _, err := savedChatAttachmentReference(makeView("device-b"), "chat-a", "message-a", "art-a"); !errors.Is(err, coordination.ErrWrongOwner) {
+		t.Fatalf("forged uploader accepted: %v", err)
+	}
+}
+
+func TestCoordinatedHistoricalChatAttachmentUsesAuthorizedOrigin(t *testing.T) {
+	fixture := newThreeCoreFixture(t, "attachment-history", newThreeCoreSchemas(t))
+	rt := fixture.services.DeviceMesh
+	device := fixture.device.DeviceID.String()
+	policy, err := rt.Coordination.Get(t.Context(), fixture.core, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.Coordination.InitializeCoordinated(t.Context(), fixture.core, device, policy.ModeRevision, "one"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, scope, finish, err := rt.Coordination.Begin(t.Context(), fixture.core, device, device, fixture.core, "one", "read-history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish()
+	roles, err := rt.Roles(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range roles {
+		if role.ID == "one" {
+			scope.RoleRevision = role.Revision
+		}
+	}
+	if scope.RoleRevision == 0 {
+		t.Fatal("role revision unavailable")
+	}
+	ctx = coordination.WithScope(ctx, scope)
+	data := []byte("historical attachment content")
+	stored, err := fixture.services.Artifact.Service.Create(ctx, artifact.CreateRequest{OwnerSpaceID: fixture.core, OwnerDeviceID: device, Kind: artifact.KindFile, MIMEType: "text/plain", Source: artifact.SourceChatUpload, Filename: "history.txt", Reader: bytes.NewReader(data), Unbounded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := chatAttachmentReference(stored)
+	historicalScope := scope
+	historicalScope.ResourceOwnerID = device
+	message, err := json.Marshal(map[string]any{"id": "history-message", "conversationId": "history-chat", "role": "user", "executionScope": historicalScope, "attachments": []coordination.ChatAttachmentReference{reference}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := rt.LocalDeviceDataPort.(*meshLocalDataPort)
+	center := rt.CoreDataPort.(*meshLocalDataPort)
+	currentMessage, err := json.Marshal(map[string]any{"id": "current-message", "conversationId": "current-chat", "role": "user", "executionScope": scope, "attachments": []coordination.ChatAttachmentReference{reference}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedOwnedChatManagement(t, center, "message", "current-message", "one", string(currentMessage))
+	seedOwnedChatManagement(t, center, "conversation", "current-chat", "one", `{"id":"current-chat"}`)
+	current, err := rt.ReadChatAttachmentChunk(ctx, scope, coordination.ChatAttachmentRead{ConversationID: "current-chat", MessageID: "current-message", ArtifactID: reference.ArtifactID, Offset: 0, Length: 100})
+	if err != nil || !bytes.Equal(current.Data, data) {
+		t.Fatalf("coordinated attachment read: chunk=%+v error=%v", current, err)
+	}
+	view, resolved, err := resolveSavedChatAttachment(ctx, fixture.services, fixture.core, chatAttachmentReadTarget{SpaceID: fixture.core, DeviceID: device, ConversationID: "current-chat", MessageID: "current-message", ArtifactID: reference.ArtifactID, CharacterID: "one", ConversationOwnerID: fixture.core})
+	if err != nil || view.Scope.ResourceOwnerID != fixture.core || resolved != reference {
+		t.Fatalf("coordinated attachment query: scope=%+v reference=%+v error=%v", view.Scope, resolved, err)
+	}
+	seedOwnedChatManagement(t, local, "conversation", "history-chat", "one", `{"id":"history-chat"}`)
+	seedOwnedChatManagement(t, local, "message", "history-message", "one", string(message))
+	origin, err := json.Marshal(map[string]any{"id": "continuation", "conversationOrigin": map[string]string{"ownerId": device, "id": "history-chat"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedOwnedChatManagement(t, center, "conversation", "continuation", "one", string(origin))
+	chunk, err := rt.ReadChatAttachmentChunk(ctx, scope, coordination.ChatAttachmentRead{ConversationID: "continuation", MessageID: "history-message", ArtifactID: reference.ArtifactID, Offset: 0, Length: 100})
+	if err != nil || !bytes.Equal(chunk.Data, data) {
+		t.Fatalf("historical attachment read: chunk=%+v error=%v", chunk, err)
+	}
+	seedOwnedChatManagement(t, center, "conversation", "unrelated", "one", `{"id":"unrelated"}`)
+	if _, err := rt.ChatAttachmentReference(ctx, scope, "unrelated", "history-message", reference.ArtifactID); !errors.Is(err, coordination.ErrWrongOwner) {
+		t.Fatalf("unrelated conversation read historical attachment: %v", err)
 	}
 }
 

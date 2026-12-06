@@ -167,21 +167,50 @@ func (r *meshOwnedToolRuntime) Tools(ctx context.Context, inference business.Inf
 	if err != nil {
 		return nil, err
 	}
-	available, err := r.services.KernelContainer.ToolFacade.ModelToolsForTask(ctx, invocationScope, inference.Message, 0, 0)
+	available, err := r.services.KernelContainer.ToolFacade.ModelToolsForTask(ctx, invocationScope, buildOwnedToolQuery(inference), 8192, 0)
 	if err != nil {
 		return nil, err
 	}
-	allowed := make([]tool.Tool, 0, len(available))
-	for _, definition := range available {
-		if definition.Function.Name == builtin.UIAgentNavigationToolName && !ownedNavigationAllowed(inference) {
-			continue
+	allowed := make([]tool.Tool, 0, len(available)+8)
+	seen := make(map[string]bool, len(available)+8)
+	appendIfAuthorized := func(definition tool.Tool) {
+		name := strings.TrimSpace(definition.Function.Name)
+		if name == "" || seen[name] {
+			return
 		}
-		authorized, err := r.definition(ctx, inference, definition.Function.Name)
-		if err == nil && workerToolAllowed(inference.WorkerRole, authorized) {
+		if name == builtin.UIAgentNavigationToolName && !ownedNavigationAllowed(inference) {
+			return
+		}
+		authorized, authErr := r.definition(ctx, inference, name)
+		if authErr == nil && workerToolAllowed(inference.WorkerRole, authorized) {
 			allowed = append(allowed, definition)
+			seen[name] = true
+		}
+	}
+	appendByName := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return
+		}
+		definition, ok := r.services.KernelContainer.ToolFacade.ModelToolByName(ctx, invocationScope, name)
+		if ok {
+			appendIfAuthorized(definition)
 		}
 	}
 	for _, definition := range available {
+		appendIfAuthorized(definition)
+	}
+	for _, pinned := range []string{
+		builtin.CapabilityDiscoverToolName,
+		builtin.UIAgentAppearanceToolName,
+		builtin.UIAgentNavigationToolName,
+	} {
+		appendByName(pinned)
+	}
+	for _, sessionTool := range ownedSessionActiveToolNames(inference, 12) {
+		appendByName(sessionTool)
+	}
+	for _, definition := range allowed {
 		if isChatMultiAgentTool(definition.Function.Name) || definition.Function.Name == chatAttachmentReadTool || definition.Function.Name == chatAttachmentExtractTool {
 			return nil, errors.New("原生任务工具名称与已注册能力冲突")
 		}
@@ -196,6 +225,70 @@ func (r *meshOwnedToolRuntime) Tools(ctx context.Context, inference business.Inf
 		allowed = append(allowed, tool.Tool{Type: "function", Function: tool.Function{Name: business.GroupInviteReplyTool, Description: "邀请当前群聊中的另一位有效角色查看已保存的公开回复并接话。仅能邀请已有成员，不能邀请群外角色或修改群设置。", Parameters: tool.Parameters{Type: "object", Properties: map[string]tool.Property{"memberId": {Type: "string", Description: "当前群成员列表中要邀请的成员编号"}}, Required: []string{"memberId"}}}})
 	}
 	return allowed, nil
+}
+
+func buildOwnedToolQuery(inference business.Inference) string {
+	current := strings.TrimSpace(inference.Message)
+	if current == "" {
+		return ""
+	}
+	recent := make([]string, 0, 2)
+	for _, row := range inference.Snapshot.Resources {
+		if row.Deleted || row.Kind != "message" {
+			continue
+		}
+		var message struct {
+			Role           string `json:"role"`
+			Content        string `json:"content"`
+			ConversationID string `json:"conversationId"`
+		}
+		if json.Unmarshal(row.Body, &message) != nil || message.Role != "user" {
+			continue
+		}
+		if inference.ConversationID != "" && message.ConversationID != "" && message.ConversationID != inference.ConversationID {
+			continue
+		}
+		content := strings.TrimSpace(message.Content)
+		if content == "" || content == current {
+			continue
+		}
+		recent = append(recent, content)
+	}
+	if len(recent) > 2 {
+		recent = recent[len(recent)-2:]
+	}
+	parts := append([]string{current}, recent...)
+	combined := strings.Join(parts, " ")
+	runes := []rune(combined)
+	if len(runes) > 600 {
+		return string(runes[:600])
+	}
+	return combined
+}
+
+func ownedSessionActiveToolNames(inference business.Inference, limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	records := make([]business.OwnedToolExecutionRecord, 0)
+	if inference.HistoricalSnapshot != nil {
+		records = append(records, business.OwnedCheckpointToolExecutions(inference.HistoricalSnapshot.Resources, inference.ConversationID)...)
+	}
+	records = append(records, business.OwnedCheckpointToolExecutions(inference.Snapshot.Resources, inference.ConversationID)...)
+	if len(records) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, limit)
+	names := make([]string, 0, limit)
+	for i := len(records) - 1; i >= 0 && len(names) < limit; i-- {
+		name := strings.TrimSpace(records[i].ToolName)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	return names
 }
 
 func (r *meshOwnedToolRuntime) Execute(ctx context.Context, inference business.Inference, call, name string, input json.RawMessage) (output chat.ToolResult, executionErr error) {

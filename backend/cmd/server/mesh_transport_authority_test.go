@@ -254,7 +254,7 @@ func TestOwnedAuthorityAcrossRealTLSMeshReconnectAndPermissionChange(t *testing.
 	if err := rt.ValidateChatAttachment(ctx, scope, forged); !errors.Is(err, coordination.ErrWrongOwner) {
 		t.Fatalf("TLS attachment accepted forged size: %v", err)
 	}
-	attachmentMessage, err := json.Marshal(map[string]any{"conversationId": "attachment-chat", "attachments": []any{reference}})
+	attachmentMessage, err := json.Marshal(map[string]any{"conversationId": "attachment-chat", "executionScope": scope, "attachments": []any{reference}})
 	if err != nil {
 		t.Fatal(err)
 	}

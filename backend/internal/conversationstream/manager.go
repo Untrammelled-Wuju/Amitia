@@ -594,7 +594,7 @@ func reduceActiveTurn(active *ActiveTurnState, event AgentUIEvent) (*ActiveTurnS
 	case "approval.requested":
 		active.Status = "waiting_approval"
 		return active, false
-	case "approval.approved", "approval.denied", "approval.expired":
+	case "approval.approved", "approval.denied", "approval.cancelled", "approval.expired":
 		active.Status = "running"
 		return active, false
 	case "turn.completed":
