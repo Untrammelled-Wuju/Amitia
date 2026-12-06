@@ -142,7 +142,13 @@ func TestSameID_PromoteTool_Success(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "chat")
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +159,13 @@ func TestSameID_PromoteTool_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	candidateGen := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+	candidateGen, prepareErr := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, candidateGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +210,13 @@ func TestSameID_PromoteTool_TransitionFailure_RestoresStable(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "chat")
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +227,13 @@ func TestSameID_PromoteTool_TransitionFailure_RestoresStable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	candidateGen := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+	candidateGen, prepareErr := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 
 	contribs := buildCandidateToolContrib(extID, toolID, "chat")
 
@@ -252,7 +276,13 @@ func TestSameID_PromoteTool_CASFailure(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "chat")
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +293,13 @@ func TestSameID_PromoteTool_CASFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	otherGen := genMgr.Prepare(ctx, extID, "1.5.0", "other-hash")
+	otherGen, prepareErr := genMgr.Prepare(ctx, extID, "1.5.0", "other-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, otherGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +310,13 @@ func TestSameID_PromoteTool_CASFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	candidateGen := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+	candidateGen, prepareErr := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, candidateGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +468,13 @@ func TestSameID_RestoreStableFromSnapshot(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "tool")
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +487,10 @@ func TestSameID_RestoreStableFromSnapshot(t *testing.T) {
 
 	mgr := NewCandidateContributionManager(installer, genMgr, nil, nil, ns)
 
-	snap := mgr.captureStableSnapshot(ctx, domain.ExtensionID(extID))
+	snap, err := mgr.captureStableSnapshot(ctx, domain.ExtensionID(extID))
+	if err != nil {
+		t.Fatalf("capture snapshot: %v", err)
+	}
 	if snap == nil {
 		t.Fatal("snapshot should not be nil")
 	}
@@ -611,7 +662,13 @@ func TestSameID_StableSnapshot_CapturesAllFields(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "tool")
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash-xyz")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash-xyz")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -623,7 +680,10 @@ func TestSameID_StableSnapshot_CapturesAllFields(t *testing.T) {
 	}
 
 	mgr := NewCandidateContributionManager(installer, genMgr, nil, nil, ns)
-	snap := mgr.captureStableSnapshot(ctx, domain.ExtensionID(extID))
+	snap, err := mgr.captureStableSnapshot(ctx, domain.ExtensionID(extID))
+	if err != nil {
+		t.Fatalf("capture snapshot: %v", err)
+	}
 
 	if snap == nil {
 		t.Fatal("snapshot should not be nil")
@@ -705,7 +765,13 @@ func TestSameID_PromoteTool_Success_ActivatesStable(t *testing.T) {
 		t.Fatalf("put installation: %v", err)
 	}
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +782,13 @@ func TestSameID_PromoteTool_Success_ActivatesStable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	candidateGen := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+	candidateGen, prepareErr := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, candidateGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -769,7 +841,13 @@ func TestSameID_PromoteFailure_DoesNotDeleteCandidateRecord(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "tool")
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -780,7 +858,13 @@ func TestSameID_PromoteFailure_DoesNotDeleteCandidateRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	candidateGen := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+	candidateGen, prepareErr := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 
 	contribs := buildCandidateToolContrib(extID, toolID, "tool")
 
@@ -822,7 +906,13 @@ func TestSameID_CAS_NoStableGeneration_SkipsCheck(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "tool")
 
-	candidateGen := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+	candidateGen, prepareErr := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, candidateGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -875,7 +965,13 @@ func TestSameID_PromoteTool_StableGenDrainsAfterPromote(t *testing.T) {
 
 	seedStableTool(t, ctx, container, extID, toolID, "tool")
 
-	stableGen := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+	stableGen, prepareErr := genMgr.Prepare(ctx, extID, "1.0.0", "stable-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, stableGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}
@@ -886,7 +982,13 @@ func TestSameID_PromoteTool_StableGenDrainsAfterPromote(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	candidateGen := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+	candidateGen, prepareErr := genMgr.Prepare(ctx, extID, "2.0.0", "candidate-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	if err := genMgr.Transition(ctx, extID, candidateGen.GenerationID, update.GenerationStateValidated); err != nil {
 		t.Fatal(err)
 	}

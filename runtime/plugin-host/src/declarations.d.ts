@@ -35,6 +35,10 @@ declare module "crypto" {
   export function randomBytes(size: number, callback: (err: Error | null, buf: Buffer) => void): void;
 }
 
+declare module "util" {
+  export function inspect(value: unknown, options: { showHidden: boolean; depth: number | null; maxArrayLength: number | null; maxStringLength: number | null }): string;
+}
+
 declare module "path" {
   export function resolve(...paths: string[]): string;
   export function dirname(p: string): string;

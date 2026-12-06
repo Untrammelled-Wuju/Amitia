@@ -55,6 +55,7 @@ abstract final class AppRoutes {
   static const settingsMaintenance = '/settings/maintenance';
   static const settingsUserFeedback = '/settings/user-feedback';
   static const settingsStorage = '/settings/storage';
+  static const settingsRsiEvolution = '/settings/rsi-evolution';
   static const settingsTheme = '/settings/theme';
   static const settingsUser = '/settings/user';
   static const settingsDevices = '/settings/devices';

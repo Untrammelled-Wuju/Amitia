@@ -314,9 +314,9 @@ export class AnimationPlayerBridge implements DesktopPetPlayerPort, PlayerLifecy
         if (submitted && submitted.playbackId === eventPlaybackId) {
           this.submittedPlaybacks.delete(eventCommandId);
           if (eventCommandId === this.pendingCommandId) this.clearPendingPlaybackState();
+          this.state = this.pendingAction ? "loading" : this.currentAction ? "playing" : "stopped";
           const key = event.actionKey ?? submitted.action.key;
           if (key) this.callbacks.onActionCompleted?.(key, this.loopCount, eventPlaybackId);
-          this.state = this.pendingAction ? "loading" : this.currentAction ? "playing" : "stopped";
         }
         break;
       }
@@ -333,9 +333,9 @@ export class AnimationPlayerBridge implements DesktopPetPlayerPort, PlayerLifecy
         if (submitted && submitted.playbackId === eventPlaybackId) {
           this.submittedPlaybacks.delete(eventCommandId);
           if (eventCommandId === this.pendingCommandId) this.clearPendingPlaybackState();
+          this.state = this.pendingAction ? "loading" : this.currentAction ? "playing" : "stopped";
           const key = event.actionKey ?? submitted.action.key;
           if (key) this.callbacks.onActionInterrupted?.(key, this.loopCount, eventPlaybackId);
-          this.state = this.pendingAction ? "loading" : this.currentAction ? "playing" : "stopped";
         }
         break;
       }

@@ -23,11 +23,22 @@ func (e *Engine) TickContinuity(ctx context.Context) error {
 		return err
 	}
 	var workers sync.WaitGroup
-	defer workers.Wait()
+	e.mu.Lock()
+	work := e.continuityWork
+	e.mu.Unlock()
+	var workErr error
+	if work != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			workErr = work(ctx, e.ContinuityForegroundBusy)
+		}()
+	}
 	for _, location := range locations {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			workers.Wait()
+			return errors.Join(ctx.Err(), workErr)
 		case e.continuitySlots <- struct{}{}:
 		}
 		workers.Add(1)
@@ -37,7 +48,8 @@ func (e *Engine) TickContinuity(ctx context.Context) error {
 			e.tickContinuityLocation(ctx, location)
 		}(location)
 	}
-	return nil
+	workers.Wait()
+	return workErr
 }
 
 func (e *Engine) tickContinuityLocation(ctx context.Context, location coordination.ContinuityLocation) {

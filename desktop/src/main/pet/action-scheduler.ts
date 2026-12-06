@@ -331,16 +331,16 @@ export class DesktopPetActionScheduler {
     if (!playbackInstanceId || !commandId) return;
     const current = this.current;
     const submitted = this.submittedRequests.get(commandId);
+    const expectedCommandId = current?.metadata?.runtimeCommandId ?? this.currentCommandId ?? "";
+    const sameCommand = !expectedCommandId || commandId === expectedCommandId;
 
-    if (!current || current.actionKey !== actionKey) {
-      // Cross-process ordering can expose a Renderer start for B after Main has
-      // already submitted replacement C. If C has not started yet, B is now the
-      // real physical rollback anchor and must replace the older A mirror.
+    if (!current || current.actionKey !== actionKey || !sameCommand) {
       if (
         current &&
         this.currentActionStartedAt === 0 &&
         submitted &&
-        submitted.request.actionKey === actionKey
+        submitted.request.actionKey === actionKey &&
+        !sameCommand
       ) {
         this.replacementPrevious = {
           request: submitted.request,
@@ -354,9 +354,6 @@ export class DesktopPetActionScheduler {
       }
       return;
     }
-
-    const expectedCommandId = current.metadata?.runtimeCommandId ?? this.currentCommandId ?? "";
-    if (expectedCommandId && commandId !== expectedCommandId) return;
     this.currentPlaybackInstanceId = playbackInstanceId;
     this.currentCommandId = commandId;
     this.currentActionStartedAt = nowTimestamp();
@@ -763,6 +760,23 @@ export class DesktopPetActionScheduler {
     if (!this.loaded) return;
     const defaultAction = this.loaded.defaultAction;
     if (!defaultAction) return;
+    if (
+      defaultAction.loopType === "loop" &&
+      this.player.getState() === "playing" &&
+      this.player.getCurrentAction()?.key === defaultAction.key
+    ) {
+      this.current = {
+        actionKey: defaultAction.key,
+        source: "system",
+        priority: ActionPriorities.DEFAULT_IDLE,
+        interrupt: false,
+      };
+      this.currentActionStartedAt = nowTimestamp();
+      this.currentPlaybackInstanceId = null;
+      this.currentCommandId = null;
+      this.replacementPrevious = null;
+      return;
+    }
     const now = nowTimestamp();
     const request: DesktopPetActionRequest = {
       actionKey: defaultAction.key,

@@ -182,7 +182,10 @@ func TestBuildPlanRequiresConfirmation(t *testing.T) {
 func TestGenerationManagerPrepareAndActivate(t *testing.T) {
 	mgr := NewGenerationManager()
 	ctx := context.Background()
-	gen := mgr.Prepare(ctx, "ext-1", "1.0.0", "hash-1")
+	gen, prepareErr := mgr.Prepare(ctx, "ext-1", "1.0.0", "hash-1")
+	if prepareErr != nil {
+		t.Fatal(prepareErr)
+	}
 	if gen.State != GenerationStatePreparing {
 		t.Fatalf("expected preparing, got %s", gen.State)
 	}
@@ -204,7 +207,10 @@ func TestGenerationManagerPrepareAndActivate(t *testing.T) {
 func TestGenerationManagerInvalidTransition(t *testing.T) {
 	mgr := NewGenerationManager()
 	ctx := context.Background()
-	gen := mgr.Prepare(ctx, "ext-1", "1.0.0", "hash-1")
+	gen, prepareErr := mgr.Prepare(ctx, "ext-1", "1.0.0", "hash-1")
+	if prepareErr != nil {
+		t.Fatal(prepareErr)
+	}
 	err := mgr.Transition(ctx, "ext-1", gen.GenerationID, GenerationStateActive)
 	if err == nil {
 		t.Fatal("expected invalid transition error")
@@ -214,12 +220,21 @@ func TestGenerationManagerInvalidTransition(t *testing.T) {
 func TestGenerationManagerCanRollback(t *testing.T) {
 	mgr := NewGenerationManager()
 	ctx := context.Background()
-	gen1 := mgr.Prepare(ctx, "ext-1", "1.0.0", "hash-1")
+	gen1, prepareErr := mgr.Prepare(ctx, "ext-1", "1.0.0", "hash-1")
+	if prepareErr != nil {
+		t.Fatal(prepareErr)
+	}
 	mgr.Transition(ctx, "ext-1", gen1.GenerationID, GenerationStateValidated)
 	mgr.Transition(ctx, "ext-1", gen1.GenerationID, GenerationStateRuntimeReady)
 	mgr.Transition(ctx, "ext-1", gen1.GenerationID, GenerationStateActive)
 
-	gen2 := mgr.Prepare(ctx, "ext-1", "1.1.0", "hash-2")
+	gen2, prepareErr := mgr.Prepare(ctx, "ext-1", "1.1.0", "hash-2")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	mgr.Transition(ctx, "ext-1", gen2.GenerationID, GenerationStateValidated)
 	mgr.Transition(ctx, "ext-1", gen2.GenerationID, GenerationStateRuntimeReady)
 	mgr.Transition(ctx, "ext-1", gen2.GenerationID, GenerationStateActive)
@@ -453,7 +468,13 @@ func TestUpdateExecutorExecuteSuccess(t *testing.T) {
 	old := makeSnapshot("1.0.0")
 	exec.CreatePlan(ctx, "plan-1", old, makeSnapshot("1.1.0"), []MigrationSnapshot{})
 
-	activateGen := exec.Generations().Prepare(ctx, "com.example/weather", "1.0.0", "old-hash")
+	activateGen, prepareErr := exec.Generations().Prepare(ctx, "com.example/weather", "1.0.0", "old-hash")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	exec.Generations().Transition(ctx, "com.example/weather", activateGen.GenerationID, GenerationStateValidated)
 	exec.Generations().Transition(ctx, "com.example/weather", activateGen.GenerationID, GenerationStateRuntimeReady)
 	exec.Generations().Transition(ctx, "com.example/weather", activateGen.GenerationID, GenerationStateActive)

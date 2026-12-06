@@ -3,6 +3,7 @@ package capability
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 )
 
@@ -21,6 +22,114 @@ func TestToolRegistryIsolation(t *testing.T) {
 	all := reg.List(context.Background(), ToolFilter{})
 	if len(all) != 0 {
 		t.Fatalf("expected empty list, got %d", len(all))
+	}
+}
+
+func TestToolRegistryVisibleEnabledCountTracksLifecycle(t *testing.T) {
+	ctx := context.Background()
+	reg := NewToolRegistry()
+	defs := []ToolDefinition{
+		{ID: "visible", Name: "visible", ModelName: "visible", Enabled: true, InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{ID: "disabled", Name: "disabled", ModelName: "disabled", Enabled: false, InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{ID: "internal", Name: "internal", ModelName: "internal", Enabled: true, Internal: true, InputSchema: json.RawMessage(`{"type":"object"}`)},
+	}
+	check := func() {
+		t.Helper()
+		enabled := true
+		want := len(reg.List(ctx, ToolFilter{Enabled: &enabled}))
+		if got := reg.CountVisibleEnabled(); got != want {
+			t.Fatalf("visible enabled count=%d, list=%d", got, want)
+		}
+	}
+	if err := reg.BatchRegister(ctx, defs); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if err := reg.SetEnabled(ctx, "disabled", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.SetEnabled(ctx, "visible", false); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	defs[2].Internal = false
+	if err := reg.Replace(ctx, defs[2]); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if err := reg.Unregister(ctx, "disabled"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, err := reg.UnregisterByOwner(ctx, "system:core"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestToolRegistryExactRoutesTrackLifecycle(t *testing.T) {
+	ctx := context.Background()
+	reg := NewToolRegistry()
+	first := ToolDefinition{ID: "first", Name: "first", ModelName: "first", Enabled: true, InputSchema: json.RawMessage(`{"type":"object"}`), Metadata: map[string]any{"routes": []string{"route/a", "shared"}}}
+	second := ToolDefinition{ID: "second", Name: "second", ModelName: "second", Enabled: true, InputSchema: json.RawMessage(`{"type":"object"}`), Metadata: map[string]any{"routes": []string{"shared"}}}
+	if err := reg.BatchRegister(ctx, []ToolDefinition{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	index := reg.ExactRoutes()
+	if ids, ok := index.Lookup("shared"); !ok || len(ids) != 2 || ids[0] != "first" || ids[1] != "second" {
+		t.Fatalf("shared route: %v %t", ids, ok)
+	}
+	first.Metadata = map[string]any{"routes": []string{"route/b"}}
+	if err := reg.Replace(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := index.Lookup("route/a"); ok {
+		t.Fatal("old route survived replacement")
+	}
+	if ids, ok := index.Lookup("route/b"); !ok || len(ids) != 1 || ids[0] != "first" {
+		t.Fatalf("new route: %v %t", ids, ok)
+	}
+	if ids, ok := index.Lookup("shared"); !ok || len(ids) != 1 || ids[0] != "second" {
+		t.Fatalf("shared route after replacement: %v %t", ids, ok)
+	}
+	if err := reg.Unregister(ctx, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := index.Lookup("shared"); ok {
+		t.Fatal("route survived unregister")
+	}
+	first.Internal = true
+	if err := reg.Replace(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := index.Lookup("route/b"); ok {
+		t.Fatal("internal tool must not remain indexed")
+	}
+}
+
+func TestToolRegistryExactRouteConcurrentLookupAndReplace(t *testing.T) {
+	ctx := context.Background()
+	reg := NewToolRegistry()
+	definition := ToolDefinition{ID: "tool", Name: "tool", ModelName: "tool", Enabled: true, InputSchema: json.RawMessage(`{"type":"object"}`), Metadata: map[string]any{"routes": []string{"route"}}}
+	if err := reg.Register(ctx, definition); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 200 {
+			reg.ExactRoutes().Lookup("route")
+		}
+	}()
+	for range 200 {
+		if err := reg.Replace(ctx, definition); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wg.Wait()
+	if ids, ok := reg.ExactRoutes().Lookup("route"); !ok || len(ids) != 1 || ids[0] != "tool" {
+		t.Fatalf("final route: %v %t", ids, ok)
 	}
 }
 

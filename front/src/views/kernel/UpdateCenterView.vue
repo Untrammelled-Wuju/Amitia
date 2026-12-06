@@ -276,6 +276,7 @@ const promotionSnapshot = computed<PromotionSnapshotInput | null>(() => {
   if (!selectedExtension.value) {
     const live = rsiStatus.value;
     if (!live) return null;
+    if (live.openBreakerCount == null) return null;
     const latestCycle = live.cycleHistory?.[live.cycleHistory.length - 1];
     const champion = live.champions?.[0];
     return {

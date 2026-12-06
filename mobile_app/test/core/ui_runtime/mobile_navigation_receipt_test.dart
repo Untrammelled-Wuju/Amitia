@@ -15,6 +15,7 @@ class RecordingExtensionService implements ExtensionService {
     required String hostSessionId,
     required String route,
     required String error,
+    String deviceId = '',
   }) async {
     responses.add({
       'requestId': requestId,
@@ -22,6 +23,7 @@ class RecordingExtensionService implements ExtensionService {
       'hostSessionId': hostSessionId,
       'route': route,
       'error': error,
+      if (deviceId.trim().isNotEmpty) 'deviceId': deviceId,
     });
   }
 

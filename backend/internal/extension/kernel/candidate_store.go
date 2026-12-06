@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -25,6 +26,28 @@ func (k CandidateKey) String() string {
 }
 
 type CandidateStatus string
+
+type CandidateRecoveryFailure struct {
+	CandidateID string
+	ExtensionID domain.ExtensionID
+	Err         error
+}
+
+type CandidateRecoveryError struct {
+	Failures []CandidateRecoveryFailure
+}
+
+func (e *CandidateRecoveryError) Error() string {
+	return errors.Join(e.Unwrap()...).Error()
+}
+
+func (e *CandidateRecoveryError) Unwrap() []error {
+	errs := make([]error, 0, len(e.Failures))
+	for _, failure := range e.Failures {
+		errs = append(errs, fmt.Errorf("candidate-manager: recover orphan candidate %s for extension %s: %w", failure.CandidateID, failure.ExtensionID, failure.Err))
+	}
+	return errs
+}
 
 const (
 	CandidateStatusRegistered       CandidateStatus = "registered"
@@ -90,6 +113,8 @@ type CandidateContributionManager struct {
 	candidates      map[string]*CandidateRecord
 	promotedRecords map[string]*CandidateRecord
 	snapshots       map[string]*StableSnapshot
+	recoveryErrors  map[domain.ExtensionID]error
+	recoveryGlobal  error
 }
 
 func NewCandidateContributionManager(
@@ -224,6 +249,10 @@ func (m *CandidateContributionManager) PromoteCandidate(ctx context.Context, can
 		m.mu.Unlock()
 		return fmt.Errorf("candidate-manager: candidate %s is already being promoted", candidateID)
 	}
+	if record.Status != CandidateStatusRegistered {
+		m.mu.Unlock()
+		return fmt.Errorf("candidate-manager: candidate %s cannot be promoted in state %s", candidateID, record.Status)
+	}
 
 	if record.ExpectedStableGeneration > 0 {
 		activeGen := m.generationMgr.Active(ctx, string(record.ExtensionID))
@@ -239,74 +268,56 @@ func (m *CandidateContributionManager) PromoteCandidate(ctx context.Context, can
 	record.PromoteStartedAt = record.UpdatedAt
 	m.mu.Unlock()
 
+	var beginErrs []error
 	if m.repo != nil {
 		if err := m.repo.UpdateStatus(ctx, candidateID, CandidateStatusPromoting); err != nil {
-			log.Printf("[original-error] %v", err)
+			beginErrs = append(beginErrs, fmt.Errorf("candidate-manager: persist promote status: %w", err))
 		}
 		if err := m.repo.UpdatePromoteStarted(ctx, candidateID, record.PromoteStartedAt); err != nil {
-			log.Printf("[original-error] %v", err)
+			beginErrs = append(beginErrs, fmt.Errorf("candidate-manager: persist promote started: %w", err))
 		}
 	}
+	if err := errors.Join(beginErrs...); err != nil {
+		return err
+	}
 
-	stableSnap := m.captureStableSnapshot(ctx, record.ExtensionID)
+	stableSnap, err := m.captureStableSnapshot(ctx, record.ExtensionID)
+	if err != nil {
+		return fmt.Errorf("candidate-manager: capture stable snapshot before promote: %w", err)
+	}
 	m.mu.Lock()
 	m.snapshots[candidateID] = stableSnap
 	m.mu.Unlock()
 
 	if m.snapshotRepo != nil && stableSnap != nil {
 		if err := m.snapshotRepo.SaveSnapshot(ctx, candidateID, record.ExtensionID, stableSnap); err != nil {
-			log.Printf("[candidate-manager] failed to persist stable snapshot for %s: %v", candidateID, err)
+			return fmt.Errorf("candidate-manager: persist stable snapshot before promote: %w", err)
 		}
 	}
 
 	newScheduleIDs, err := m.installer.PromoteCandidateContributions(ctx, candidateID)
 	if err != nil {
-		if restoreErr := m.restoreStableFromSnapshot(ctx, candidateID, record.ExtensionID, stableSnap); restoreErr != nil {
-			m.markRequiresRecovery(ctx, record.ExtensionID)
-			log.Printf("[candidate-manager] stable restore failed for %s: %v (marked requires_recovery)", candidateID, restoreErr)
-		}
-		m.markFailed(ctx, candidateID, record)
-		m.mu.Lock()
-		delete(m.snapshots, candidateID)
-		m.mu.Unlock()
-		if m.snapshotRepo != nil {
-			if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, candidateID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-		}
-		return fmt.Errorf("candidate-manager: promote candidate contributions: %w", err)
+		return m.abortPromotionAfterInstallFailure(ctx, candidateID, record, stableSnap,
+			fmt.Errorf("candidate-manager: promote candidate contributions: %w", err))
 	}
 
 	record.ScheduleIDs = append(record.ScheduleIDs, newScheduleIDs...)
 
 	if m.repo != nil && len(record.ScheduleIDs) > 0 {
 		if err := m.repo.Save(ctx, record); err != nil {
-			log.Printf("[original-error] %v", err)
+			return m.abortPromotionBeforeActivation(ctx, candidateID, record, stableSnap,
+				fmt.Errorf("candidate-manager: persist promoted schedules: %w", err))
 		}
 	}
 
 	if err := m.generationMgr.CASActive(ctx, string(record.ExtensionID), record.GenerationID, int(record.ExpectedStableGeneration)); err != nil {
-		if err := m.installer.DiscardCandidateContributions(ctx, record.ExtensionID, record.CandidateGeneration, record.Contribs, record.ScheduleIDs); err != nil {
-			log.Printf("[original-error] %v", err)
-		}
-		if restoreErr := m.restoreStableFromSnapshot(ctx, candidateID, record.ExtensionID, stableSnap); restoreErr != nil {
-			m.markRequiresRecovery(ctx, record.ExtensionID)
-			log.Printf("[candidate-manager] stable restore failed for %s: %v (marked requires_recovery)", candidateID, restoreErr)
-		}
-		m.markFailed(ctx, candidateID, record)
-		m.mu.Lock()
-		delete(m.snapshots, candidateID)
-		m.mu.Unlock()
-		if m.snapshotRepo != nil {
-			if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, candidateID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-		}
-		return fmt.Errorf("candidate-manager: promote generation: %w", err)
+		return m.abortPromotionBeforeActivation(ctx, candidateID, record, stableSnap,
+			fmt.Errorf("candidate-manager: promote generation: %w", err))
 	}
 
+	var commitErrs []error
 	if err := m.installer.RemoveCandidateNamespaceAfterCommit(ctx, candidateID); err != nil {
-		log.Printf("[original-error] %v", err)
+		commitErrs = append(commitErrs, fmt.Errorf("candidate-manager: remove candidate namespace after commit: %w", err))
 	}
 
 	m.mu.Lock()
@@ -320,21 +331,90 @@ func (m *CandidateContributionManager) PromoteCandidate(ctx context.Context, can
 
 	if m.repo != nil {
 		if err := m.repo.UpdatePromoteCommitted(ctx, candidateID, record.PromoteCommittedAt); err != nil {
-			log.Printf("[original-error] %v", err)
+			commitErrs = append(commitErrs, fmt.Errorf("candidate-manager: persist promote committed: %w", err))
 		}
 		if err := m.repo.Delete(ctx, candidateID); err != nil {
-			log.Printf("[original-error] %v", err)
+			commitErrs = append(commitErrs, fmt.Errorf("candidate-manager: delete promoted candidate record: %w", err))
 		}
 	}
 
-	if m.snapshotRepo != nil {
-		if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, candidateID); err != nil {
-			log.Printf("[original-error] %v", err)
-		}
+	if err := m.deleteCandidateSnapshots(ctx, candidateID); err != nil {
+		commitErrs = append(commitErrs, err)
 	}
 
 	log.Printf("[candidate-manager] promoted candidate %s for extension %s (generation=%d) - atomic namespace switch complete",
 		candidateID, record.ExtensionID, record.CandidateGeneration)
+	return errors.Join(commitErrs...)
+}
+
+// abortPromotionBeforeActivation rolls a promotion back before its candidate
+// generation becomes active: candidate contributions are discarded, stable
+// contributions are restored, the record is marked failed, and in-memory and
+// persisted snapshots are removed. The original cause stays first in the
+// returned error chain; every compensation failure is joined after it with
+// its own %w wrapping so callers can inspect each link.
+func (m *CandidateContributionManager) abortPromotionBeforeActivation(ctx context.Context, candidateID string, record *CandidateRecord, stableSnap *StableSnapshot, cause error) error {
+	var errs []error
+	if err := m.installer.DiscardCandidateContributions(ctx, record.ExtensionID, record.CandidateGeneration, record.Contribs, record.ScheduleIDs); err != nil {
+		errs = append(errs, fmt.Errorf("candidate-manager: discard candidate contributions: %w", err))
+	}
+	errs = append(errs, m.restoreStableForPromotionFailure(ctx, candidateID, record, stableSnap)...)
+	if err := m.markFailed(ctx, candidateID, record); err != nil {
+		errs = append(errs, err)
+	}
+	m.mu.Lock()
+	delete(m.snapshots, candidateID)
+	m.mu.Unlock()
+	if err := m.deleteCandidateSnapshots(ctx, candidateID); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(append([]error{cause}, errs...)...)
+}
+
+// abortPromotionAfterInstallFailure handles a failure reported by the
+// contribution installer itself. The installer may have partially installed
+// candidate contributions, so stable contributions are restored directly
+// without an extra discard pass; the original installer error stays first in
+// the returned chain.
+func (m *CandidateContributionManager) abortPromotionAfterInstallFailure(ctx context.Context, candidateID string, record *CandidateRecord, stableSnap *StableSnapshot, cause error) error {
+	var errs []error
+	errs = append(errs, m.restoreStableForPromotionFailure(ctx, candidateID, record, stableSnap)...)
+	if err := m.markFailed(ctx, candidateID, record); err != nil {
+		errs = append(errs, err)
+	}
+	m.mu.Lock()
+	delete(m.snapshots, candidateID)
+	m.mu.Unlock()
+	if err := m.deleteCandidateSnapshots(ctx, candidateID); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(append([]error{cause}, errs...)...)
+}
+
+// restoreStableForPromotionFailure restores the captured stable snapshot after
+// a promotion failure. A failed restore marks the extension requires_recovery
+// and both the restore error and the recovery-marking error are returned so
+// neither is swallowed.
+func (m *CandidateContributionManager) restoreStableForPromotionFailure(ctx context.Context, candidateID string, record *CandidateRecord, stableSnap *StableSnapshot) []error {
+	restoreErr := m.restoreStableFromSnapshot(ctx, candidateID, record.ExtensionID, stableSnap)
+	if restoreErr == nil {
+		return nil
+	}
+	var errs []error
+	if markErr := m.markRequiresRecovery(ctx, record.ExtensionID); markErr != nil {
+		errs = append(errs, fmt.Errorf("candidate-manager: mark %s requires_recovery: %w", record.ExtensionID, markErr))
+	}
+	errs = append(errs, fmt.Errorf("candidate-manager: restore stable after promote failure: %w", restoreErr))
+	return errs
+}
+
+func (m *CandidateContributionManager) deleteCandidateSnapshots(ctx context.Context, candidateID string) error {
+	if m.snapshotRepo == nil {
+		return nil
+	}
+	if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, candidateID); err != nil {
+		return fmt.Errorf("candidate-manager: delete candidate snapshots: %w", err)
+	}
 	return nil
 }
 
@@ -344,48 +424,82 @@ func (m *CandidateContributionManager) DiscardCandidate(ctx context.Context, can
 	}
 
 	m.mu.Lock()
-	record, ok := m.candidates[candidateID]
-	m.mu.Unlock()
+	stored, ok := m.candidates[candidateID]
 	if !ok {
+		m.mu.Unlock()
 		if err := m.installer.DiscardCandidateNamespace(ctx, candidateID); err != nil {
-			log.Printf("[original-error] %v", err)
+			return fmt.Errorf("candidate-manager: discard namespace: %w", err)
 		}
 		return nil
 	}
 
-	if record.Status == CandidateStatusPromoted {
+	if stored.Status == CandidateStatusPromoted {
+		m.mu.Unlock()
 		return nil
 	}
+	if stored.Status == CandidateStatusRequiresRecovery || stored.Status == CandidateStatusPromoting {
+		m.mu.Unlock()
+		return fmt.Errorf("candidate-manager: candidate %s requires recovery before cleanup can continue", candidateID)
+	}
+	snapshot := *stored
+	snapshot.InstanceIDs = append([]string(nil), stored.InstanceIDs...)
+	snapshot.Contribs = append([]domain.ContributionDefinition(nil), stored.Contribs...)
+	stored.Status = CandidateStatusRequiresRecovery
+	stored.UpdatedAt = time.Now().UTC()
+	recoverySnapshot := *stored
+	m.mu.Unlock()
+	record := &snapshot
+	fail := func(err error) error {
+		if m.repo != nil {
+			if saveErr := m.repo.Save(ctx, &recoverySnapshot); saveErr != nil {
+				return errors.Join(err, fmt.Errorf("candidate-manager: persist recovery status: %w", saveErr))
+			}
+		}
+		return err
+	}
+	if m.repo != nil {
+		if err := m.repo.Save(ctx, &recoverySnapshot); err != nil {
+			return fmt.Errorf("candidate-manager: persist cleanup intent: %w", err)
+		}
+	}
+	gen, err := m.generationMgr.Get(ctx, string(record.ExtensionID), record.GenerationID)
+	if err != nil {
+		return fail(fmt.Errorf("candidate-manager: get candidate generation: %w", err))
+	}
 
-	if record.Status == CandidateStatusPromoting || record.Status == CandidateStatusFailed {
-		gen, err := m.generationMgr.Get(ctx, string(record.ExtensionID), record.GenerationID)
-		if err == nil && gen.State != update.GenerationStateStopped && gen.State != update.GenerationStateFailed {
+	if record.Status == CandidateStatusFailed {
+		if gen.State != update.GenerationStateStopped && gen.State != update.GenerationStateFailed {
 			if err := m.installer.DiscardCandidateContributions(ctx, record.ExtensionID, record.CandidateGeneration, record.Contribs, record.ScheduleIDs); err != nil {
-				log.Printf("[original-error] %v", err)
+				return fail(fmt.Errorf("candidate-manager: discard candidate contributions: %w", err))
 			}
 		}
 	}
 
-	if err := m.installer.DiscardCandidateNamespace(ctx, candidateID); err != nil {
-		log.Printf("[original-error] %v", err)
-	}
-
+	var stopErrors []error
 	for _, instID := range record.InstanceIDs {
 		if err := m.supervisor.Stop(ctx, instID, runtime_supervisor.StopReasonRollback); err != nil {
-			log.Printf("[original-error] %v", err)
+			stopErrors = append(stopErrors, fmt.Errorf("candidate-manager: stop candidate instance %s: %w", instID, err))
 		}
 	}
+	if err := errors.Join(stopErrors...); err != nil {
+		return fail(err)
+	}
 
-	if err := m.generationMgr.Transition(ctx, string(record.ExtensionID), record.GenerationID, update.GenerationStateFailed); err != nil {
-		log.Printf("[original-error] %v", err)
+	if err := m.installer.DiscardCandidateNamespace(ctx, candidateID); err != nil {
+		return fail(fmt.Errorf("candidate-manager: discard candidate namespace: %w", err))
+	}
+	if gen.State != update.GenerationStateFailed && gen.State != update.GenerationStateStopped {
+		if err := m.generationMgr.Transition(ctx, string(record.ExtensionID), record.GenerationID, update.GenerationStateFailed); err != nil {
+			return fail(fmt.Errorf("candidate-manager: fail candidate generation: %w", err))
+		}
 	}
 	if err := m.generationMgr.RemoveGeneration(ctx, string(record.ExtensionID), record.GenerationID); err != nil {
-		log.Printf("[original-error] %v", err)
+		return fail(fmt.Errorf("candidate-manager: remove candidate generation: %w", err))
 	}
 
 	if m.repo != nil {
 		if err := m.repo.Delete(ctx, candidateID); err != nil {
-			log.Printf("[original-error] %v", err)
+			return fail(fmt.Errorf("candidate-manager: delete candidate record: %w", err))
 		}
 	}
 	m.mu.Lock()
@@ -398,141 +512,138 @@ func (m *CandidateContributionManager) DiscardCandidate(ctx context.Context, can
 }
 
 func (m *CandidateContributionManager) RecoverOrphanCandidates(ctx context.Context) ([]string, error) {
-	if m == nil {
+	if m == nil || m.repo == nil {
 		return nil, nil
 	}
-
-	var records []*CandidateRecord
-	if m.repo != nil {
-		var err error
-		records, err = m.repo.ListAll(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("candidate-manager: list orphan candidates: %w", err)
-		}
+	records, err := m.repo.ListAll(ctx)
+	if err != nil {
+		err = fmt.Errorf("candidate-manager: list orphan candidates: %w", err)
+		m.setRecoveryErrors(nil, err)
+		return nil, err
 	}
-
 	var cleaned []string
+	failures := &CandidateRecoveryError{}
+	blocked := make(map[domain.ExtensionID]bool)
 	for _, record := range records {
-		if err := m.installer.DiscardCandidateNamespace(ctx, record.CandidateID); err != nil {
-			log.Printf("[original-error] %v", err)
+		if record.ExtensionID == "" {
+			err := fmt.Errorf("candidate-manager: orphan candidate %s has no extension identity", record.CandidateID)
+			m.setRecoveryErrors(nil, err)
+			return nil, err
 		}
 		switch record.Status {
-		case CandidateStatusRegistered:
-			for _, instID := range record.InstanceIDs {
-				if err := m.supervisor.Stop(ctx, instID, runtime_supervisor.StopReasonRollback); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-			}
-			if err := m.generationMgr.Transition(ctx, string(record.ExtensionID), record.GenerationID, update.GenerationStateFailed); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if err := m.generationMgr.RemoveGeneration(ctx, string(record.ExtensionID), record.GenerationID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if err := m.repo.Delete(ctx, record.CandidateID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if m.snapshotRepo != nil {
-				if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, record.CandidateID); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-			}
-			cleaned = append(cleaned, record.CandidateID)
-			log.Printf("[candidate-manager] recovered orphan candidate %s (status=registered, not promoted, namespace cleaned)", record.CandidateID)
-
-		case CandidateStatusPromoting:
-			if err := m.installer.DiscardCandidateContributions(ctx, record.ExtensionID, record.CandidateGeneration, record.Contribs, record.ScheduleIDs); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			var restoreSnap *StableSnapshot
-			if m.snapshotRepo != nil {
-				persistedSnap, err := m.snapshotRepo.ListSnapshotsByCandidate(ctx, record.CandidateID)
-				if err != nil {
-					log.Printf("[candidate-manager] failed to load persisted snapshot for orphan %s: %v", record.CandidateID, err)
-				}
-				if persistedSnap != nil {
-					restoreSnap = persistedSnap
-				}
-			}
-			if restoreSnap == nil {
-				restoreSnap = m.captureStableSnapshot(ctx, record.ExtensionID)
-			}
-			if restoreErr := m.restoreStableFromSnapshot(ctx, record.CandidateID, record.ExtensionID, restoreSnap); restoreErr != nil {
-				m.markRequiresRecovery(ctx, record.ExtensionID)
-				log.Printf("[candidate-manager] stable restore failed for orphan %s: %v (marked requires_recovery, skipping generation cleanup)", record.CandidateID, restoreErr)
-				if err := m.repo.Delete(ctx, record.CandidateID); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-				if m.snapshotRepo != nil {
-					if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, record.CandidateID); err != nil {
-						log.Printf("[original-error] %v", err)
-					}
-				}
-				cleaned = append(cleaned, record.CandidateID)
-				continue
-			}
-			for _, instID := range record.InstanceIDs {
-				if err := m.supervisor.Stop(ctx, instID, runtime_supervisor.StopReasonRollback); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-			}
-			if err := m.generationMgr.Transition(ctx, string(record.ExtensionID), record.GenerationID, update.GenerationStateFailed); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if err := m.generationMgr.RemoveGeneration(ctx, string(record.ExtensionID), record.GenerationID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if err := m.repo.Delete(ctx, record.CandidateID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if m.snapshotRepo != nil {
-				if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, record.CandidateID); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-			}
-			cleaned = append(cleaned, record.CandidateID)
-			log.Printf("[candidate-manager] recovered orphan candidate %s (status=promoting, repaired production, namespace cleaned)", record.CandidateID)
-
-		case CandidateStatusPromoted:
-			if err := m.repo.Delete(ctx, record.CandidateID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if m.snapshotRepo != nil {
-				if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, record.CandidateID); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-			}
-			cleaned = append(cleaned, record.CandidateID)
-			log.Printf("[candidate-manager] recovered orphan candidate %s (status=promoted, already live)", record.CandidateID)
-
-		case CandidateStatusFailed:
-			if err := m.repo.Delete(ctx, record.CandidateID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if m.snapshotRepo != nil {
-				if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, record.CandidateID); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-			}
-			cleaned = append(cleaned, record.CandidateID)
-			log.Printf("[candidate-manager] recovered orphan candidate %s (status=failed, namespace cleaned)", record.CandidateID)
-
-		case CandidateStatusRequiresRecovery:
-			m.markRequiresRecovery(ctx, record.ExtensionID)
-			if err := m.repo.Delete(ctx, record.CandidateID); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-			if m.snapshotRepo != nil {
-				if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, record.CandidateID); err != nil {
-					log.Printf("[original-error] %v", err)
-				}
-			}
-			cleaned = append(cleaned, record.CandidateID)
-			log.Printf("[candidate-manager] recovered orphan candidate %s (status=requires_recovery, marked extension for recovery)", record.CandidateID)
+		case CandidateStatusRegistered, CandidateStatusPromoted:
+		default:
+			blocked[record.ExtensionID] = true
+			failures.Failures = append(failures.Failures, CandidateRecoveryFailure{CandidateID: record.CandidateID, ExtensionID: record.ExtensionID, Err: fmt.Errorf("candidate %s requires recovery; outcome of state %s cannot be established", record.CandidateID, record.Status)})
 		}
 	}
-
+	for _, record := range records {
+		if blocked[record.ExtensionID] {
+			continue
+		}
+		if err := m.recoverOrphanCandidate(ctx, record); err != nil {
+			blocked[record.ExtensionID] = true
+			failures.Failures = append(failures.Failures, CandidateRecoveryFailure{CandidateID: record.CandidateID, ExtensionID: record.ExtensionID, Err: err})
+			if ctx.Err() != nil {
+				err := errors.Join(failures, ctx.Err())
+				m.setRecoveryErrors(nil, err)
+				return cleaned, err
+			}
+			continue
+		}
+		cleaned = append(cleaned, record.CandidateID)
+	}
+	if len(failures.Failures) > 0 {
+		m.setRecoveryErrors(failures, nil)
+		return cleaned, failures
+	}
+	m.setRecoveryErrors(nil, nil)
 	return cleaned, nil
+}
+
+func (m *CandidateContributionManager) setRecoveryErrors(failures *CandidateRecoveryError, global error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.recoveryGlobal = global
+	m.recoveryErrors = make(map[domain.ExtensionID]error)
+	if failures != nil {
+		for _, failure := range failures.Failures {
+			m.recoveryErrors[failure.ExtensionID] = errors.Join(m.recoveryErrors[failure.ExtensionID], fmt.Errorf("candidate %s: %w", failure.CandidateID, failure.Err))
+		}
+	}
+}
+
+func (m *CandidateContributionManager) RecoveryError(extensionID domain.ExtensionID) error {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return errors.Join(m.recoveryGlobal, m.recoveryErrors[extensionID])
+}
+
+func (m *CandidateContributionManager) recoverOrphanCandidate(ctx context.Context, record *CandidateRecord) error {
+	switch record.Status {
+	case CandidateStatusRequiresRecovery, CandidateStatusPromoting, CandidateStatusFailed:
+		return fmt.Errorf("candidate %s requires recovery; outcome of state %s cannot be established", record.CandidateID, record.Status)
+	case CandidateStatusRegistered:
+		if m.generationMgr == nil {
+			return fmt.Errorf("candidate generation manager is unavailable")
+		}
+		gen, err := m.generationMgr.Get(ctx, string(record.ExtensionID), record.GenerationID)
+		if err != nil {
+			return fmt.Errorf("get candidate generation: %w", err)
+		}
+		if gen.State == update.GenerationStateActive || gen.State == update.GenerationStateDraining {
+			return fmt.Errorf("candidate generation %s has unsafe state %s", gen.GenerationID, gen.State)
+		}
+		recoveryRecord := *record
+		recoveryRecord.Status = CandidateStatusRequiresRecovery
+		recoveryRecord.UpdatedAt = time.Now().UTC()
+		if err := m.repo.Save(ctx, &recoveryRecord); err != nil {
+			return fmt.Errorf("persist cleanup intent: %w", err)
+		}
+		m.mu.Lock()
+		m.candidates[record.CandidateID] = &recoveryRecord
+		m.mu.Unlock()
+		for _, instID := range record.InstanceIDs {
+			if m.supervisor == nil {
+				return fmt.Errorf("candidate instance %s cannot be stopped: supervisor unavailable", instID)
+			}
+			if err := m.supervisor.Stop(ctx, instID, runtime_supervisor.StopReasonRollback); err != nil {
+				return fmt.Errorf("stop candidate instance %s: %w", instID, err)
+			}
+		}
+		if err := m.installer.DiscardCandidateNamespace(ctx, record.CandidateID); err != nil {
+			return fmt.Errorf("discard candidate namespace: %w", err)
+		}
+		if gen.State != update.GenerationStateFailed && gen.State != update.GenerationStateStopped {
+			if err := m.generationMgr.Transition(ctx, string(record.ExtensionID), record.GenerationID, update.GenerationStateFailed); err != nil {
+				return fmt.Errorf("fail candidate generation: %w", err)
+			}
+		}
+		if err := m.generationMgr.RemoveGeneration(ctx, string(record.ExtensionID), record.GenerationID); err != nil {
+			return fmt.Errorf("remove candidate generation: %w", err)
+		}
+	case CandidateStatusPromoted:
+		if err := m.installer.DiscardCandidateNamespace(ctx, record.CandidateID); err != nil {
+			return fmt.Errorf("discard candidate namespace: %w", err)
+		}
+	default:
+		return fmt.Errorf("candidate %s has unknown state %q", record.CandidateID, record.Status)
+	}
+	if m.snapshotRepo != nil {
+		if err := m.snapshotRepo.DeleteSnapshotsByCandidate(ctx, record.CandidateID); err != nil {
+			return fmt.Errorf("delete candidate snapshots: %w", err)
+		}
+	}
+	if err := m.repo.Delete(ctx, record.CandidateID); err != nil {
+		return fmt.Errorf("delete candidate record: %w", err)
+	}
+	m.mu.Lock()
+	delete(m.candidates, record.CandidateID)
+	m.mu.Unlock()
+	return nil
 }
 
 func (m *CandidateContributionManager) GetCandidate(candidateID string) (*CandidateRecord, bool) {
@@ -569,7 +680,6 @@ func (m *CandidateContributionManager) LoadFromStore(ctx context.Context) error 
 	}
 	m.mu.Lock()
 	for _, record := range records {
-		m.candidates[record.CandidateID] = record
 		if record.Status == CandidateStatusRegistered {
 			if err := m.installer.RegisterCandidateContributions(
 				ctx,
@@ -582,15 +692,17 @@ func (m *CandidateContributionManager) LoadFromStore(ctx context.Context) error 
 				record.DefinitionHash,
 				record.ArtifactPath,
 			); err != nil {
-				log.Printf("[original-error] %v", err)
+				m.mu.Unlock()
+				return fmt.Errorf("candidate-manager: register persisted candidate %s: %w", record.CandidateID, err)
 			}
 		}
+		m.candidates[record.CandidateID] = record
 	}
 	m.mu.Unlock()
 	return nil
 }
 
-func (m *CandidateContributionManager) markFailed(ctx context.Context, candidateID string, record *CandidateRecord) {
+func (m *CandidateContributionManager) markFailed(ctx context.Context, candidateID string, record *CandidateRecord) error {
 	now := time.Now().UTC()
 	m.mu.Lock()
 	record.Status = CandidateStatusFailed
@@ -601,15 +713,16 @@ func (m *CandidateContributionManager) markFailed(ctx context.Context, candidate
 
 	if m.repo != nil {
 		if err := m.repo.UpdateStatus(ctx, candidateID, CandidateStatusFailed); err != nil {
-			log.Printf("[original-error] %v", err)
+			return fmt.Errorf("candidate-manager: persist candidate %s failed status: %w", candidateID, err)
 		}
 	}
 	log.Printf("[candidate-manager] candidate %s marked as failed", candidateID)
+	return nil
 }
 
-func (m *CandidateContributionManager) captureStableSnapshot(ctx context.Context, extID domain.ExtensionID) *StableSnapshot {
+func (m *CandidateContributionManager) captureStableSnapshot(ctx context.Context, extID domain.ExtensionID) (*StableSnapshot, error) {
 	if m == nil || m.installer == nil || m.installer.container == nil {
-		return nil
+		return nil, nil
 	}
 	container := m.installer.container
 	snap := &StableSnapshot{
@@ -621,19 +734,23 @@ func (m *CandidateContributionManager) captureStableSnapshot(ctx context.Context
 		snap.DefinitionHash = activeGen.DefinitionHash
 	}
 	if container.InstallationRepository != nil {
-		if inst, err := container.InstallationRepository.GetInstallation(ctx, extID); err == nil {
-			snap.EnablementState = inst.EnablementState
-			if snap.Generation == 0 {
-				snap.Generation = inst.Generation
-			}
+		inst, err := container.InstallationRepository.GetInstallation(ctx, extID)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-manager: load installation for stable snapshot: %w", err)
+		}
+		snap.EnablementState = inst.EnablementState
+		if snap.Generation == 0 {
+			snap.Generation = inst.Generation
 		}
 	}
 	if container.ContributionRepository != nil {
-		if contribs, err := container.ContributionRepository.ListContributions(ctx, extID); err == nil {
-			snap.Contributions = contribs
+		contribs, err := container.ContributionRepository.ListContributions(ctx, extID)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-manager: list contributions for stable snapshot: %w", err)
 		}
+		snap.Contributions = contribs
 	}
-	return snap
+	return snap, nil
 }
 
 func (m *CandidateContributionManager) restoreStableFromSnapshot(ctx context.Context, candidateID string, extID domain.ExtensionID, snap *StableSnapshot) error {
@@ -643,7 +760,7 @@ func (m *CandidateContributionManager) restoreStableFromSnapshot(ctx context.Con
 	if snap == nil && m.snapshotRepo != nil && candidateID != "" {
 		persistedSnap, err := m.snapshotRepo.ListSnapshotsByCandidate(ctx, candidateID)
 		if err != nil {
-			log.Printf("[candidate-manager] failed to load persisted snapshot for %s: %v", candidateID, err)
+			return fmt.Errorf("candidate-manager: load persisted snapshot for %s: %w", candidateID, err)
 		}
 		if persistedSnap != nil {
 			snap = persistedSnap
@@ -665,22 +782,23 @@ func (m *CandidateContributionManager) restoreStableFromSnapshot(ctx context.Con
 	return nil
 }
 
-func (m *CandidateContributionManager) markRequiresRecovery(ctx context.Context, extID domain.ExtensionID) {
+func (m *CandidateContributionManager) markRequiresRecovery(ctx context.Context, extID domain.ExtensionID) error {
 	if m == nil || m.installer == nil || m.installer.container == nil {
-		return
+		return fmt.Errorf("candidate-manager: cannot mark %s requires_recovery: container unavailable", extID)
 	}
 	container := m.installer.container
 	if container.InstallationRepository == nil {
-		return
+		return fmt.Errorf("candidate-manager: cannot mark %s requires_recovery: installation repository unavailable", extID)
 	}
 	inst, err := container.InstallationRepository.GetInstallation(ctx, extID)
 	if err != nil {
-		return
+		return fmt.Errorf("candidate-manager: load installation to mark %s requires_recovery: %w", extID, err)
 	}
 	inst.EnablementState = domain.EnablementRequiresRecovery
 	inst.UpdatedAt = time.Now().UTC()
 	if err := container.InstallationRepository.PutInstallation(ctx, inst); err != nil {
-		log.Printf("[original-error] %v", err)
+		return fmt.Errorf("candidate-manager: persist %s requires_recovery: %w", extID, err)
 	}
 	log.Printf("[candidate-manager] extension %s marked as requires_recovery", extID)
+	return nil
 }

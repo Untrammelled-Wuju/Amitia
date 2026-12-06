@@ -19,6 +19,8 @@ import '../core/debug/debug_runtime_bridge.dart';
 import '../core/widgets/amitia_system_bars.dart';
 import '../core/widgets/amitia_dialogs.dart';
 import '../core/ui_runtime/ui_provider.dart';
+import '../core/ui_runtime/ui_device_identity.dart';
+import '../core/ui_runtime/ui_navigation_registry.dart';
 import '../core/ui_runtime/ui_runtime_controller.dart';
 import '../core/ui_runtime/mobile_ui_host_event_client.dart';
 import '../core/ui_runtime/mobile_ui_host_command_host.dart';
@@ -666,6 +668,11 @@ class AmitiaApp extends ConsumerWidget {
                       router: router,
                       navigatorKey: appNavigatorKey,
                       extensionService: ref.read(extensionServiceProvider),
+                      deviceIdResolver: () => UIDeviceIdentity().getOrCreate(),
+                      navigationItemsResolver: () async =>
+                          UINavigationRegistry.resolve(
+                            ref.read(effectiveUIRuntimeSnapshotProvider),
+                          ),
                       child: Stack(
                         children: [
                           if (child case final Widget currentChild)

@@ -186,13 +186,16 @@ export function measureLongTask(work: () => void): LongTaskMeasurement {
   return { totalMs: Number(totalMs.toFixed(3)), longTasks: totalMs > 50 ? 1 : 0, thresholdMs: 50 };
 }
 
-export function runBenchSuite(counts: readonly number[] = [0, 100, 1000, 2000]): BenchReport {
+export interface BenchRunOptions {
+  realPlugins?: readonly BenchPlugin[];
+}
+
+export function runBenchSuite(counts: readonly number[] = [0, 100, 1000, 2000], options: BenchRunOptions = {}): BenchReport {
   const catalog = counts.map((count) => measureCatalog(count));
   const navigation = counts.map((count) => measureNavigation(count));
   const fanout = measureFanout(50, 20);
   const longTask = measureLongTask(() => buildPlugins(2000));
   const at2000 = catalog.find((entry) => entry.count === 2000);
-  const nav2000 = navigation.find((entry) => entry.count === 2000);
   const slo = {
     plan2000: (at2000?.planMs ?? Number.POSITIVE_INFINITY) <= SLO.maxPlanMsFor2000,
     slice: catalog.every((entry) => entry.sliceMs <= SLO.maxSliceMs),
@@ -202,6 +205,9 @@ export function runBenchSuite(counts: readonly number[] = [0, 100, 1000, 2000]):
     heap: (at2000?.heapDeltaBytes ?? 0) <= SLO.maxHeapDeltaBytesFor2000,
     longTaskFree: longTask.longTasks === 0
   };
+  const required = [1, 3, 5, 10];
+  const observed = new Set((options.realPlugins ?? []).map((plugin) => plugin.pluginId)).size;
+  const blocked = required.filter((count) => count > observed);
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -211,7 +217,7 @@ export function runBenchSuite(counts: readonly number[] = [0, 100, 1000, 2000]):
     fanout,
     longTask,
     slo,
-    realPlugins: { observed: 4, required: [1, 3, 5, 10], blocked: [5, 10] },
+    realPlugins: { observed, required, blocked },
     browserEvidence: { profile: "blocked", screenshot: "blocked", reason: "no-chrome-runner" }
   };
 }

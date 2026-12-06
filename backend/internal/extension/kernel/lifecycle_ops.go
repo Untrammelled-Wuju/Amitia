@@ -62,10 +62,18 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	lock := r.getEnableLock(extensionID)
 	lock.Lock()
 	defer lock.Unlock()
+	if r.container.CandidateMgr != nil {
+		if err := r.container.CandidateMgr.RecoveryError(extID); err != nil {
+			return fmt.Errorf("kernel: extension %s candidate recovery: %w", extensionID, err)
+		}
+	}
 
 	inst, err := r.container.InstallationRepository.GetInstallation(ctx, extID)
 	if err != nil {
 		return fmt.Errorf("kernel: get installation: %w", err)
+	}
+	if !inst.AllowsEnable() {
+		return fmt.Errorf("kernel: extension %s requires recovery before it can be enabled", extensionID)
 	}
 	if inst.EnablementState == domain.EnablementEnabled && !force {
 		return nil
@@ -153,11 +161,11 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	if r.container.ScopeManager != nil {
 		tx.scopeSeeded = true
 		if err := r.seedExtensionScopeBindings(ctx, extensionID, modules); err != nil {
-			tx.rollback(ctx)
+			rbErr := tx.rollback(ctx)
 			r.logEnableStep(operationID, extensionID, "seed_scope_bindings", "failed", err)
 			r.persistLifecycleStep(ctx, operationID, "seed_scope_bindings", LifecycleStepFailed, err)
 			r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "seed_scope_bindings", err)
-			return fmt.Errorf("kernel: seed scope bindings: %w", err)
+			return errors.Join(fmt.Errorf("kernel: seed scope bindings: %w", err), rbErr)
 		}
 		r.logEnableStep(operationID, extensionID, "seed_scope_bindings", "succeeded", nil)
 		r.persistLifecycleStep(ctx, operationID, "seed_scope_bindings", LifecycleStepSucceeded, nil)
@@ -177,7 +185,8 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 					Spec:         spec,
 				})
 				if result.Error != nil || result.Actual != runtime_supervisor.ActualReady {
-					if stopErr := r.stopInstances(ctx, startedInstanceIDs); stopErr != nil {
+					stopErr := r.stopInstances(ctx, startedInstanceIDs)
+					if stopErr != nil {
 						r.markRequiresRecovery(ctx, extID, prevInst)
 						r.logEnableStep(operationID, extensionID, "stop_runtime_on_failure", "failed", stopErr)
 					}
@@ -193,7 +202,7 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 					r.logEnableStep(operationID, extensionID, "start_runtime", "failed", rtErr)
 					r.persistLifecycleStep(ctx, operationID, "start_runtime", LifecycleStepFailed, rtErr)
 					r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "start_runtime", rtErr)
-					return fmt.Errorf("kernel: enable extension %s: runtime reconcile failed: %w", extensionID, rtErr)
+					return errors.Join(fmt.Errorf("kernel: enable extension %s: runtime reconcile failed: %w", extensionID, rtErr), stopErr)
 				}
 				if result.InstanceID != "" {
 					startedInstanceIDs = append(startedInstanceIDs, result.InstanceID)
@@ -209,19 +218,19 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 		for _, sid := range startedInstanceIDs {
 			snap, hcErr := r.container.RuntimeSupervisor.GetInstance(ctx, sid)
 			if hcErr != nil {
-				tx.rollback(ctx)
+				rbErr := tx.rollback(ctx)
 				r.logEnableStep(operationID, extensionID, "health_check", "failed", hcErr)
 				r.persistLifecycleStep(ctx, operationID, "health_check", LifecycleStepFailed, hcErr)
 				r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "health_check", hcErr)
-				return fmt.Errorf("kernel: health check instance %s: %w", sid, hcErr)
+				return errors.Join(fmt.Errorf("kernel: health check instance %s: %w", sid, hcErr), rbErr)
 			}
 			if snap.Health != runtime_supervisor.HealthHealthy && snap.Health != runtime_supervisor.HealthDegraded {
-				tx.rollback(ctx)
+				rbErr := tx.rollback(ctx)
 				hErr := fmt.Errorf("kernel: instance %s unhealthy: %s", sid, snap.Health)
 				r.logEnableStep(operationID, extensionID, "health_check", "failed", hErr)
 				r.persistLifecycleStep(ctx, operationID, "health_check", LifecycleStepFailed, hErr)
 				r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "health_check", hErr)
-				return hErr
+				return errors.Join(hErr, rbErr)
 			}
 		}
 	}
@@ -232,11 +241,11 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	inst.UpdatedAt = time.Now().UTC()
 	inst.Generation = candidateGeneration
 	if err := r.container.InstallationRepository.PutInstallation(ctx, inst); err != nil {
-		tx.rollback(ctx)
+		rbErr := tx.rollback(ctx)
 		r.logEnableStep(operationID, extensionID, "commit_installation", "failed", err)
 		r.persistLifecycleStep(ctx, operationID, "commit_installation", LifecycleStepFailed, err)
 		r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "commit_installation", err)
-		return fmt.Errorf("kernel: commit installation enabled: %w", err)
+		return errors.Join(fmt.Errorf("kernel: commit installation enabled: %w", err), rbErr)
 	}
 	tx.instCommitted = true
 	r.logEnableStep(operationID, extensionID, "commit_installation", "succeeded", nil)
@@ -244,15 +253,15 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 
 	extSubject := enablement.StateSubject{Kind: enablement.SubjectExtension, ID: extensionID}
 	if err := r.container.EnablementStore.SetEnablement(ctx, extSubject, enablement.EnablementEnabled); err != nil {
-		tx.rollback(ctx)
+		rbErr := tx.rollback(ctx)
 		r.logEnableStep(operationID, extensionID, "commit_enablement", "failed", err)
-		return fmt.Errorf("kernel: set extension enablement: %w", err)
+		return errors.Join(fmt.Errorf("kernel: set extension enablement: %w", err), rbErr)
 	}
 	if err := r.container.EnablementStore.SetDesiredRuntime(ctx, extSubject, enablement.DesiredRuntimeStarted); err != nil {
 		tx.extEnablementCommitted = true
-		tx.rollback(ctx)
+		rbErr := tx.rollback(ctx)
 		r.logEnableStep(operationID, extensionID, "commit_enablement", "failed", err)
-		return fmt.Errorf("kernel: set desired runtime: %w", err)
+		return errors.Join(fmt.Errorf("kernel: set desired runtime: %w", err), rbErr)
 	}
 	tx.extEnablementCommitted = true
 	r.logEnableStep(operationID, extensionID, "commit_enablement", "succeeded", nil)
@@ -264,15 +273,15 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 			ParentID: extensionID,
 		}
 		if err := r.container.EnablementStore.SetEnablement(ctx, modSubject, enablement.EnablementEnabled); err != nil {
-			tx.rollback(ctx)
+			rbErr := tx.rollback(ctx)
 			r.logEnableStep(operationID, extensionID, "commit_enablement", "failed", err)
-			return fmt.Errorf("kernel: set module %s enablement: %w", mod.ID, err)
+			return errors.Join(fmt.Errorf("kernel: set module %s enablement: %w", mod.ID, err), rbErr)
 		}
 		if err := r.container.EnablementStore.SetDesiredRuntime(ctx, modSubject, enablement.DesiredRuntimeStarted); err != nil {
 			tx.modulesCommitted = i + 1
-			tx.rollback(ctx)
+			rbErr := tx.rollback(ctx)
 			r.logEnableStep(operationID, extensionID, "commit_enablement", "failed", err)
-			return fmt.Errorf("kernel: set module %s desired runtime: %w", mod.ID, err)
+			return errors.Join(fmt.Errorf("kernel: set module %s desired runtime: %w", mod.ID, err), rbErr)
 		}
 		tx.modulesCommitted = i + 1
 	}
@@ -283,22 +292,22 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 
 	if r.container.ContributionInstaller != nil {
 		if err := r.container.ContributionInstaller.ActivateContributions(ctx, extID); err != nil {
-			tx.rollback(ctx)
+			rbErr := tx.rollback(ctx)
 			r.logEnableStep(operationID, extensionID, "activate_contributions", "failed", err)
 			r.persistLifecycleStep(ctx, operationID, "activate_contributions", LifecycleStepFailed, err)
 			r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "activate_contributions", err)
-			return fmt.Errorf("kernel: activate contributions: %w", err)
+			return errors.Join(fmt.Errorf("kernel: activate contributions: %w", err), rbErr)
 		}
 		tx.contributionsActivated = true
 	}
 	r.logEnableStep(operationID, extensionID, "activate_contributions", "succeeded", nil)
 	r.persistLifecycleStep(ctx, operationID, "activate_contributions", LifecycleStepSucceeded, nil)
 	if err := r.setInstalledPluginServices(extID, true); err != nil {
-		tx.rollback(ctx)
+		rbErr := tx.rollback(ctx)
 		r.logEnableStep(operationID, extensionID, "activate_services", "failed", err)
 		r.persistLifecycleStep(ctx, operationID, "activate_services", LifecycleStepFailed, err)
 		r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "activate_services", err)
-		return fmt.Errorf("kernel: activate plugin services: %w", err)
+		return errors.Join(fmt.Errorf("kernel: activate plugin services: %w", err), rbErr)
 	}
 	tx.servicesActivated = true
 	r.logEnableStep(operationID, extensionID, "activate_services", "succeeded", nil)
@@ -320,11 +329,11 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 				}
 			}
 			if providerIDs, piErr := r.container.ProviderInstanceReconciler.ActivateExtension(def, runtimeResults); piErr != nil {
-				tx.rollback(ctx)
+				rbErr := tx.rollback(ctx)
 				r.logEnableStep(operationID, extensionID, "activate_provider_instances", "failed", piErr)
 				r.persistLifecycleStep(ctx, operationID, "activate_provider_instances", LifecycleStepFailed, piErr)
 				r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "activate_provider_instances", piErr)
-				return fmt.Errorf("kernel: activate provider instances: %w", piErr)
+				return errors.Join(fmt.Errorf("kernel: activate provider instances: %w", piErr), rbErr)
 			} else {
 				tx.providerInstancesActivated = true
 				tx.providerInstanceIDs = providerIDs
@@ -341,16 +350,16 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	if r.container.UIContributionRepo != nil {
 		uiDefs, uiErr := r.container.UIContributionRepo.ListByExtension(ctx, extensionID)
 		if uiErr != nil {
-			tx.rollback(ctx)
+			rbErr := tx.rollback(ctx)
 			r.logEnableStep(operationID, extensionID, "register_ui", "failed", uiErr)
-			return fmt.Errorf("kernel: list ui contributions: %w", uiErr)
+			return errors.Join(fmt.Errorf("kernel: list ui contributions: %w", uiErr), rbErr)
 		}
 		for _, uiDef := range uiDefs {
 			if _, err := r.container.UIHost.GetContribution(uiDef.ContributionID); err != nil {
 				if err := r.container.UIHost.RegisterContribution(uiDef); err != nil {
-					tx.rollback(ctx)
+					rbErr := tx.rollback(ctx)
 					r.logEnableStep(operationID, extensionID, "register_ui", "failed", err)
-					return fmt.Errorf("kernel: register ui contribution %s: %w", uiDef.ContributionID, err)
+					return errors.Join(fmt.Errorf("kernel: register ui contribution %s: %w", uiDef.ContributionID, err), rbErr)
 				}
 				tx.uiRegistered = true
 			}
@@ -385,9 +394,9 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 					Permissions: perms,
 				})
 				if err := r.container.PageHost.RegisterPage(ctx, pageDef); err != nil && !errors.Is(err, extension_page_host.ErrPageExists) {
-					tx.rollback(ctx)
+					rbErr := tx.rollback(ctx)
 					r.logEnableStep(operationID, extensionID, "register_page", "failed", err)
-					return fmt.Errorf("kernel: register page %s: %w", uiDef.ContributionID, err)
+					return errors.Join(fmt.Errorf("kernel: register page %s: %w", uiDef.ContributionID, err), rbErr)
 				}
 			}
 		}
@@ -398,14 +407,15 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	r.container.ensureGameHostServicePermissionGrants(ctx, extID, gameHostOwnedModules, modules)
 
 	if err := r.reconcileGameHostExtension(ctx, extensionID); err != nil {
-		tx.rollback(ctx)
-		if err := r.reconcileGameHostExtension(ctx, extensionID); err != nil {
-			log.Printf("[original-error] %v", err)
+		rbErr := tx.rollback(ctx)
+		var rollbackReconcileErr error
+		if recErr := r.reconcileGameHostExtension(ctx, extensionID); recErr != nil {
+			rollbackReconcileErr = fmt.Errorf("kernel: reconcile game host during rollback: %w", recErr)
 		}
 		r.logEnableStep(operationID, extensionID, "reconcile_game_host", "failed", err)
 		r.persistLifecycleStep(ctx, operationID, "reconcile_game_host", LifecycleStepFailed, err)
 		r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "reconcile_game_host", err)
-		return fmt.Errorf("kernel: reconcile game host after enable: %w", err)
+		return errors.Join(fmt.Errorf("kernel: reconcile game host after enable: %w", err), rbErr, rollbackReconcileErr)
 	}
 	r.logEnableStep(operationID, extensionID, "reconcile_game_host", "succeeded", nil)
 	r.persistLifecycleStep(ctx, operationID, "reconcile_game_host", LifecycleStepSucceeded, nil)
@@ -421,12 +431,12 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	return nil
 }
 
-func (tx *enableTransaction) rollback(ctx context.Context) {
+func (tx *enableTransaction) rollback(ctx context.Context) error {
 	var rollbackErrs []error
 
 	if tx.sagaRepo != nil {
 		if err := tx.sagaRepo.UpdateOperationStatus(ctx, tx.operationID, LifecycleOperationCompensating, "rollback", ""); err != nil {
-			log.Printf("[original-error] %v", err)
+			rollbackErrs = append(rollbackErrs, fmt.Errorf("update compensating status: %w", err))
 		}
 	}
 
@@ -512,17 +522,19 @@ func (tx *enableTransaction) rollback(ctx context.Context) {
 		tx.runtime.logEnableStep(tx.operationID, tx.extensionID, "rollback", "failed", fmt.Errorf("%d errors: %v", len(rollbackErrs), rollbackErrs))
 		if tx.sagaRepo != nil {
 			if err := tx.sagaRepo.UpdateOperationStatus(ctx, tx.operationID, LifecycleOperationRequiresRecovery, "rollback", fmt.Sprintf("%d errors", len(rollbackErrs))); err != nil {
-				log.Printf("[original-error] %v", err)
+				rollbackErrs = append(rollbackErrs, fmt.Errorf("update requires-recovery status: %w", err))
 			}
 		}
+		return errors.Join(rollbackErrs...)
 	} else {
 		tx.runtime.logEnableStep(tx.operationID, tx.extensionID, "rollback", "succeeded", nil)
 		if tx.sagaRepo != nil {
 			if err := tx.sagaRepo.UpdateOperationStatus(ctx, tx.operationID, LifecycleOperationFailed, "rollback", ""); err != nil {
-				log.Printf("[original-error] %v", err)
+				return fmt.Errorf("update failed status after rollback: %w", err)
 			}
 		}
 	}
+	return nil
 }
 
 func (r *Runtime) recordLifecycleOperation(ctx context.Context, extID domain.ExtensionID, operationID, opType string, errs []error) {

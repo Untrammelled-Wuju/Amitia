@@ -12,7 +12,12 @@ func registerRSISimulationRoutes(apiGroup *gin.RouterGroup, services *AppService
 	}
 	rsi := apiGroup.Group("/rsi")
 	rsi.GET("/status", func(c *gin.Context) {
-		c.JSON(http.StatusOK, services.RSIRuntime.Status())
+		status, err := services.RSIRuntime.Status(c.Request.Context(), "test-space")
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, status)
 	})
 	rsi.POST("/reflect", func(c *gin.Context) {
 		var req RSIReflectRequest
@@ -33,6 +38,7 @@ func registerRSISimulationRoutes(apiGroup *gin.RouterGroup, services *AppService
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		req.SpaceID = "test-space"
 		res, err := services.RSIRuntime.RunEvolutionCycle(c.Request.Context(), req)
 		if err != nil {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "result": res})
@@ -79,7 +85,12 @@ func registerRSISimulationRoutes(apiGroup *gin.RouterGroup, services *AppService
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"reset": true, "status": services.RSIRuntime.Status()})
+		status, err := services.RSIRuntime.Status(c.Request.Context(), "test-space")
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"reset": true, "status": status})
 	})
 
 	rsi.POST("/capability/acquire", func(c *gin.Context) {

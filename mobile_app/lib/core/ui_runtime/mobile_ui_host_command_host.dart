@@ -7,6 +7,69 @@ import '../../app/theme/app_typography.dart';
 import '../services/extension_service.dart';
 import '../widgets/amitia_button.dart';
 import 'mobile_ui_host_event_client.dart';
+import 'ui_navigation_registry.dart';
+
+/// 未被手机端识别的 Host 事件记录。
+///
+/// 后端目前没有「未知 ui 事件」专用回执端点，因此这里只做本地留痕：保留事件类型、
+/// 原始错误文本与堆栈，UI 侧不伪造成功。
+class MobileUIUnhandledEventRecord {
+  const MobileUIUnhandledEventRecord({
+    required this.eventType,
+    required this.requestId,
+    required this.error,
+    required this.stackTrace,
+    required this.at,
+  });
+
+  final String eventType;
+  final String requestId;
+  final String error;
+  final String stackTrace;
+  final DateTime at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'eventType': eventType,
+        'requestId': requestId,
+        'error': error,
+        'stackTrace': stackTrace,
+        'at': at.toIso8601String(),
+      };
+}
+
+class MobileUIUnhandledEventJournal {
+  MobileUIUnhandledEventJournal._();
+
+  static const int maxRecords = 100;
+  static final List<MobileUIUnhandledEventRecord> _records =
+      <MobileUIUnhandledEventRecord>[];
+
+  static List<MobileUIUnhandledEventRecord> records() =>
+      List<MobileUIUnhandledEventRecord>.unmodifiable(_records);
+
+  static void clear() => _records.clear();
+
+  static void record({
+    required String eventType,
+    required String requestId,
+    required String error,
+    required StackTrace stackTrace,
+    DateTime? at,
+  }) {
+    _records.add(
+      MobileUIUnhandledEventRecord(
+        eventType: eventType,
+        requestId: requestId,
+        error: error,
+        stackTrace: stackTrace.toString(),
+        at: at ?? DateTime.now(),
+      ),
+    );
+    if (_records.length > maxRecords) {
+      _records.removeRange(0, _records.length - maxRecords);
+    }
+  }
+}
 
 /// Applies server-authoritative UI Host commands at the application shell.
 ///
@@ -19,12 +82,20 @@ class MobileUIHostCommandHost extends StatefulWidget {
     required this.navigatorKey,
     required this.extensionService,
     required this.child,
+    this.deviceIdResolver,
+    this.navigationItemsResolver,
   });
 
   final GoRouter router;
   final GlobalKey<NavigatorState> navigatorKey;
   final ExtensionService extensionService;
   final Widget child;
+
+  /// 设备标识解析器；为空时不回传 deviceId（测试可注入确定值）。
+  final Future<String> Function()? deviceIdResolver;
+
+  /// 导航注册表来源；为空时退化为内置项（UINavigationRegistry.resolve(null)）。
+  final Future<List<UINavigationItem>> Function()? navigationItemsResolver;
 
   @override
   State<MobileUIHostCommandHost> createState() => _MobileUIHostCommandHostState();
@@ -59,6 +130,14 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
       case 'ui_dialog':
         _dialogQueue = _dialogQueue.then((_) => _showDialog(command));
         return;
+      default:
+        MobileUIUnhandledEventJournal.record(
+          eventType: command.eventType,
+          requestId: (command.envelope['requestId'] ?? '').toString(),
+          error: 'mobile ui event is unsupported: ${command.eventType}',
+          stackTrace: StackTrace.current,
+        );
+        return;
     }
   }
 
@@ -89,12 +168,19 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
   }
 
   Future<void> _navigate(MobileUIHostCommand command) async {
-    final target = (command.payload['target'] ?? '').toString();
+    final rawTarget = (command.payload['target'] ??
+            command.payload['route'] ??
+            command.payload['address'] ??
+            '')
+        .toString()
+        .trim();
     var route = '';
     var failure = '';
+    String deviceId = '';
     try {
-      if (!_isSafeInternalTarget(target)) {
-        throw StateError('mobile navigation target is invalid: $target');
+      final target = await _resolveNavigationTarget(rawTarget);
+      if (target == null) {
+        throw StateError('mobile navigation target is invalid: $rawTarget');
       }
       if (!mounted) throw StateError('mobile navigation host is unavailable');
       widget.router.go(target);
@@ -111,12 +197,20 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
       failure = '$error\n$stackTrace';
     }
     try {
+      final resolver = widget.deviceIdResolver;
+      if (resolver != null) deviceId = (await resolver()).trim();
+    } catch (error, stackTrace) {
+      // 设备标识不可用不应吞掉导航结果；原始错误随回执一并上报。
+      failure = '$failure\n$error\n$stackTrace'.trim();
+    }
+    try {
       await widget.extensionService.sendUINavigationResponse(
         requestId: (command.envelope['requestId'] ?? '').toString(),
         hostClientId: (command.envelope['hostClientId'] ?? '').toString(),
         hostSessionId: (command.envelope['hostSessionId'] ?? '').toString(),
         route: route,
         error: failure,
+        deviceId: deviceId,
       );
     } catch (error, stackTrace) {
       if (mounted) {
@@ -190,6 +284,31 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
         ? raw.map((item) => item.toString().trim()).where((item) => item.isNotEmpty).take(4).toList()
         : <String>[];
     return values.isEmpty ? const <String>['确定'] : values;
+  }
+
+  /// 把自然语言/地址/id 目标解析成 GoRouter 可用的实际 route。
+  ///
+  /// 解析顺序：导航注册表地址（id/route/address/tabLabel）→ 注册表 id → 合法字面
+  /// route。解析不到时返回 null，由调用方如实回执「不可达」，不伪造成功。
+  Future<String?> _resolveNavigationTarget(String target) async {
+    final trimmed = target.trim();
+    if (trimmed.isEmpty) return null;
+    List<UINavigationItem> items;
+    try {
+      final resolver = widget.navigationItemsResolver;
+      items = resolver == null
+          ? UINavigationRegistry.resolve(null)
+          : await resolver();
+    } catch (error, stackTrace) {
+      print("[original-error] $error\n$stackTrace");
+      return null;
+    }
+    final byAddress = UINavigationRegistry.resolveByAddress(items, trimmed);
+    if (byAddress != null) return byAddress;
+    final byId = UINavigationRegistry.resolveById(items, trimmed);
+    if (byId != null) return byId;
+    if (!_isSafeInternalTarget(trimmed)) return null;
+    return trimmed;
   }
 
   static bool _isSafeInternalTarget(String target) {

@@ -14,6 +14,7 @@ const HOST_SDK_ID = "@amitia/plugin-sdk";
 
 const FORBIDDEN_BUILTINS: Set<string> = new Set([
   "electron",
+  "module",
   "v8",
   "vm",
 ]);
@@ -153,8 +154,8 @@ export function loadExtension(entryPath: string, options: ModuleLoadOptions = {}
     };
 
     const content = fs.readFileSync(absoluteEntry, "utf-8");
-    if (options.networkDisabled && /\bimport\s*\(/.test(content)) {
-      throw new Error("Dynamic import is not allowed when network access is disabled");
+    if ((options.networkDisabled || options.filesystemDisabled || options.processDisabled) && /\bimport\s*\(/.test(content)) {
+      throw new Error("Dynamic import is not allowed when host access is restricted");
     }
     (mod as any)._compile(content, absoluteEntry);
 

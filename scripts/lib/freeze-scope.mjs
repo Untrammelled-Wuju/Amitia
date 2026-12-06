@@ -106,6 +106,7 @@ const EXCLUDED_DIRECTORY_NAMES = new Set([
   "dist",
   "dist-types",
   "coverage",
+  "AmitiaData",
 ]);
 
 function normalizeRelativePath(value) {
@@ -132,8 +133,7 @@ async function collectDirectoryFiles(repositoryRoot, spec, output) {
   try {
     stat = await fs.stat(basePath);
   } catch (error) {
-  console.error("[original-error]", error);
-throw new Error(`freeze scope directory missing: ${spec.base}`);
+    throw new Error(`freeze scope directory missing: ${spec.base}`, { cause: error });
   }
   if (!stat.isDirectory()) {
     throw new Error(`freeze scope path is not a directory: ${spec.base}`);
@@ -143,7 +143,8 @@ throw new Error(`freeze scope directory missing: ${spec.base}`);
     const entries = await fs.readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (entry.name === ".git") continue;
+      if (entry.name === ".git" || entry.name === ".DS_Store") continue;
+      if (entry.isDirectory() && entry.name.startsWith("dist-candidate-")) continue;
       if (entry.isDirectory() && EXCLUDED_DIRECTORY_NAMES.has(entry.name)) continue;
       const absolute = path.join(directory, entry.name);
       if (isExplicitlyExcluded(repositoryRoot, absolute, entry.isDirectory())) continue;
@@ -177,8 +178,7 @@ export async function collectFreezeEntries(repositoryRoot) {
     try {
       stat = await fs.stat(absolute);
     } catch (error) {
-  console.error("[original-error]", error);
-throw new Error(`freeze scope file missing: ${relativePath}`);
+      throw new Error(`freeze scope file missing: ${relativePath}`, { cause: error });
     }
     if (!stat.isFile()) {
       throw new Error(`freeze scope path is not a file: ${relativePath}`);

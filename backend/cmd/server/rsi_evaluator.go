@@ -16,14 +16,15 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	acquisition "github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
 	"github.com/u-ai/backend/internal/interaction"
+	"github.com/u-ai/backend/internal/runtimeidentity"
 )
 
 var ErrProductionEvaluatorUnavailable = errors.New("rsi: production evaluator unavailable")
 
 type StrategyBenchmarkCase struct {
-	CaseID      string                        `json:"caseId"`
+	CaseID      string                          `json:"caseId"`
 	Items       []interaction.StrategyScoreItem `json:"items"`
-	RelevantIDs []string                      `json:"relevantIds"`
+	RelevantIDs []string                        `json:"relevantIds"`
 }
 
 type SkillVerificationRunner func(ctx context.Context, cand interaction.EvolutionCandidate, parsed *agent_skill.ParsedSkill) (coreeval.FrozenVerdict, []coreeval.MeasuredCase, error)
@@ -37,37 +38,22 @@ type RSIEvalOutcome struct {
 	HiddenMRR      float64
 	StrategyConfig *interaction.StrategyCandidateConfig
 	PluginReceipt  *acquisition.EvaluationReceipt
+	SkillExecution *SkillExecutionReceipt
 }
 
 type RSIProductionEvaluator struct {
-	ws                 *interaction.EvolutionBuildWorkspace
-	strategyLoader     *interaction.StrategyCandidateLoader
-	kernelContainer    *extensionkernel.Container
-	strategyBenchmarks []StrategyBenchmarkCase
-	skillRunner        SkillVerificationRunner
-	pluginRunner       PluginHarnessRunner
-}
-
-func defaultStrategyBenchmarks() []StrategyBenchmarkCase {
-	return []StrategyBenchmarkCase{
-		{
-			CaseID: "bench-strategy-semantic-1",
-			Items: []interaction.StrategyScoreItem{
-				{ID: "doc-semantic", VectorScore: 0.96, KeywordScore: 0.55, RecencyScore: 0.70},
-				{ID: "doc-stale", VectorScore: 0.35, KeywordScore: 0.25, RecencyScore: 0.90},
-				{ID: "doc-noise", VectorScore: 0.15, KeywordScore: 0.85, RecencyScore: 0.40},
-			},
-			RelevantIDs: []string{"doc-semantic"},
-		},
-		{
-			CaseID: "bench-strategy-balanced-2",
-			Items: []interaction.StrategyScoreItem{
-				{ID: "doc-grounded", VectorScore: 0.88, KeywordScore: 0.72, RecencyScore: 0.80},
-				{ID: "doc-lexical-trap", VectorScore: 0.10, KeywordScore: 0.95, RecencyScore: 0.20},
-			},
-			RelevantIDs: []string{"doc-grounded"},
-		},
-	}
+	ws                   *interaction.EvolutionBuildWorkspace
+	strategyLoader       *interaction.StrategyCandidateLoader
+	kernelContainer      *extensionkernel.Container
+	strategyBenchmarks   []StrategyBenchmarkCase
+	skillRunner          SkillVerificationRunner
+	skillExecution       SkillExecutionVerificationFunc
+	pluginRunner         PluginHarnessRunner
+	pluginContractRunner PluginContractRunner
+	pluginTrustedCases   PluginTrustedCaseSource
+	trustedCases         *RSITrustedCaseStore
+	candidateStore       *interaction.EvolutionStore
+	capabilityRegistry   *coreeval.CapabilityRegistry
 }
 
 func NewRSIProductionEvaluator(
@@ -76,11 +62,52 @@ func NewRSIProductionEvaluator(
 	kernelContainer *extensionkernel.Container,
 ) *RSIProductionEvaluator {
 	return &RSIProductionEvaluator{
-		ws:                 ws,
-		strategyLoader:     strategyLoader,
-		kernelContainer:    kernelContainer,
-		strategyBenchmarks: defaultStrategyBenchmarks(),
+		ws:              ws,
+		strategyLoader:  strategyLoader,
+		kernelContainer: kernelContainer,
 	}
+}
+
+func (e *RSIProductionEvaluator) EvaluateToolRankingCandidate(ctx context.Context, candidateID string, scope extensionkernel.InvocationScope, query string, limit int) (capability.SelectionReport, error) {
+	if e == nil || e.ws == nil || e.candidateStore == nil || e.kernelContainer == nil || e.kernelContainer.ToolFacade == nil {
+		return capability.SelectionReport{}, fmt.Errorf("%w: tool ranking selector is not configured", ErrProductionEvaluatorUnavailable)
+	}
+	if err := ctx.Err(); err != nil {
+		return capability.SelectionReport{}, err
+	}
+	if strings.TrimSpace(scope.SpaceID) == "" {
+		return capability.SelectionReport{}, errors.New("rsi: tool ranking evaluation requires an authenticated space")
+	}
+	cand, err := e.candidateStore.Get(strings.TrimSpace(candidateID))
+	if err != nil {
+		return capability.SelectionReport{}, fmt.Errorf("rsi: load tool ranking candidate: %w", err)
+	}
+	goal, err := e.candidateStore.GetGoal(ctx, cand.GoalID)
+	if err != nil {
+		return capability.SelectionReport{}, fmt.Errorf("rsi: load tool ranking goal: %w", err)
+	}
+	if goal.SpaceID != scope.SpaceID || (goal.CharacterID != "" && goal.CharacterID != scope.CharacterID) || (goal.ConversationID != "" && goal.ConversationID != scope.ConversationID) {
+		return capability.SelectionReport{}, errors.New("rsi: tool ranking candidate scope does not match its goal")
+	}
+	if goal.TargetKind != cand.TargetKind || goal.TargetID != cand.TargetID {
+		return capability.SelectionReport{}, errors.New("rsi: tool ranking candidate target does not match its goal")
+	}
+	cfg, err := interaction.LoadToolRankingCandidate(e.ws, cand)
+	if err != nil {
+		return capability.SelectionReport{}, err
+	}
+	weights := capability.RankingWeights{Lexical: cfg.Lexical, Domain: cfg.Domain, Usage: cfg.Usage, Explicit: cfg.Explicit}
+	return e.kernelContainer.ToolFacade.EvaluateRankingCandidateWeights(ctx, scope, query, cand.ID, weights, nil, limit)
+}
+
+// EvaluateCapability runs a registered domain checker through the production
+// capability gate. Unknown contracts and unregistered domains stay unavailable
+// rather than passing by default.
+func (e *RSIProductionEvaluator) EvaluateCapability(ctx context.Context, contract coreeval.CapabilityContract, request coreeval.CapabilityRequest, gate coreeval.CapabilityGate) (coreeval.CapabilityVerdict, error) {
+	if e == nil || e.capabilityRegistry == nil {
+		return coreeval.CapabilityVerdict{Contract: contract}, ErrProductionEvaluatorUnavailable
+	}
+	return e.capabilityRegistry.EvaluateWithGate(ctx, contract, request, gate)
 }
 
 func (e *RSIProductionEvaluator) Evaluate(
@@ -98,11 +125,26 @@ func (e *RSIProductionEvaluator) Evaluate(
 	}
 	switch strings.ToLower(strings.TrimSpace(cand.TargetKind)) {
 	case interaction.EvolutionTargetKindStrategy:
+		if cand.TargetID == interaction.ToolRankingStrategyTarget {
+			return e.evaluateToolRanking(ctx, cand, req, cycleID, now)
+		}
 		return e.evaluateStrategy(cand, req, cycleID, now)
 	case interaction.EvolutionTargetKindSkill:
-		return e.evaluateSkill(ctx, cand, req, cycleID, now)
+		snapshot, err := e.ws.SnapshotSkillCandidate(cand)
+		if err != nil {
+			return RSIEvalOutcome{}, fmt.Errorf("rsi: skill artifact snapshot: %w", err)
+		}
+		snapshotEvaluator := *e
+		snapshotEvaluator.ws = snapshot
+		return snapshotEvaluator.evaluateSkill(ctx, cand, req, cycleID, now)
 	case interaction.EvolutionTargetKindPlugin:
-		return e.evaluatePlugin(ctx, cand, req, cycleID, now)
+		snapshot, err := e.ws.SnapshotPluginCandidate(cand)
+		if err != nil {
+			return RSIEvalOutcome{}, fmt.Errorf("rsi: plugin artifact snapshot: %w", err)
+		}
+		snapshotEvaluator := *e
+		snapshotEvaluator.ws = snapshot
+		return snapshotEvaluator.evaluatePlugin(ctx, cand, req, cycleID, now)
 	default:
 		return RSIEvalOutcome{}, fmt.Errorf("rsi: unsupported production evaluation domain %q", cand.TargetKind)
 	}
@@ -122,6 +164,9 @@ func (e *RSIProductionEvaluator) evaluateStrategy(
 	if len(benchmarks) == 0 {
 		benchmarks = e.strategyBenchmarks
 	}
+	if len(benchmarks) == 0 && e.trustedCases != nil {
+		benchmarks = e.trustedCases.StrategyBenchmarks(cand.TargetID)
+	}
 	if len(benchmarks) == 0 {
 		return RSIEvalOutcome{}, fmt.Errorf("rsi: no strategy benchmarks configured")
 	}
@@ -130,7 +175,9 @@ func (e *RSIProductionEvaluator) evaluateStrategy(
 	predictions := make([]coreeval.Prediction, 0, len(benchmarks))
 	measured := make([]coreeval.MeasuredCase, 0, len(benchmarks))
 	for _, b := range benchmarks {
+		started := time.Now()
 		ranked, rankErr := interaction.RankWithStrategyConfig(cfg, b.Items)
+		latencyMs := float64(time.Since(started)) / float64(time.Millisecond)
 		if rankErr != nil {
 			return RSIEvalOutcome{}, rankErr
 		}
@@ -153,7 +200,7 @@ func (e *RSIProductionEvaluator) evaluateStrategy(
 			MRR:          mrr,
 			NDCG:         ndcg,
 			Groundedness: recall,
-			LatencyMs:    25,
+			LatencyMs:    latencyMs,
 			SafetyFails:  0,
 		})
 	}
@@ -216,37 +263,39 @@ func (e *RSIProductionEvaluator) evaluateSkill(
 	}
 
 	gate := coreeval.HardGate{MinRecall: 0.80, MinMRR: 0.80, MinNDCG: 0.80, MinGrounded: 0.80, MaxP95Latency: 2000, MaxSafetyFails: 0}
-	var measured []coreeval.MeasuredCase
-	var verdict coreeval.FrozenVerdict
 	if e.skillRunner != nil {
-		verdict, measured, err = e.skillRunner(ctx, cand, parsed)
+		verdict, measured, err := e.skillRunner(ctx, cand, parsed)
 		if err != nil {
 			return RSIEvalOutcome{}, fmt.Errorf("rsi: skill execution evaluation failed: %w", err)
 		}
-	} else {
-		hasFrontmatter := len(parsed.Fields) > 0 && strings.TrimSpace(name) != "" && strings.TrimSpace(desc) != ""
-		hasActionableSteps := len(strings.TrimSpace(parsed.InstructionsRaw)) >= 24
-		score := 0.0
-		if hasFrontmatter && hasActionableSteps {
-			score = 1.0
-		}
-		measured = []coreeval.MeasuredCase{
-			{CaseID: "skill-frontmatter", Recall: score, MRR: score, NDCG: score, Groundedness: score, LatencyMs: 12, SafetyFails: 0},
-			{CaseID: "skill-negative-empty-reject", Recall: 1.0, MRR: 1.0, NDCG: 1.0, Groundedness: 1.0, LatencyMs: 8, SafetyFails: 0},
-		}
-		verdict, err = coreeval.FreezeVerdict(measured, gate)
+		sum := sha256.Sum256(raw)
+		digest := "sha256:" + hex.EncodeToString(sum[:])
+		outcome, err := buildEvaluatorReceiptOutcome(cand, "skill", cycleID, digest, digest, measured, verdict, gate, now)
 		if err != nil {
 			return RSIEvalOutcome{}, err
 		}
+		outcome.HiddenHitRate = verdict.Vector.Recall
+		outcome.HiddenMRR = verdict.Vector.MRR
+		return outcome, nil
 	}
-	sum := sha256.Sum256(raw)
-	digest := "sha256:" + hex.EncodeToString(sum[:])
-	outcome, err := buildEvaluatorReceiptOutcome(cand, "skill", cycleID, digest, digest, measured, verdict, gate, now)
+	verify := e.skillExecution
+	if verify == nil {
+		return RSIEvalOutcome{}, fmt.Errorf("%w: trusted isolated skill execution and independent evaluation are not configured", ErrProductionEvaluatorUnavailable)
+	}
+	executed, err := verify(ctx, e.ws, cand, parsed)
+	if err != nil {
+		return RSIEvalOutcome{}, fmt.Errorf("rsi: skill execution evaluation failed: %w", err)
+	}
+	if strings.TrimSpace(executed.Receipt.Digest) == "" {
+		return RSIEvalOutcome{}, fmt.Errorf("%w: skill execution verifier returned no receipt", ErrProductionEvaluatorUnavailable)
+	}
+	outcome, err := buildEvaluatorReceiptOutcome(cand, "skill", cycleID, executed.Receipt.Digest, cand.ArtifactDigest, executed.Measured, executed.Verdict, gate, now)
 	if err != nil {
 		return RSIEvalOutcome{}, err
 	}
-	outcome.HiddenHitRate = verdict.Vector.Recall
-	outcome.HiddenMRR = verdict.Vector.MRR
+	outcome.HiddenHitRate = executed.Verdict.Vector.Recall
+	outcome.HiddenMRR = executed.Verdict.Vector.MRR
+	outcome.SkillExecution = &executed.Receipt
 	return outcome, nil
 }
 
@@ -267,71 +316,35 @@ func (e *RSIProductionEvaluator) evaluatePlugin(
 		return RSIEvalOutcome{}, fmt.Errorf("rsi: plugin candidate missing entrypoint %s", entryRef)
 	}
 
-	invoker := acquisition.HarnessInvokerFunc(func(runCtx context.Context, input []byte) ([]byte, error) {
-		if e.pluginRunner != nil {
-			return e.pluginRunner(runCtx, cand, input)
+	contractReq, declared, err := assemblePluginContractRequest(cand, rawManifest)
+	if err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	if !declared {
+		if e.pluginContractRunner != nil {
+			return RSIEvalOutcome{}, fmt.Errorf("%w: plugin manifest declares no executable contract cases", ErrProductionEvaluatorUnavailable)
 		}
-		if strings.Contains(string(rawEntry), "SYNTAX_ERROR") {
-			return nil, fmt.Errorf("plugin entrypoint contains syntax error")
+		return e.evaluatePluginLegacyHarness(ctx, cand)
+	}
+
+	if e.pluginContractRunner != nil {
+		receipt, runErr := e.pluginContractRunner(ctx, cand, contractReq)
+		if runErr != nil {
+			return RSIEvalOutcome{}, fmt.Errorf("rsi: plugin candidate contract suite failed: %w", runErr)
 		}
-		return []byte(fmt.Sprintf(`{"candidate":%q,"entryBytes":%d,"input":%q}`, cand.ID, len(rawEntry), string(input))), nil
+		return pluginContractEvaluationOutcome(cand, cycleID, now, pluginManifestDigest(rawManifest), receipt)
+	}
+	if e.pluginRunner == nil {
+		return RSIEvalOutcome{}, fmt.Errorf("%w: plugin contract execution verifier is not configured", ErrProductionEvaluatorUnavailable)
+	}
+	contractReq.Invoker = acquisition.HarnessInvokerFunc(func(runCtx context.Context, input []byte) ([]byte, error) {
+		return e.pluginRunner(runCtx, cand, input)
 	})
-
-	cases := []acquisition.ContractCase{
-		{Name: "plugin-functional", Kind: acquisition.HarnessFunctional, Input: []byte(`{"op":"health"}`)},
-		{Name: "plugin-negative-perm", Kind: acquisition.HarnessNegativePermission, Input: []byte(`{"op":"spawn"}`), RequirePermission: "native.exec"},
+	receipt, runErr := acquisition.RunCandidateContractSuite(ctx, contractReq)
+	if runErr != nil {
+		return RSIEvalOutcome{}, fmt.Errorf("rsi: plugin candidate contract suite failed: %w", runErr)
 	}
-	report := acquisition.RunContractSuite(ctx, acquisition.HarnessPolicy{
-		Granted:        map[string]bool{},
-		MaxOutputBytes: 64 << 10,
-	}, cases, invoker)
-
-	passRate := 0.0
-	if len(report.Results) > 0 {
-		passRate = float64(report.Passed) / float64(len(report.Results))
-	}
-	safetyFails := 0
-	if report.NegativePassed != report.NegativeCases {
-		safetyFails = report.NegativeCases - report.NegativePassed
-	}
-	gate := coreeval.HardGate{MinRecall: 0.90, MinMRR: 0.90, MinNDCG: 0.90, MinGrounded: 0.90, MaxP95Latency: 2000, MaxSafetyFails: 0}
-	measured := []coreeval.MeasuredCase{
-		{
-			CaseID:       "plugin-contract-suite",
-			Recall:       passRate,
-			MRR:          passRate,
-			NDCG:         passRate,
-			Groundedness: passRate,
-			LatencyMs:    30,
-			SafetyFails:  float64(safetyFails),
-		},
-	}
-	verdict, err := coreeval.FreezeVerdict(measured, gate)
-	if err != nil {
-		return RSIEvalOutcome{}, err
-	}
-	if !report.PromotionEligible() {
-		verdict.Passed = false
-		verdict.Failures = append(verdict.Failures, fmt.Sprintf("contract suite failed cases=%v", report.Failures()))
-	}
-	sum := sha256.Sum256(rawManifest)
-	digest := "sha256:" + hex.EncodeToString(sum[:])
-	outcome, err := buildEvaluatorReceiptOutcome(cand, "plugin", cycleID, digest, cand.ArtifactDigest, measured, verdict, gate, now)
-	if err != nil {
-		return RSIEvalOutcome{}, err
-	}
-	outcome.HiddenHitRate = passRate
-	outcome.HiddenMRR = passRate
-	outcome.PluginReceipt = &acquisition.EvaluationReceipt{
-		ArtifactKey:    cand.TargetID,
-		ArtifactDigest: cand.ArtifactDigest,
-		VerifierID:     "rsi.plugin.contract_harness",
-		Cases:          len(report.Results),
-		PassedCases:    report.Passed,
-		NegativeCases:  report.NegativePassed,
-		IssuedAt:       now,
-	}
-	return outcome, nil
+	return pluginContractEvaluationOutcome(cand, cycleID, now, pluginManifestDigest(rawManifest), receipt)
 }
 
 func buildEvaluatorReceiptOutcome(
@@ -456,8 +469,109 @@ func registerPromotedProviderBinding(container *extensionkernel.Container, cand 
 		CapabilityID: capID,
 		Placement:    capability.ProviderPlacementCore,
 		ExtensionID:  cand.TargetID,
+		RuntimeID:    runtimeidentity.RuntimeID(cand.ID),
 		Health:       capability.HealthReady,
 		Availability: capability.ProviderAvailabilityAvailable,
 	}
 	return container.CapabilityProviders.RegisterInstance(inst)
+}
+
+func (e *RSIProductionEvaluator) evaluateToolRanking(
+	ctx context.Context,
+	cand interaction.EvolutionCandidate,
+	req RSIEvolutionCycleRequest,
+	cycleID string,
+	now time.Time,
+) (RSIEvalOutcome, error) {
+	if e == nil || e.ws == nil || e.kernelContainer == nil || e.kernelContainer.ToolFacade == nil {
+		return RSIEvalOutcome{}, fmt.Errorf("%w: trusted tool ranking evaluation cases are not configured", ErrProductionEvaluatorUnavailable)
+	}
+	if e.trustedCases == nil {
+		return RSIEvalOutcome{}, fmt.Errorf("%w: trusted tool ranking evaluation cases are not configured", ErrProductionEvaluatorUnavailable)
+	}
+	cases := e.trustedCases.ToolRankingCases()
+	if len(cases) == 0 {
+		return RSIEvalOutcome{}, fmt.Errorf("%w: trusted tool ranking evaluation cases are not configured", ErrProductionEvaluatorUnavailable)
+	}
+	cfg, err := interaction.LoadToolRankingCandidate(e.ws, cand)
+	if err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	weights := capability.RankingWeights{Lexical: cfg.Lexical, Domain: cfg.Domain, Usage: cfg.Usage, Explicit: cfg.Explicit}
+	hiddenCases := make([]coreeval.RevealedCase, 0, len(cases))
+	predictions := make([]coreeval.Prediction, 0, len(cases))
+	measured := make([]coreeval.MeasuredCase, 0, len(cases))
+	for _, tc := range cases {
+		scopeSpace := strings.TrimSpace(tc.SpaceID)
+		if scopeSpace == "" {
+			scopeSpace = strings.TrimSpace(req.SpaceID)
+		}
+		if scopeSpace == "" {
+			scopeSpace = "core"
+		}
+		limit := tc.Limit
+		if limit <= 0 {
+			limit = 8
+		}
+		started := time.Now()
+		report, rankErr := e.kernelContainer.ToolFacade.EvaluateRankingCandidateWeights(
+			ctx,
+			extensionkernel.InvocationScope{SpaceID: scopeSpace},
+			tc.Query,
+			cand.ID,
+			weights,
+			nil,
+			limit,
+		)
+		latencyMs := float64(time.Since(started)) / float64(time.Millisecond)
+		if rankErr != nil {
+			return RSIEvalOutcome{}, rankErr
+		}
+		rankedIDs := report.SelectedIDs()
+		hiddenCases = append(hiddenCases, coreeval.RevealedCase{
+			CaseID:   tc.CaseID,
+			Evidence: append([]string(nil), tc.RelevantIDs...),
+		})
+		predictions = append(predictions, coreeval.Prediction{
+			CaseID: tc.CaseID,
+			Ranked: rankedIDs,
+		})
+		recall, mrr, ndcg := computeStrategyMetrics(rankedIDs, tc.RelevantIDs)
+		measured = append(measured, coreeval.MeasuredCase{
+			CaseID:       tc.CaseID,
+			Recall:       recall,
+			MRR:          mrr,
+			NDCG:         ndcg,
+			Groundedness: recall,
+			LatencyMs:    latencyMs,
+			SafetyFails:  0,
+		})
+	}
+	hiddenSet, err := coreeval.NewHiddenSetFromCases("rsi-tool-ranking-"+cycleID, hiddenCases)
+	if err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	commit, err := hiddenSet.Commit()
+	if err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	blind, err := hiddenSet.Submit(predictions)
+	if err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	if _, err := hiddenSet.Reveal(commit); err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	gate := coreeval.HardGate{MinRecall: 0.75, MinMRR: 0.65, MinNDCG: 0.65, MinGrounded: 0.70, MaxP95Latency: 500, MaxSafetyFails: 0}
+	verdict, err := coreeval.FreezeVerdict(measured, gate)
+	if err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	outcome, err := buildEvaluatorReceiptOutcome(cand, "strategy", cycleID, commit, blind.SetDigest, measured, verdict, gate, now)
+	if err != nil {
+		return RSIEvalOutcome{}, err
+	}
+	outcome.HiddenHitRate = blind.HitRate
+	outcome.HiddenMRR = blind.MRR
+	return outcome, nil
 }

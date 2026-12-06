@@ -282,6 +282,19 @@ type Engine struct {
 	lanes           map[string]*lane
 	active          map[string]context.CancelCauseFunc
 	continuitySlots chan struct{}
+	continuityWork  func(context.Context, func() bool) error
+}
+
+func (e *Engine) SetContinuityWork(work func(context.Context, func() bool) error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.continuityWork = work
+}
+
+func (e *Engine) ContinuityForegroundBusy() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.active) > 0
 }
 
 func NewEngine(service *coordination.Service, data coordination.DataPort, model Model) *Engine {

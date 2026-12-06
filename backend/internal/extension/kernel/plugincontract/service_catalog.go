@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type CatalogModule struct {
@@ -18,13 +19,23 @@ type ServiceCatalog struct {
 	modules   map[string]CatalogModule
 	providers map[string]string
 	resolver  ServiceGraphResolver
+	revision  atomic.Uint64
 }
 
 func NewServiceCatalog() *ServiceCatalog {
-	return &ServiceCatalog{
+	catalog := &ServiceCatalog{
 		modules:   make(map[string]CatalogModule),
 		providers: make(map[string]string),
 	}
+	catalog.revision.Store(1)
+	return catalog
+}
+
+func (c *ServiceCatalog) Revision() uint64 {
+	if c == nil {
+		return 0
+	}
+	return c.revision.Load()
 }
 
 func (c *ServiceCatalog) Replace(module CatalogModule) error {
@@ -63,6 +74,7 @@ func (c *ServiceCatalog) Replace(module CatalogModule) error {
 	}
 	c.providers = nextProviders
 	c.modules[key] = cloneCatalogModule(module)
+	c.revision.Add(1)
 	return nil
 }
 
@@ -82,6 +94,7 @@ func (c *ServiceCatalog) Unregister(module ModuleRef) bool {
 			delete(c.providers, providerID)
 		}
 	}
+	c.revision.Add(1)
 	return true
 }
 
@@ -98,6 +111,7 @@ func (c *ServiceCatalog) SetEnabled(module ModuleRef, enabled bool) error {
 	}
 	entry.Enabled = enabled
 	c.modules[key] = entry
+	c.revision.Add(1)
 	return nil
 }
 

@@ -19,6 +19,7 @@ var (
 	ErrRankingWeightsInvalid      = errors.New("ranking weights are invalid")
 	ErrRankingRollbackUnavailable = errors.New("ranking rollback is unavailable")
 	ErrRankingSnapshotDrift       = errors.New("ranking snapshot digest does not match")
+	ErrRankingVersionConflict     = errors.New("ranking version already registered")
 )
 
 const (
@@ -116,6 +117,17 @@ func (LexicalStrategy) Rank(ctx context.Context, profile TaskProfile, query stri
 type HybridStrategy struct {
 	weights RankingWeights
 	usage   UsageProvider
+}
+
+type candidateRankingStrategy struct {
+	version string
+	hybrid  *HybridStrategy
+}
+
+func (s *candidateRankingStrategy) Version() string         { return s.version }
+func (s *candidateRankingStrategy) Weights() RankingWeights { return s.hybrid.Weights() }
+func (s *candidateRankingStrategy) Rank(ctx context.Context, profile TaskProfile, query string, candidates []RankCandidate) ([]RankedTool, error) {
+	return s.hybrid.Rank(ctx, profile, query, candidates)
 }
 
 func NewHybridStrategy(weights RankingWeights, usage UsageProvider) (*HybridStrategy, error) {
@@ -250,6 +262,62 @@ type RankingPolicy struct {
 	active     string
 	previous   string
 	rankings   int64
+}
+
+func NewLexicalRankingPolicy() *RankingPolicy {
+	strategy := LexicalStrategy{}
+	return &RankingPolicy{strategies: map[string]RankingStrategy{strategy.Version(): strategy}, active: strategy.Version()}
+}
+
+func (p *RankingPolicy) RegisterCandidate(ctx context.Context, version string, weights RankingWeights, usage UsageProvider) error {
+	if p == nil {
+		return fmt.Errorf("%w: policy is nil", ErrRankingStrategyMissing)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	version = strings.TrimSpace(version)
+	if version == "" || len(version) > 128 {
+		return fmt.Errorf("%w: invalid candidate version %q", ErrRankingStrategyMissing, version)
+	}
+	hybrid, err := NewHybridStrategy(weights, usage)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, exists := p.strategies[version]; exists {
+		return fmt.Errorf("%w: %s", ErrRankingVersionConflict, version)
+	}
+	p.strategies[version] = &candidateRankingStrategy{version: version, hybrid: hybrid}
+	return nil
+}
+
+func (p *RankingPolicy) RankCandidate(ctx context.Context, version string, profile TaskProfile, query string, candidates []RankCandidate) ([]RankedTool, StrategySnapshot, error) {
+	if p == nil {
+		return nil, StrategySnapshot{}, fmt.Errorf("%w: policy is nil", ErrRankingStrategyMissing)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, StrategySnapshot{}, err
+	}
+	version = strings.TrimSpace(version)
+	p.mu.RLock()
+	strategy := p.strategies[version]
+	p.mu.RUnlock()
+	if strategy == nil {
+		return nil, StrategySnapshot{}, fmt.Errorf("%w: %s", ErrRankingVersionUnknown, version)
+	}
+	snapshot := StrategySnapshot{Version: strategy.Version(), Weights: strategy.Weights()}
+	digest, err := snapshot.computeDigest()
+	if err != nil {
+		return nil, StrategySnapshot{}, err
+	}
+	snapshot.Digest = digest
+	ranked, err := strategy.Rank(ctx, profile, query, candidates)
+	if err != nil {
+		return nil, snapshot, err
+	}
+	return ranked, snapshot, nil
 }
 
 func NewRankingPolicy(strategies ...RankingStrategy) (*RankingPolicy, error) {

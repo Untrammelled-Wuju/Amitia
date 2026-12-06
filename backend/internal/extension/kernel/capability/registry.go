@@ -17,13 +17,16 @@ type ToolFilter struct {
 // 后续 Capability Provider Registry 与 Provider Instance 必须属于 capability 领域。
 // runtimeorchestrator.ProviderRegistry 不是此层 Provider Registry。
 type ToolRegistry struct {
-	mu           sync.RWMutex
-	items        map[string]ToolDefinition
-	names        map[string]string
-	byOwner      map[string][]string
-	bySource     map[ToolSource][]string
-	byCapability map[string][]string
-	schemaCache  *JSONSchemaCache
+	mu             sync.RWMutex
+	items          map[string]ToolDefinition
+	names          map[string]string
+	byOwner        map[string][]string
+	bySource       map[ToolSource][]string
+	byCapability   map[string][]string
+	schemaCache    *JSONSchemaCache
+	exactRoutes    *ExactRouteIndex
+	descriptors    *DescriptorIndex
+	visibleEnabled int
 }
 
 func NewToolRegistry(schemaCaches ...*JSONSchemaCache) *ToolRegistry {
@@ -42,6 +45,8 @@ func NewToolRegistry(schemaCaches ...*JSONSchemaCache) *ToolRegistry {
 		bySource:     map[ToolSource][]string{},
 		byCapability: map[string][]string{},
 		schemaCache:  cache,
+		exactRoutes:  NewExactRouteIndex(),
+		descriptors:  &DescriptorIndex{byID: make(map[string]int), revision: 1, postings: make(map[string]map[string]struct{}), searchByID: make(map[string][]string)},
 	}
 }
 
@@ -96,6 +101,11 @@ func (r *ToolRegistry) storeUnsafe(definition ToolDefinition) {
 	ownerKey := toolOwnerKey(definition)
 
 	r.items[definition.ID] = definition
+	r.exactRoutes.upsert(definition)
+	r.descriptors.updateSearch(definition)
+	if definition.Enabled && !definition.Internal {
+		r.visibleEnabled++
+	}
 
 	r.byOwner[ownerKey] = append(
 		r.byOwner[ownerKey],
@@ -412,8 +422,16 @@ func (r *ToolRegistry) SetEnabled(ctx context.Context, id string, enabled bool) 
 	if !ok {
 		return nil
 	}
+	if !item.Internal && item.Enabled != enabled {
+		if enabled {
+			r.visibleEnabled++
+		} else {
+			r.visibleEnabled--
+		}
+	}
 	item.Enabled = enabled
 	r.items[id] = item
+	r.descriptors.updateSearch(item)
 	return nil
 }
 
@@ -427,10 +445,24 @@ func (r *ToolRegistry) SchemaCache() *JSONSchemaCache {
 	return r.schemaCache
 }
 
+func (r *ToolRegistry) ExactRoutes() *ExactRouteIndex {
+	return r.exactRoutes
+}
+
+func (r *ToolRegistry) DescriptorIndex() *DescriptorIndex {
+	return r.descriptors
+}
+
 func (r *ToolRegistry) Count() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return len(r.items)
+}
+
+func (r *ToolRegistry) CountVisibleEnabled() int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.visibleEnabled
 }
 
 func (r *ToolRegistry) CountBySource(source ToolSource) int {
@@ -459,6 +491,11 @@ func (r *ToolRegistry) removeUnsafe(id string) error {
 	if !ok {
 		return fmt.Errorf("tool %s not found", id)
 	}
+	if item.Enabled && !item.Internal {
+		r.visibleEnabled--
+	}
+	r.exactRoutes.remove(id)
+	r.descriptors.removeTool(id)
 
 	if item.ModelName != "" {
 		if mappedID, exists := r.names[item.ModelName]; exists &&

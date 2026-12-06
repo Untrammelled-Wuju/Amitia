@@ -43,6 +43,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/permission"
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
+	"github.com/u-ai/backend/internal/extension/kernel/providerrouter"
 	"github.com/u-ai/backend/internal/extension/kernel/resource"
 	"github.com/u-ai/backend/internal/extension/kernel/retrievalcutover"
 	"github.com/u-ai/backend/internal/extension/kernel/routecache"
@@ -296,6 +297,7 @@ type Container struct {
 	ChannelResolver           delivery.ChannelResolver
 
 	ToolExecutor        capability.ToolExecutor
+	ProviderRouter      *providerrouter.Router
 	RouteCache          *routecache.Cache
 	RetrievalCutover    *retrievalcutover.Unit
 	EnablementMetadata  *enablement.MetadataIndex
@@ -305,6 +307,18 @@ type Container struct {
 	CandidateCatalog    *acquisition.CandidateCatalog
 	ReplayRegistry      *acquisition.ReplayRegistry
 	ReleaseRegistry     *acquisition.ReleaseRegistry
+}
+
+func (c *Container) InvalidateRouteState() {
+	if c == nil {
+		return
+	}
+	if c.ProviderRouter != nil {
+		c.ProviderRouter.InvalidateGeneration()
+	}
+	if c.RouteCache != nil {
+		c.RouteCache.Reset()
+	}
 }
 
 func (c *Container) Close() error {
@@ -374,9 +388,18 @@ func (c *Container) IsExtensionActive(extensionID string) bool {
 }
 
 func (c *Container) Recover(ctx context.Context) error {
+	var recoverErrs []error
+	quarantined := make(map[domain.ExtensionID]bool)
 	if c.CandidateMgr != nil {
 		if _, err := c.CandidateMgr.RecoverOrphanCandidates(ctx); err != nil {
-			fmt.Printf("kernel: recover orphan candidates warning: %v\n", err)
+			var candidateErr *CandidateRecoveryError
+			if ctx.Err() != nil || !errors.As(err, &candidateErr) {
+				return fmt.Errorf("kernel: recover orphan candidates: %w", err)
+			}
+			for _, failure := range candidateErr.Failures {
+				quarantined[failure.ExtensionID] = true
+			}
+			recoverErrs = append(recoverErrs, fmt.Errorf("kernel: recover orphan candidates: %w", err))
 		}
 	}
 
@@ -388,11 +411,21 @@ func (c *Container) Recover(ctx context.Context) error {
 
 	insts, err := c.InstallationRepository.ListInstallations(ctx)
 	if err != nil {
-		return fmt.Errorf("kernel: recover installations: %w", err)
+		return errors.Join(errors.Join(recoverErrs...), fmt.Errorf("kernel: recover installations: %w", err))
 	}
-	var recoverErrs []error
 	for _, inst := range insts {
 		if inst.InstallationState != domain.InstallationStateInstalled {
+			continue
+		}
+		if quarantined[inst.ExtensionID] {
+			runtimegate.Set(string(inst.ExtensionID), false)
+			if inst.EnablementState != domain.EnablementRequiresRecovery {
+				inst.EnablementState = domain.EnablementRequiresRecovery
+				inst.UpdatedAt = time.Now().UTC()
+				if err := c.InstallationRepository.PutInstallation(ctx, inst); err != nil {
+					recoverErrs = append(recoverErrs, fmt.Errorf("kernel: quarantine extension %s: %w", inst.ExtensionID, err))
+				}
+			}
 			continue
 		}
 		runtimegate.Set(string(inst.ExtensionID), inst.EnablementState == domain.EnablementEnabled || inst.EnablementState == domain.EnablementRequiresRecovery)
@@ -509,7 +542,11 @@ func (c *Container) Recover(ctx context.Context) error {
 						})
 						if result.Error != nil || result.Actual != runtime_supervisor.ActualReady {
 							c.recordReconcileFailure(ctx, inst.ExtensionID, result)
-							recoverErrs = append(recoverErrs, fmt.Errorf("kernel: runtime reconcile failed for %s module %s: actual=%s", inst.ExtensionID, mod.ID, result.Actual))
+							if result.Error != nil {
+								recoverErrs = append(recoverErrs, fmt.Errorf("kernel: runtime reconcile failed for %s module %s: actual=%s: %w", inst.ExtensionID, mod.ID, result.Actual, result.Error))
+							} else {
+								recoverErrs = append(recoverErrs, fmt.Errorf("kernel: runtime reconcile failed for %s module %s: actual=%s", inst.ExtensionID, mod.ID, result.Actual))
+							}
 							runtimeFailed = true
 						} else {
 							runtimeResults[mod.ID] = capability.RuntimeReadyResult{
@@ -543,11 +580,11 @@ func (c *Container) Recover(ctx context.Context) error {
 	}
 	if c.WorkflowExecutor != nil {
 		if err := c.WorkflowExecutor.Recover(ctx, 100); err != nil {
-			return fmt.Errorf("kernel: recover workflow executions: %w", err)
+			recoverErrs = append(recoverErrs, fmt.Errorf("kernel: recover workflow executions: %w", err))
 		}
 	}
 	if len(recoverErrs) > 0 {
-		return fmt.Errorf("kernel: recover encountered %d error(s): %v", len(recoverErrs), recoverErrs)
+		return fmt.Errorf("kernel: recover encountered %d error(s): %w", len(recoverErrs), errors.Join(recoverErrs...))
 	}
 	c.assertNoDuplicateOwnerSource(ctx)
 	return nil

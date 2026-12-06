@@ -65,28 +65,32 @@ func (c MetaSearchConfig) Normalize() (MetaSearchConfig, error) {
 }
 
 type MetaSearchStep struct {
-	NodeID        string
-	Depth         int
-	Decision      string
-	Reason        string
-	FailureReason string
-	CostMicro     int64
-	Unexplored    []string
+	NodeID            string
+	Depth             int
+	Decision          string
+	Reason            string
+	FailureReason     string
+	CostMicro         int64
+	CostKnown         bool
+	ObservedCostMicro *int64
+	OutcomeMetric     *float64
+	Unexplored        []string
 }
 
 type MetaSearchPlan struct {
-	TraceDigest    string
-	PolicyDigest   string
-	ReplayDigest   string
-	Config         MetaSearchConfig
-	RootID         string
-	MaxDepth       int
-	Steps          []MetaSearchStep
-	Selected       []string
-	Failures       int
-	TotalCostMicro int64
-	StopReason     string
-	Digest         string
+	TraceDigest      string
+	PolicyDigest     string
+	ReplayDigest     string
+	Config           MetaSearchConfig
+	RootID           string
+	MaxDepth         int
+	Steps            []MetaSearchStep
+	Selected         []string
+	Failures         int
+	TotalCostMicro   int64
+	UnknownCostNodes int
+	StopReason       string
+	Digest           string
 }
 
 func metaSearchDepth(index map[string]SearchNode, node SearchNode, guard bool) (int, error) {
@@ -156,15 +160,16 @@ func PlanMetaSearchWithConfig(trace SearchTrace, policy MetaPolicy, config MetaS
 	}
 
 	plan := MetaSearchPlan{
-		TraceDigest:    replay.TraceDigest,
-		PolicyDigest:   replay.PolicyDigest,
-		ReplayDigest:   replay.Digest,
-		Config:         normalized,
-		RootID:         trace.RootID,
-		MaxDepth:       observed,
-		Steps:          make([]MetaSearchStep, 0, len(replay.Steps)),
-		Failures:       replay.Failures,
-		TotalCostMicro: replay.TotalCostMicro,
+		TraceDigest:      replay.TraceDigest,
+		PolicyDigest:     replay.PolicyDigest,
+		ReplayDigest:     replay.Digest,
+		Config:           normalized,
+		RootID:           trace.RootID,
+		MaxDepth:         observed,
+		Steps:            make([]MetaSearchStep, 0, len(replay.Steps)),
+		Failures:         replay.Failures,
+		TotalCostMicro:   replay.TotalCostMicro,
+		UnknownCostNodes: replay.UnknownCostNodes,
 	}
 
 	failed := make(map[string]bool, len(trace.Nodes))
@@ -178,13 +183,16 @@ func PlanMetaSearchWithConfig(trace SearchTrace, policy MetaPolicy, config MetaS
 	for _, step := range replay.Steps {
 		decision := planDecision(step.Decision)
 		planned := MetaSearchStep{
-			NodeID:        step.NodeID,
-			Depth:         depths[step.NodeID],
-			Decision:      decision,
-			Reason:        step.Reason,
-			FailureReason: step.FailureReason,
-			CostMicro:     step.CostMicro,
-			Unexplored:    append([]string(nil), step.Unexplored...),
+			NodeID:            step.NodeID,
+			Depth:             depths[step.NodeID],
+			Decision:          decision,
+			Reason:            step.Reason,
+			FailureReason:     step.FailureReason,
+			CostMicro:         step.CostMicro,
+			CostKnown:         step.CostKnown,
+			ObservedCostMicro: step.ObservedCostMicro,
+			OutcomeMetric:     step.OutcomeMetric,
+			Unexplored:        append([]string(nil), step.Unexplored...),
 		}
 		if decision == PlanDecisionSkip && planned.Reason == "" {
 			planned.Reason = step.FailureReason
@@ -241,6 +249,7 @@ func planDigest(plan MetaSearchPlan) string {
 		"replay="+plan.ReplayDigest,
 		"depth="+strconv.Itoa(plan.Config.MaxMetaDepth),
 		"nodes="+strconv.Itoa(plan.Config.MaxNodes),
+		"unknown_costs="+strconv.Itoa(plan.UnknownCostNodes),
 		"stop="+plan.StopReason,
 		"selected="+strings.Join(plan.Selected, ","),
 	)
@@ -252,6 +261,9 @@ func planDigest(plan MetaSearchPlan) string {
 			step.Reason,
 			step.FailureReason,
 			strconv.FormatInt(step.CostMicro, 10),
+			strconv.FormatBool(step.CostKnown),
+			costToken(step.ObservedCostMicro),
+			outcomeToken(step.OutcomeMetric),
 			strings.Join(step.Unexplored, ","),
 		}, "|"))
 	}

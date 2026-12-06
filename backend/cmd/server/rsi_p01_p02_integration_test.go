@@ -13,6 +13,7 @@ import (
 	"github.com/u-ai/backend/internal/agent/tool"
 	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/internal/chat"
+	"github.com/u-ai/backend/internal/continuity"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	coreexec "github.com/u-ai/backend/internal/execution"
@@ -176,6 +177,8 @@ func TestRSIP01ChatGoalCreationAndDeduplication(t *testing.T) {
 	db := openTestRSIDB(t, dbPath)
 	evoStore := interaction.NewEvolutionStore()
 	orch := newRSIOrchestrator(db, interaction.NewReflectionService(), evoStore, interaction.NewEvolutionBuildWorkspace(), promotionlifecycle.NewChampionTable(), promotionlifecycle.NewBreakerTable(), chat.NewMutationJournal(), coreexec.NewExecutionService(), workspace.NewService(nil, nil), nil)
+	orch.WireProductionEvaluator()
+	orch.SetResearchGateway(testResearchGateway{})
 
 	scope := interaction.InteractionScope{SpaceID: "space-g", CharacterID: "char-g", ConversationID: "conv-g"}
 	if err := orch.ObserveChatTurn(context.Background(), scope, "req-chat-1", "turn-1", "msg-1", "exec-1", "今天天气怎么样", "今天晴朗", nil); err != nil {
@@ -187,7 +190,14 @@ func TestRSIP01ChatGoalCreationAndDeduplication(t *testing.T) {
 	if err := orch.ObserveChatTurn(context.Background(), scope, "req-failed-1", "", "", "", "以后持续自我进化", "", errors.New("turn failed")); err != nil {
 		t.Fatal(err)
 	}
+	if err := orch.observeChatTurn(context.Background(), scope, "req-internal-1", "turn-internal", "msg-internal", "exec-internal", "以后持续自我进化", "内部任务回复", nil, false); err != nil {
+		t.Fatal(err)
+	}
 	if err := orch.ObserveChatTurn(context.Background(), scope, "req-goal-1", "turn-4", "msg-4", "exec-4", "以后持续研究如何提高编程能力，开启自我进化", "我已记下这个目标", nil); err != nil {
+		t.Fatal(err)
+	}
+	scope.ThreadID = "continuity/thread-1"
+	if err := orch.ObserveChatTurn(context.Background(), scope, "req-goal-1", "turn-4", "msg-4", "exec-4", "以后持续研究如何提高编程能力，开启自我进化", "重复观察", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := orch.ObserveChatTurn(context.Background(), scope, "req-goal-1", "turn-4", "msg-4", "exec-4", "以后持续研究如何提高编程能力，开启自我进化", "重复观察", nil); err != nil {
@@ -200,6 +210,43 @@ func TestRSIP01ChatGoalCreationAndDeduplication(t *testing.T) {
 	}
 	if len(goals) != 1 || goals[0].UserMessageID != "msg-4" || goals[0].SourceRequestID != "req-goal-1" {
 		t.Fatalf("expected 1 deduplicated user goal from msg-4, got %+v", goals)
+	}
+	if strings.Count(strings.Join(goals[0].EvidenceRefs, ","), "continuity:continuity/thread-1") != 1 || goals[0].Revision != 2 {
+		t.Fatalf("expected one durable continuity reference: %+v", goals[0])
+	}
+	campaigns, total, err := orch.CampaignRunner().ListCampaigns(context.Background(), "space-g", 20, 0)
+	if err != nil || total != 1 || len(campaigns) != 1 || campaigns[0].GoalID != goals[0].ID || campaigns[0].Status != string(CampaignStatusQueued) {
+		t.Fatalf("expected one campaign linked to the existing goal: %+v %d %v", campaigns, total, err)
+	}
+	step, err := orch.CampaignRunner().StepCampaign(context.Background(), campaigns[0].ID, "space-g", RSICampaignStepOptions{})
+	if err != nil || step.DeferCode != "auto_evolve_disabled" || step.Campaign.Attempt != 0 {
+		t.Fatalf("disabled automatic evolution must not start work: %+v %v", step, err)
+	}
+	orch.autoEvolveEnabled.Store(true)
+	step, err = orch.CampaignRunner().StepCampaign(context.Background(), campaigns[0].ID, "space-g", RSICampaignStepOptions{})
+	if !errors.Is(err, ErrRSICampaignResearchUnavailable) || step.Campaign.Attempt != 1 || step.Campaign.Phase != string(CampaignPhaseResearch) || !strings.Contains(err.Error(), "target kind and target id") {
+		t.Fatalf("unresolved goal must remain in research with a visible error: %+v %v", step, err)
+	}
+	restarted, err := interaction.NewPersistentEvolutionStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := restarted.GetGoal(context.Background(), goals[0].ID)
+	if err != nil || strings.Count(strings.Join(got.EvidenceRefs, ","), "continuity:continuity/thread-1") != 1 || got.Revision != 2 {
+		t.Fatalf("expected continuity reference after restart: %+v %v", got, err)
+	}
+	if _, err := restarted.AddGoalEvidence(context.Background(), got.ID, "other-space", "continuity:foreign"); err == nil {
+		t.Fatal("foreign space must not modify goal evidence")
+	}
+	if _, err := restarted.UpdateGoalStatusCAS(context.Background(), got.ID, got.Revision, interaction.EvolutionGoalPaused); err != nil {
+		t.Fatal(err)
+	}
+	step, err = orch.CampaignRunner().StepCampaign(context.Background(), campaigns[0].ID, "space-g", RSICampaignStepOptions{})
+	if err != nil || step.DeferCode != "goal_status_paused" || step.Campaign.LeaseID != "" {
+		t.Fatalf("paused goal must prevent task execution after store restart: %+v %v", step, err)
+	}
+	if _, created, err := orch.CampaignRunner().EnqueueGoal(context.Background(), got); err != nil || created {
+		t.Fatalf("repeat observation must not create another task for paused goal: created=%t err=%v", created, err)
 	}
 }
 
@@ -271,6 +318,7 @@ func TestRSIP01P02ToolDiscoveryPluginAndContinuity(t *testing.T) {
 	_ = wsSvc.EnableUndoPersistence(db)
 	orch := newRSIOrchestrator(db, interaction.NewReflectionService(), evoStore, interaction.NewEvolutionBuildWorkspace(), promotionlifecycle.NewChampionTable(), promotionlifecycle.NewBreakerTable(), chat.NewMutationJournal(), coreexec.NewExecutionService(), wsSvc, container)
 	_ = orch.WireRuntimeConsumers()
+	orch.WireProductionEvaluator()
 
 	services := &AppServices{
 		Extension:      &extension.Runtime{Kernel: extRT},
@@ -347,6 +395,68 @@ func TestRSIP01P02ToolDiscoveryPluginAndContinuity(t *testing.T) {
 	if err != nil || pauseCont["status"] != "paused" {
 		t.Fatalf("pause continuity failed: res=%v err=%v", pauseCont, err)
 	}
+	goal, _, err := evoStore.UpsertGoalFromOrigin(ctx, interaction.EvolutionGoal{SpaceID: "core", CharacterID: "one", ConversationID: "conv-1", Objective: "持续研究如何提高编程能力", Scope: "space:core", Status: interaction.EvolutionGoalPaused, EvidenceRefs: []string{"continuity:" + threadID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, _, err := evoStore.UpsertGoalFromOrigin(ctx, interaction.EvolutionGoal{SpaceID: "core", CharacterID: "one", Objective: "another active goal", Scope: "space:core", EvidenceRefs: []string{"continuity:" + threadID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "resume", "goalId": goal.ID}); err == nil || !strings.Contains(err.Error(), "shared with another active goal") {
+		t.Fatalf("shared continuity must not be modified silently: %v", err)
+	}
+	if _, err := evoStore.UpdateGoalStatusCAS(ctx, shared.ID, shared.Revision, interaction.EvolutionAbandoned); err != nil {
+		t.Fatal(err)
+	}
+	var linkedCampaignID string
+	for _, step := range []struct {
+		action      string
+		goalState   interaction.EvolutionState
+		threadState string
+	}{{"resume", interaction.EvolutionProposed, "active"}, {"pause", interaction.EvolutionGoalPaused, "paused"}, {"resume", interaction.EvolutionProposed, "active"}, {"pause", interaction.EvolutionGoalPaused, "paused"}, {"cancel", interaction.EvolutionAbandoned, "cancelled"}} {
+		res, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": step.action, "goalId": goal.ID})
+		if err != nil {
+			t.Fatalf("goal %s failed: %v", step.action, err)
+		}
+		updated, ok := res["goal"].(interaction.EvolutionGoal)
+		continuityResult, resultOK := res["continuity"].(map[string]interface{})
+		if !ok || !resultOK || updated.Status != step.goalState || continuityResult["status"] != step.threadState {
+			t.Fatalf("goal and continuity status mismatch after %s: %v", step.action, res)
+		}
+		if step.action == "resume" && linkedCampaignID == "" {
+			campaign, created, err := orch.CampaignRunner().EnqueueGoal(ctx, updated)
+			if err != nil || !created {
+				t.Fatalf("queue linked goal: %+v %t %v", campaign, created, err)
+			}
+			linkedCampaignID = campaign.ID
+		} else {
+			var campaign RSICampaignRecord
+			if err := db.Where("id = ?", linkedCampaignID).Take(&campaign).Error; err != nil {
+				t.Fatal(err)
+			}
+			want := string(CampaignStatusPaused)
+			if step.action == "cancel" {
+				want = string(CampaignStatusCancelled)
+			} else if step.action == "resume" {
+				want = string(CampaignStatusQueued)
+			}
+			if campaign.Status != want {
+				t.Fatalf("goal %s did not update task: %+v", step.action, campaign)
+			}
+		}
+		read, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "read", "id": threadID})
+		if err != nil || string(read["thread"].(continuity.Thread).Status) != step.threadState {
+			t.Fatalf("continuity readback after %s: %v %v", step.action, read, err)
+		}
+	}
+	unbound, _, err := evoStore.UpsertGoalFromOrigin(ctx, interaction.EvolutionGoal{SpaceID: "core", CharacterID: "one", Objective: "unbound goal", Scope: "space:core"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "pause", "goalId": unbound.ID}); err == nil {
+		t.Fatal("unbound goal cannot claim successful pause")
+	}
 	listCont, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "list"})
 	if err != nil || listCont["count"].(int) == 0 {
 		t.Fatalf("list continuity failed: res=%v err=%v", listCont, err)
@@ -362,5 +472,85 @@ func TestRSIP01P02ToolDiscoveryPluginAndContinuity(t *testing.T) {
 	deniedExec.Context = deniedCtx
 	if res, ok := tool.ExecuteWithContextAndCancel(deniedCtx, deniedExec, builtin.RSIStatusToolName, `{}`); !ok || res.Status != tool.ToolStatusFailed {
 		t.Fatalf("expected unprivileged actor denied, got ok=%t res=%+v", ok, res)
+	}
+	partialThread, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "create", "title": "测试部分成功"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	partialID := partialThread["id"].(string)
+	partialGoal, _, err := evoStore.UpsertGoalFromOrigin(ctx, interaction.EvolutionGoal{SpaceID: "core", CharacterID: "one", Objective: "partial goal", Scope: "space:core", EvidenceRefs: []string{"continuity:" + partialID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	partialCampaign, _, err := orch.CampaignRunner().EnqueueGoal(ctx, partialGoal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TRIGGER fail_goal_update BEFORE UPDATE ON rsi_evolution_goals BEGIN SELECT RAISE(FAIL, 'injected original failure'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err = runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "pause", "goalId": partialGoal.ID})
+	var uncertain unknownControlOutcomeError
+	if !errors.As(err, &uncertain) || !strings.Contains(err.Error(), "injected original failure") {
+		t.Fatalf("expected unknown outcome and original database error: %v", err)
+	}
+	var pausedCampaign RSICampaignRecord
+	if err := db.Where("id = ?", partialCampaign.ID).Take(&pausedCampaign).Error; err != nil || pausedCampaign.Status != string(CampaignStatusPaused) {
+		t.Fatalf("campaign must remain paused after partial failure: %+v %v", pausedCampaign, err)
+	}
+	read, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "read", "id": partialID})
+	if err != nil || string(read["thread"].(continuity.Thread).Status) != "paused" {
+		t.Fatalf("expected actual continuity pause despite failed goal update: %v %v", read, err)
+	}
+	revision := read["thread"].(continuity.Thread).Revision
+	if err := db.Exec("DROP TRIGGER fail_goal_update").Error; err != nil {
+		t.Fatal(err)
+	}
+	restartedStore, err := interaction.NewPersistentEvolutionStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services.EvolutionStore = restartedStore
+	services.OwnedBusiness = business.NewEngine(coordination.NewService(sqlDB), p, continuityTestModel{})
+	recovered, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "pause", "goalId": partialGoal.ID})
+	if err != nil || recovered["goal"].(interaction.EvolutionGoal).Status != interaction.EvolutionGoalPaused || recovered["continuity"].(map[string]interface{})["reconciled"] != true {
+		t.Fatalf("expected event-based recovery: %v %v", recovered, err)
+	}
+	var reconciledCampaign RSICampaignRecord
+	if err := db.Where("id = ?", partialCampaign.ID).Take(&reconciledCampaign).Error; err != nil || reconciledCampaign.Revision != pausedCampaign.Revision {
+		t.Fatalf("retry must not repeat campaign control: %+v %v", reconciledCampaign, err)
+	}
+	read, err = runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "read", "id": partialID})
+	if err != nil || read["thread"].(continuity.Thread).Revision != revision {
+		t.Fatalf("recovery must not repeat continuity mutation: %v %v", read, err)
+	}
+	changedThread, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "create", "title": "测试并发变更"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changedID := changedThread["id"].(string)
+	changedGoal, _, err := restartedStore.UpsertGoalFromOrigin(ctx, interaction.EvolutionGoal{SpaceID: "core", CharacterID: "one", Objective: "changed goal", Scope: "space:core", EvidenceRefs: []string{"continuity:" + changedID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TRIGGER fail_goal_update BEFORE UPDATE ON rsi_evolution_goals BEGIN SELECT RAISE(FAIL, 'injected original failure'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "pause", "goalId": changedGoal.ID}); err == nil {
+		t.Fatal("expected injected goal update failure")
+	}
+	if err := db.Exec("DROP TRIGGER fail_goal_update").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "resume", "id": changedID}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "pause", "goalId": changedGoal.ID})
+	if !errors.As(err, &uncertain) || !strings.Contains(err.Error(), "followed by another event") {
+		t.Fatalf("later continuity change must block replay: %v", err)
+	}
+	read, err = runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "read", "id": changedID})
+	if err != nil || string(read["thread"].(continuity.Thread).Status) != "active" {
+		t.Fatalf("later continuity change must be preserved: %v %v", read, err)
 	}
 }

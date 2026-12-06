@@ -1,10 +1,19 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import path from "node:path";
 import { getInstallDir, isDevMode } from "./path-manager";
 
 let splashWindow: BrowserWindow | null = null;
 let splashShowTimer: ReturnType<typeof setTimeout> | null = null;
 let splashFailureHandler: ((error: Error) => void) | null = null;
+
+function centerSplashWindow(splash: BrowserWindow): void {
+  const { x, y, width, height } = screen.getDisplayMatching(splash.getBounds()).bounds;
+  const [windowWidth, windowHeight] = splash.getSize();
+  splash.setPosition(
+    Math.round(x + (width - windowWidth) / 2),
+    Math.round(y + (height - windowHeight) / 2),
+  );
+}
 
 function getSplashPagePath(): string {
   if (isDevMode()) {
@@ -67,7 +76,7 @@ export function showSplashWindow(
       return;
     }
     shown = true;
-    splash.center();
+    centerSplashWindow(splash);
     splash.showInactive();
     splash.moveTop();
     console.log("[Splash] 启动加载页已显示");
@@ -117,7 +126,7 @@ export function revealSplashWindow(): void {
     showSplashWindow(splashFailureHandler ?? undefined);
     return;
   }
-  splash.center();
+  centerSplashWindow(splash);
   splash.showInactive();
   splash.moveTop();
 }

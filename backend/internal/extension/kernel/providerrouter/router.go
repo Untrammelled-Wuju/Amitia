@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -64,6 +65,7 @@ func (f TrustFunc) TrustOf(providerID string) plugincontract.TrustLevel {
 type RouterConfig struct {
 	Graph               plugincontract.ServiceGraphRequest
 	GraphProvider       func(ctx context.Context) (plugincontract.ServiceGraphRequest, error)
+	GraphRevision       func(ctx context.Context) uint64
 	Placements          []plugincontract.ServicePlacement
 	Invoker             ProviderInvoker
 	Receipts            ReceiptStore
@@ -74,9 +76,25 @@ type RouterConfig struct {
 	Now                 func() time.Time
 }
 
+type RouterCacheStats struct {
+	GraphHits   uint64
+	GraphMisses uint64
+	Revision    uint64
+	Generation  uint64
+}
+
+type routerGraphSnapshot struct {
+	graphRevision uint64
+	generation    uint64
+	valid         bool
+	issues        []plugincontract.ServiceGraphIssue
+	byService     map[string][]plugincontract.ServiceDescriptor
+}
+
 type Router struct {
 	graph         plugincontract.ServiceGraphRequest
 	graphProvider func(ctx context.Context) (plugincontract.ServiceGraphRequest, error)
+	graphRevision func(ctx context.Context) uint64
 	placements    map[plugincontract.ServicePlacement]bool
 	invoker       ProviderInvoker
 	receipts      ReceiptStore
@@ -84,6 +102,10 @@ type Router struct {
 	healthCheck   func(providerID string) bool
 	preferredFn   func(ctx context.Context, serviceID, scopeKey string) string
 	generation    atomic.Uint64
+	cacheMu       sync.RWMutex
+	cachedGraph   *routerGraphSnapshot
+	cacheHits     atomic.Uint64
+	cacheMisses   atomic.Uint64
 	newTraceID    func() string
 	now           func() time.Time
 }
@@ -98,6 +120,7 @@ func NewRouter(cfg RouterConfig) (*Router, error) {
 			Consumers: append([]plugincontract.ServiceConsumer(nil), cfg.Graph.Consumers...),
 		},
 		graphProvider: cfg.GraphProvider,
+		graphRevision: cfg.GraphRevision,
 		invoker:       cfg.Invoker,
 		receipts:      cfg.Receipts,
 		trust:         cfg.Trust,
@@ -146,7 +169,29 @@ func (r *Router) InvalidateGeneration() uint64 {
 	if r == nil {
 		return 0
 	}
-	return r.generation.Add(1)
+	next := r.generation.Add(1)
+	r.cacheMu.Lock()
+	r.cachedGraph = nil
+	r.cacheMu.Unlock()
+	return next
+}
+
+func (r *Router) CacheStats() RouterCacheStats {
+	if r == nil {
+		return RouterCacheStats{}
+	}
+	r.cacheMu.RLock()
+	var rev uint64
+	if r.cachedGraph != nil {
+		rev = r.cachedGraph.graphRevision
+	}
+	r.cacheMu.RUnlock()
+	return RouterCacheStats{
+		GraphHits:   r.cacheHits.Load(),
+		GraphMisses: r.cacheMisses.Load(),
+		Revision:    rev,
+		Generation:  r.generation.Load(),
+	}
 }
 
 func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
@@ -396,40 +441,93 @@ func (r *Router) currentGraph(ctx context.Context) (plugincontract.ServiceGraphR
 }
 
 func (r *Router) candidatesFor(ctx context.Context, serviceID, contractHash string) ([]plugincontract.ServiceDescriptor, error) {
+	if r.graphRevision != nil || r.graphProvider == nil {
+		rev := uint64(0)
+		if r.graphRevision != nil {
+			rev = r.graphRevision(ctx)
+		}
+		gen := r.generation.Load()
+		r.cacheMu.RLock()
+		cached := r.cachedGraph
+		r.cacheMu.RUnlock()
+		if cached != nil && cached.graphRevision == rev && cached.generation == gen {
+			r.cacheHits.Add(1)
+			return filterSnapshotCandidates(cached, serviceID, contractHash)
+		}
+		r.cacheMisses.Add(1)
+		graph, err := r.currentGraph(ctx)
+		if err != nil {
+			return nil, &DispatchError{Reason: ReasonUnavailable, ServiceID: serviceID, Cause: err}
+		}
+		snapshot := buildRouterGraphSnapshot(graph, rev, gen)
+		r.cacheMu.Lock()
+		r.cachedGraph = snapshot
+		r.cacheMu.Unlock()
+		return filterSnapshotCandidates(snapshot, serviceID, contractHash)
+	}
+	r.cacheMisses.Add(1)
 	graph, err := r.currentGraph(ctx)
 	if err != nil {
 		return nil, &DispatchError{Reason: ReasonUnavailable, ServiceID: serviceID, Cause: err}
 	}
+	snapshot := buildRouterGraphSnapshot(graph, 0, r.generation.Load())
+	return filterSnapshotCandidates(snapshot, serviceID, contractHash)
+}
+
+func buildRouterGraphSnapshot(graph plugincontract.ServiceGraphRequest, graphRevision, generation uint64) *routerGraphSnapshot {
 	resolution := plugincontract.ServiceGraphResolver{}.Resolve(graph)
 	if !resolution.Valid() {
-		return nil, &DispatchError{
-			Reason:    ReasonRejected,
-			ServiceID: serviceID,
-			Cause:     &plugincontract.ServiceGraphInvalidError{Issues: append([]plugincontract.ServiceGraphIssue(nil), resolution.Issues...)},
+		return &routerGraphSnapshot{
+			graphRevision: graphRevision,
+			generation:    generation,
+			valid:         false,
+			issues:        append([]plugincontract.ServiceGraphIssue(nil), resolution.Issues...),
 		}
 	}
 	seen := make(map[string]bool, len(graph.Providers))
-	candidates := make([]plugincontract.ServiceDescriptor, 0, len(graph.Providers))
+	byService := make(map[string][]plugincontract.ServiceDescriptor)
 	for _, provider := range graph.Providers {
 		providerID := strings.TrimSpace(provider.ProviderID)
 		if provider.Disabled || seen[providerID] {
 			continue
 		}
-		if strings.TrimSpace(provider.ServiceID) != serviceID {
-			continue
+		seen[providerID] = true
+		sid := strings.TrimSpace(provider.ServiceID)
+		byService[sid] = append(byService[sid], provider)
+	}
+	for sid, items := range byService {
+		sort.Slice(items, func(left, right int) bool {
+			if items[left].Priority != items[right].Priority {
+				return items[left].Priority > items[right].Priority
+			}
+			return items[left].ProviderID < items[right].ProviderID
+		})
+		byService[sid] = items
+	}
+	return &routerGraphSnapshot{
+		graphRevision: graphRevision,
+		generation:    generation,
+		valid:         true,
+		byService:     byService,
+	}
+}
+
+func filterSnapshotCandidates(snapshot *routerGraphSnapshot, serviceID, contractHash string) ([]plugincontract.ServiceDescriptor, error) {
+	if !snapshot.valid {
+		return nil, &DispatchError{
+			Reason:    ReasonRejected,
+			ServiceID: serviceID,
+			Cause:     &plugincontract.ServiceGraphInvalidError{Issues: append([]plugincontract.ServiceGraphIssue(nil), snapshot.issues...)},
 		}
+	}
+	items := snapshot.byService[serviceID]
+	candidates := make([]plugincontract.ServiceDescriptor, 0, len(items))
+	for _, provider := range items {
 		if contractHash != "" && strings.TrimSpace(provider.ContractHash) != contractHash {
 			continue
 		}
-		seen[providerID] = true
 		candidates = append(candidates, provider)
 	}
-	sort.Slice(candidates, func(left, right int) bool {
-		if candidates[left].Priority != candidates[right].Priority {
-			return candidates[left].Priority > candidates[right].Priority
-		}
-		return candidates[left].ProviderID < candidates[right].ProviderID
-	})
 	return candidates, nil
 }
 

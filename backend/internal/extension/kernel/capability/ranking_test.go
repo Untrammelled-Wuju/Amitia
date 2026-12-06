@@ -4,12 +4,72 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 )
+
+func TestRankingCandidateRunsIsolatedFromProduction(t *testing.T) {
+	ctx := context.Background()
+	policy := capability.NewLexicalRankingPolicy()
+	weights := capability.RankingWeights{Domain: 1}
+	if err := policy.RegisterCandidate(ctx, "candidate-domain-v1", weights, nil); err != nil {
+		t.Fatal(err)
+	}
+	items := []capability.RankCandidate{
+		{Tool: capability.ToolDefinition{ID: "lexical"}, Lexical: 10, Domains: []capability.TaskDomain{capability.TaskDomainDocument}},
+		{Tool: capability.ToolDefinition{ID: "domain"}, Lexical: 1, Domains: []capability.TaskDomain{capability.TaskDomainCode}},
+	}
+	profile := capability.TaskProfile{Domain: capability.TaskDomainCode}
+	baseline, before, err := policy.Rank(ctx, profile, "写代码", items)
+	if err != nil || len(baseline) != 2 || baseline[0].Tool.ID != "lexical" {
+		t.Fatalf("baseline ranking: %+v %v", baseline, err)
+	}
+	candidate, snapshot, err := policy.RankCandidate(ctx, "candidate-domain-v1", profile, "写代码", items)
+	if err != nil || len(candidate) != 2 || candidate[0].Tool.ID != "domain" || snapshot.Digest == "" {
+		t.Fatalf("candidate ranking: %+v %+v %v", candidate, snapshot, err)
+	}
+	if policy.Version() != before.Version || policy.Snapshot().Digest != before.Digest || policy.Rankings() != 1 {
+		t.Fatalf("isolated evaluation changed live state: %+v", policy.Snapshot())
+	}
+	if err := policy.RegisterCandidate(ctx, "candidate-domain-v1", weights, nil); !errors.Is(err, capability.ErrRankingVersionConflict) {
+		t.Fatalf("duplicate candidate version accepted: %v", err)
+	}
+	if err := policy.RegisterCandidate(ctx, "invalid", capability.RankingWeights{Lexical: math.NaN()}, nil); !errors.Is(err, capability.ErrRankingWeightsInvalid) {
+		t.Fatalf("invalid weights accepted: %v", err)
+	}
+}
+
+func TestRankingCandidateUsesFilteredProductionSelector(t *testing.T) {
+	ctx := context.Background()
+	lexical := taskGateTool("a-lexical", "alpha", "memory")
+	lexical.Metadata["domains"] = []string{"document"}
+	domain := taskGateTool("b-domain", "beta", "code")
+	domain.Metadata["domains"] = []string{"code"}
+	denied := taskGateTool("c-denied", "denied", "code")
+	denied.Metadata["domains"] = []string{"code"}
+	registry := taskGateRegistry(t, lexical, domain, denied)
+	recorder := &exactRecorder{}
+	policy, err := capability.NewRankingPolicy(recorder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.RegisterCandidate(ctx, "candidate-domain-v1", capability.RankingWeights{Domain: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	selector := capability.NewTaskSelector(registry, nil).WithDescriptorIndex(registry.DescriptorIndex()).WithGrantResolver(taskGateGrants{denied: map[string]bool{denied.ID: true}}).WithRanking(policy)
+	invocation := capability.ToolInvocationContext{InvocationID: "candidate-eval", SpaceID: "space-1"}
+	result, err := selector.EvaluateCandidate(ctx, invocation, "code memory", "candidate-domain-v1", 2)
+	if err != nil || len(result.Selected) != 2 || result.Selected[0].Tool.ID != domain.ID || result.Claimed(denied.ID) {
+		t.Fatalf("candidate must use authorized production candidates: %+v %v", result, err)
+	}
+	if policy.Version() != recorder.Version() || policy.Rankings() != 0 || recorder.calls != 0 {
+		t.Fatalf("candidate evaluation changed production version: %s", policy.Version())
+	}
+}
 
 type rankingFixtureTool struct {
 	ID        string   `json:"id"`

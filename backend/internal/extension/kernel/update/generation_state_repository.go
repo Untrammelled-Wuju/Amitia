@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	amitialog "log"
 	"time"
 )
 
@@ -30,7 +29,7 @@ func (r *GenerationStateRepository) SaveGeneration(ctx context.Context, gen *Gen
 		stoppedAt = gen.StoppedAt.Format(time.RFC3339Nano)
 	}
 	_, err := r.db.ExecContext(ctx, `
-		INSERT OR REPLACE INTO kernel_generation_states
+		INSERT INTO kernel_generation_states
 		(generation_id, extension_id, version, generation_num, state, definition_hash,
 		 created_at, activated_at, stopped_at, invocations)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -56,7 +55,7 @@ func (r *GenerationStateRepository) UpdateGenerationState(ctx context.Context, g
 		return nil
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, `
 		UPDATE kernel_generation_states
 		SET state = ?, activated_at = CASE WHEN ? = 'active' THEN ? ELSE activated_at END,
 		    stopped_at = CASE WHEN ? = 'stopped' THEN ? ELSE stopped_at END
@@ -66,10 +65,18 @@ func (r *GenerationStateRepository) UpdateGenerationState(ctx context.Context, g
 	if err != nil {
 		return fmt.Errorf("generation-state-repo: update state %s: %w", generationID, err)
 	}
-	return nil
+	return requireGenerationRow(result, generationID)
 }
 
 func (r *GenerationStateRepository) SetActiveGeneration(ctx context.Context, extensionID, generationID string) error {
+	return r.setActiveGeneration(ctx, extensionID, generationID, 0)
+}
+
+func (r *GenerationStateRepository) SetActiveGenerationCAS(ctx context.Context, extensionID, generationID string, expectedGeneration int) error {
+	return r.setActiveGeneration(ctx, extensionID, generationID, expectedGeneration)
+}
+
+func (r *GenerationStateRepository) setActiveGeneration(ctx context.Context, extensionID, generationID string, expectedGeneration int) (resultErr error) {
 	if r == nil || r.db == nil {
 		return nil
 	}
@@ -79,9 +86,18 @@ func (r *GenerationStateRepository) SetActiveGeneration(ctx context.Context, ext
 	}
 	defer func() {
 		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-			amitialog.Printf("[original-error] %v", err)
+			resultErr = errors.Join(resultErr, fmt.Errorf("generation-state-repo: rollback set active: %w", err))
 		}
 	}()
+	if expectedGeneration > 0 {
+		var actual int
+		if err := tx.QueryRowContext(ctx, `SELECT generation_num FROM kernel_generation_states WHERE extension_id = ? AND state = 'active'`, extensionID).Scan(&actual); err != nil {
+			return fmt.Errorf("generation-state-repo: read active generation for %s: %w", extensionID, err)
+		}
+		if actual != expectedGeneration {
+			return fmt.Errorf("generation-state-repo: CAS failed for %s: expected generation %d, got %d", extensionID, expectedGeneration, actual)
+		}
+	}
 
 	_, err = tx.ExecContext(ctx, `
 		UPDATE kernel_generation_states
@@ -94,7 +110,7 @@ func (r *GenerationStateRepository) SetActiveGeneration(ctx context.Context, ext
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = tx.ExecContext(ctx, `
+	result, err := tx.ExecContext(ctx, `
 		UPDATE kernel_generation_states
 		SET state = 'active', activated_at = ?
 		WHERE generation_id = ? AND extension_id = ?`,
@@ -102,6 +118,9 @@ func (r *GenerationStateRepository) SetActiveGeneration(ctx context.Context, ext
 	)
 	if err != nil {
 		return fmt.Errorf("generation-state-repo: set active %s: %w", generationID, err)
+	}
+	if err := requireGenerationRow(result, generationID); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -159,9 +178,20 @@ func (r *GenerationStateRepository) DeleteGeneration(ctx context.Context, genera
 	if r == nil || r.db == nil {
 		return nil
 	}
-	_, err := r.db.ExecContext(ctx, `DELETE FROM kernel_generation_states WHERE generation_id = ?`, generationID)
+	result, err := r.db.ExecContext(ctx, `DELETE FROM kernel_generation_states WHERE generation_id = ?`, generationID)
 	if err != nil {
 		return fmt.Errorf("generation-state-repo: delete %s: %w", generationID, err)
+	}
+	return requireGenerationRow(result, generationID)
+}
+
+func requireGenerationRow(result sql.Result, generationID string) error {
+	count, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("generation-state-repo: rows affected for %s: %w", generationID, err)
+	}
+	if count == 0 {
+		return fmt.Errorf("generation-state-repo: generation %s: %w", generationID, sql.ErrNoRows)
 	}
 	return nil
 }
@@ -174,14 +204,14 @@ func (r *GenerationStateRepository) UpdateInvocations(ctx context.Context, gener
 	if r == nil || r.db == nil {
 		return nil
 	}
-	_, err := r.db.ExecContext(ctx, `
+	result, err := r.db.ExecContext(ctx, `
 		UPDATE kernel_generation_states SET invocations = ? WHERE generation_id = ?`,
 		invocations, generationID,
 	)
 	if err != nil {
 		return fmt.Errorf("generation-state-repo: update invocations %s: %w", generationID, err)
 	}
-	return nil
+	return requireGenerationRow(result, generationID)
 }
 
 func scanGenerationRow(row *sql.Row) (*Generation, error) {
@@ -211,19 +241,25 @@ func scanGenerationRow(row *sql.Row) (*Generation, error) {
 	}
 	gen.State = GenerationState(stateStr)
 	if createdAtStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, createdAtStr); err == nil {
-			gen.CreatedAt = t
+		t, err := time.Parse(time.RFC3339Nano, createdAtStr)
+		if err != nil {
+			return nil, fmt.Errorf("generation-state-repo: parse CreatedAt for %s: %w", gen.GenerationID, err)
 		}
+		gen.CreatedAt = t
 	}
 	if activatedAt.Valid && activatedAt.String != "" {
-		if t, err := time.Parse(time.RFC3339Nano, activatedAt.String); err == nil {
-			gen.ActivatedAt = &t
+		t, err := time.Parse(time.RFC3339Nano, activatedAt.String)
+		if err != nil {
+			return nil, fmt.Errorf("generation-state-repo: parse ActivatedAt for %s: %w", gen.GenerationID, err)
 		}
+		gen.ActivatedAt = &t
 	}
 	if stoppedAt.Valid && stoppedAt.String != "" {
-		if t, err := time.Parse(time.RFC3339Nano, stoppedAt.String); err == nil {
-			gen.StoppedAt = &t
+		t, err := time.Parse(time.RFC3339Nano, stoppedAt.String)
+		if err != nil {
+			return nil, fmt.Errorf("generation-state-repo: parse StoppedAt for %s: %w", gen.GenerationID, err)
 		}
+		gen.StoppedAt = &t
 	}
 	return &gen, nil
 }
@@ -254,19 +290,25 @@ func scanGenerationRows(rows *sql.Rows) ([]Generation, error) {
 		}
 		gen.State = GenerationState(stateStr)
 		if createdAtStr != "" {
-			if t, err := time.Parse(time.RFC3339Nano, createdAtStr); err == nil {
-				gen.CreatedAt = t
+			t, err := time.Parse(time.RFC3339Nano, createdAtStr)
+			if err != nil {
+				return nil, fmt.Errorf("generation-state-repo: parse CreatedAt for %s: %w", gen.GenerationID, err)
 			}
+			gen.CreatedAt = t
 		}
 		if activatedAt.Valid && activatedAt.String != "" {
-			if t, err := time.Parse(time.RFC3339Nano, activatedAt.String); err == nil {
-				gen.ActivatedAt = &t
+			t, err := time.Parse(time.RFC3339Nano, activatedAt.String)
+			if err != nil {
+				return nil, fmt.Errorf("generation-state-repo: parse ActivatedAt for %s: %w", gen.GenerationID, err)
 			}
+			gen.ActivatedAt = &t
 		}
 		if stoppedAt.Valid && stoppedAt.String != "" {
-			if t, err := time.Parse(time.RFC3339Nano, stoppedAt.String); err == nil {
-				gen.StoppedAt = &t
+			t, err := time.Parse(time.RFC3339Nano, stoppedAt.String)
+			if err != nil {
+				return nil, fmt.Errorf("generation-state-repo: parse StoppedAt for %s: %w", gen.GenerationID, err)
 			}
+			gen.StoppedAt = &t
 		}
 		out = append(out, gen)
 	}

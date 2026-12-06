@@ -85,6 +85,7 @@ import (
 	"github.com/u-ai/backend/internal/knowledge"
 	"github.com/u-ai/backend/internal/media"
 	"github.com/u-ai/backend/internal/middleware/security"
+	"github.com/u-ai/backend/internal/migration"
 	"github.com/u-ai/backend/internal/mindruntime"
 	"github.com/u-ai/backend/internal/nativebridge"
 	"github.com/u-ai/backend/internal/notificationruntime"
@@ -785,16 +786,34 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		interaction.WithReflectionEvidenceReader(interaction.NewTaskExperienceEvidenceReader(&trackerTaskExperienceSource{tracker: tracker})),
 	)
 	chatSvc.SetReflectionProcessor(reflectionService)
+	if err := migration.ValidateModels(ctx.DB, &RSIApprovalRecord{}, &RSICampaignRecord{}, &RSIMetaStateRecord{}, &interaction.EvolutionGoalRecord{}, &interaction.EvolutionCandidateRecord{}, &interaction.EvolutionTrialRecord{}, &interaction.EvolutionSearchTraceRecord{}); err != nil {
+		return nil, fmt.Errorf("initialize rsi database schema: %w", err)
+	}
 	evolutionStore := interaction.NewEvolutionStore()
-	evolutionWorkspace := interaction.NewEvolutionBuildWorkspace()
+	evolutionWorkspace, err := interaction.NewPersistentEvolutionBuildWorkspace(ctx.DB)
+	if err != nil {
+		return nil, fmt.Errorf("initialize rsi artifact workspace: %w", err)
+	}
 	championTable := promotionlifecycle.NewChampionTable()
 	breakerTable := promotionlifecycle.NewBreakerTable()
 	mutationJournal := chat.NewMutationJournal()
 	rsiRuntime := newRSIOrchestrator(ctx.DB, reflectionService, evolutionStore, evolutionWorkspace, championTable, breakerTable, mutationJournal, nil, workspaceService, kernelContainer)
+	if rsiRuntime.initializationError != nil {
+		return nil, fmt.Errorf("initialize rsi orchestrator: %w", rsiRuntime.initializationError)
+	}
 	if err := rsiRuntime.WireRuntimeConsumers(); err != nil {
 		return nil, fmt.Errorf("wire rsi setting consumers: %w", err)
 	}
-	rsiRuntime.WireProductionEvaluator()
+	var rsiNodeBin string
+	if nodeResolver != nil {
+		if env, resolveErr := nodeResolver.Resolve(context.Background()); resolveErr == nil {
+			rsiNodeBin = env.NodeBinary
+		}
+	}
+	if err := rsiRuntime.WireProductionEvaluatorWithDeps(knowledgeSvc, rsiNodeBin); err != nil {
+		return nil, fmt.Errorf("wire rsi production evaluator: %w", err)
+	}
+	rsiRuntime.SetResearchGateway(newModelGatewayAdapter(chatSvc))
 	rsiRuntime.SetReflectionSubmitter(reflectionMemoryAdapter.SubmitReflectionCandidate)
 
 	defaultCharProvider := &defaultCharacterProvider{repo: charRepo}
@@ -991,9 +1010,7 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		log.Error("package operation recovery failed: ", err)
 		log.Warn("Core continuing with package operations quarantined for recovery")
 	}
-	if err := kernelContainer.Recover(context.Background()); err != nil {
-		log.Warn("kernel recovery warning: ", err)
-	}
+	kernelRecoveryErr := kernelContainer.Recover(context.Background())
 
 	recoveryRepo := installationrecovery.NewInstallRepoAdapter(ctx.DB)
 	installationRecoveryWorker := installationrecovery.NewRecoveryWorker(recoveryRepo)
@@ -1520,7 +1537,12 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		if err != nil {
 			return nil, fmt.Errorf("initialize readiness service: %w", err)
 		}
+		if err := registerKernelRecoveryReadiness(readinessSvc, kernelRecoveryErr); err != nil {
+			return nil, fmt.Errorf("register kernel recovery readiness: %w", err)
+		}
 		services.Readiness = readinessSvc
+	} else if kernelRecoveryErr != nil {
+		return nil, fmt.Errorf("kernel recovery: %w", kernelRecoveryErr)
 	}
 
 	if err := runCanonicalBuildAssertions(services); err != nil {
@@ -1542,6 +1564,15 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		return nil, fmt.Errorf("register safety governance backup: %w", err)
 	}
 	return services, nil
+}
+
+func registerKernelRecoveryReadiness(svc *readiness.ReadinessService, recoveryErr error) error {
+	return svc.Register(readiness.NewComponentChecker("kernel_recovery", false, func() (readiness.SystemStatus, string) {
+		if recoveryErr != nil {
+			return readiness.StatusDegraded, recoveryErr.Error()
+		}
+		return readiness.StatusReady, "kernel recovery completed"
+	}))
 }
 
 func deviceAgentProviderCore(profile runtimeprofile.Profile, localCore string, credential *devicemeshagent.StoredCredential) string {

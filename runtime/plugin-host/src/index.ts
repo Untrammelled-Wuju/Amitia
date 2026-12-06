@@ -1,13 +1,19 @@
 import { randomBytes } from "crypto";
+import { inspect } from "util";
 import { RpcConnection, JsonRpcMessage } from "./rpc";
 import { bootstrap, BootstrapSpec } from "./bootstrap";
 import { activeInvocation, HandlerRegistry, InvocationContext } from "./handler-registry";
 import { getState, setState, shutdown, onShutdown } from "./shutdown";
 import { LoadedExtension } from "./module-loader";
-import { applyNetworkDisabledPolicy } from "./network-policy";
+import { applyNetworkDisabledPolicy, applyRestrictedBuiltinPolicy } from "./network-policy";
 
 if (process.env.AMITIA_NETWORK_DISABLED === "1") {
   applyNetworkDisabledPolicy();
+}
+if (process.env.AMITIA_NETWORK_DISABLED === "1" ||
+    (process.env.AMITIA_HOST_FILESYSTEM_MODE !== "read" && process.env.AMITIA_HOST_FILESYSTEM_MODE !== "read_write") ||
+    process.env.AMITIA_HOST_PROCESS_MODE !== "direct") {
+  applyRestrictedBuiltinPolicy();
 }
 
 function log(message: string): void {
@@ -110,7 +116,7 @@ async function main(): Promise<void> {
           const result = await activeInvocation.run(invocation, () => handler(input, invocation));
           rpc.sendResult(message.id as string | number, result);
         } catch (e) {
-          rpc.sendError(message.id as string | number, -32603, (e as Error).message || "Internal error");
+          rpc.sendError(message.id as string | number, -32603, inspect(e, { showHidden: true, depth: null, maxArrayLength: null, maxStringLength: null }));
         } finally {
           invocations.delete(invocationId);
         }

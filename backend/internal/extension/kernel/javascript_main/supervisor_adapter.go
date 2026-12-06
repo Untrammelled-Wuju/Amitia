@@ -16,7 +16,6 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/runtime"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/script_host"
-	amitialog "log"
 )
 
 type SupervisorFactory struct {
@@ -205,12 +204,11 @@ type managedPluginHost struct {
 func (m *managedPluginHost) Start(ctx context.Context) error {
 	result := m.host.Start(ctx)
 	if !result.Success {
+		var removeErr error
 		if m.factory != nil {
-			if err := m.factory.Remove(m.host.InstanceID()); err != nil {
-				amitialog.Printf("[original-error] %v", err)
-			}
+			removeErr = m.factory.Remove(m.host.InstanceID())
 		}
-		return fmt.Errorf("javascript_main: start failed: %s", result.Reason)
+		return errors.Join(fmt.Errorf("javascript_main: start failed: %w", result.Err), removeErr)
 	}
 	return nil
 }

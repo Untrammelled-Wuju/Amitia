@@ -94,6 +94,28 @@ export interface RSIGoalRecord {
   updatedAt?: string;
 }
 
+export interface RSICampaignRecord {
+  id: string;
+  goalId: string;
+  objective: string;
+  phase: string;
+  status: string;
+  attempt: number;
+  maxAttempts: number;
+  lastError?: string;
+  revision: number;
+}
+
+export async function fetchRSICampaigns(limit: number, offset: number): Promise<{ campaigns: RSICampaignRecord[]; total: number; offset: number }> {
+  const res = await apiClient.get<{ campaigns: RSICampaignRecord[]; total: number; offset: number }>(`${BASE}/campaigns`, { params: { limit, offset } });
+  return res.data;
+}
+
+export async function controlRSICampaign(campaignId: string, action: "pause" | "resume" | "cancel" | "retry"): Promise<{ campaign: RSICampaignRecord }> {
+  const res = await apiClient.post<{ campaign: RSICampaignRecord }>(`${BASE}/campaigns/control`, { campaignId, action });
+  return res.data;
+}
+
 export interface RSIApprovalRecord {
   id: string;
   spaceId: string;
@@ -135,27 +157,28 @@ export interface RSICapabilityRecord {
 }
 
 export interface RSIStatusResponse {
+  scopeLimitations?: string[];
   ready: boolean;
   championRevision: number;
-  champions: RSIChampion[];
-  breakers: RSIBreakerRecord[];
-  openBreakerCount: number;
+  champions: RSIChampion[] | null;
+  breakers: RSIBreakerRecord[] | null;
+  openBreakerCount: number | null;
   evolutionCount: number;
   goals?: RSIGoalRecord[];
   autoReflectEnabled?: boolean;
   autoEvolveEnabled?: boolean;
-  iterationsUsed: number;
+  iterationsUsed: number | null;
   baselineMetrics: {
     Samples: number;
     SuccessRate: number;
     ErrorRate: number;
     CrashCount: number;
     P95Latency: number;
-  };
+  } | null;
   cycleHistory: RSICycleRecord[];
   reflectionHistory: RSIReflectionRecord[];
-  selfControlHistory: RSISelfControlRecord[];
-  capabilities: RSICapabilityRecord[];
+  selfControlHistory: RSISelfControlRecord[] | null;
+  capabilities: RSICapabilityRecord[] | null;
   selfSettings: RSISelfSettingView[];
   pendingApprovals?: RSIApprovalRecord[];
   stateRevision: number;

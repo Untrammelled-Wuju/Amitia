@@ -111,5 +111,6 @@ func runDarwinSandboxProbe(t *testing.T, policy ServiceNetworkPolicy, executable
 			return stdout.String(), stderr.String(), err
 		}
 	}
-	return stdout.String(), stderr.String(), cmd.Wait()
+	err = cmd.Wait()
+	return stdout.String(), stderr.String(), err
 }

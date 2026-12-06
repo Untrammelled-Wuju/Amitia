@@ -267,6 +267,7 @@ type StartResult struct {
 	Success    bool
 	InstanceID string
 	Reason     string
+	Err        error
 	ReadyAt    *time.Time
 	Steps      []StartStep
 }
@@ -284,16 +285,19 @@ func (h *PluginHost) Start(ctx context.Context) StartResult {
 	if h.state != HostStateCreated {
 		h.mu.Unlock()
 		result.Reason = fmt.Sprintf("host in state %s, expected created", h.state)
+		result.Err = errors.New(result.Reason)
 		return result
 	}
 	if h.nodePath == "" {
 		h.mu.Unlock()
 		result.Reason = "javascript_main: node path required"
+		result.Err = errors.New(result.Reason)
 		return result
 	}
 	if h.pluginHostPath == "" {
 		h.mu.Unlock()
 		result.Reason = "javascript_main: plugin host path required"
+		result.Err = errors.New(result.Reason)
 		return result
 	}
 	h.state = HostStateStarting
@@ -311,14 +315,18 @@ func (h *PluginHost) Start(ctx context.Context) StartResult {
 			startStep.Status = "failed"
 			startStep.Error = err.Error()
 			result.Steps = append(result.Steps, startStep)
-			result.Reason = fmt.Sprintf("bootstrap step %s failed: %v", step.Name, err)
+			result.Err = fmt.Errorf("bootstrap step %s failed: %w", step.Name, err)
 			h.mu.Lock()
 			h.state = HostStateFailed
 			h.lastError = err.Error()
 			stoppedNow := time.Now().UTC()
 			h.stoppedAt = &stoppedNow
 			h.mu.Unlock()
-			h.cleanupProcess()
+			result.Err = errors.Join(result.Err, h.cleanupProcess())
+			result.Reason = result.Err.Error()
+			h.mu.Lock()
+			h.lastError = result.Reason
+			h.mu.Unlock()
 			return result
 		}
 		result.Steps = append(result.Steps, startStep)
@@ -1221,14 +1229,12 @@ func (h *PluginHost) Stop(ctx context.Context, reason string) error {
 		h.shutdownCoordinator.MarkForceStopped()
 	}
 
-	if err := h.sendNotification("runtime.shutdown", map[string]interface{}{"reason": reason}); err != nil {
-		amitialog.Printf("[original-error] %v", err)
-	}
+	notificationErr := h.sendNotification("runtime.shutdown", map[string]interface{}{"reason": reason})
 
 	h.shutdownCoordinator.MarkDeactivateCalled()
 
 	h.waitForExit(5 * time.Second)
-	h.cleanupProcess()
+	cleanupErr := h.cleanupProcess()
 
 	h.mu.Lock()
 	h.state = HostStateStopped
@@ -1240,7 +1246,7 @@ func (h *PluginHost) Stop(ctx context.Context, reason string) error {
 	h.shutdownCoordinator.MarkStoppedSent()
 	h.shutdownCoordinator.Complete()
 
-	return nil
+	return errors.Join(notificationErr, cleanupErr, ctx.Err())
 }
 
 func (h *PluginHost) waitForExit(timeout time.Duration) {
@@ -1264,11 +1270,16 @@ func (h *PluginHost) waitForExit(timeout time.Duration) {
 	}
 }
 
-func (h *PluginHost) cleanupProcess() {
+func (h *PluginHost) cleanupProcess() error {
+	var closeErr error
 	h.writeMu.Lock()
 	if h.stdin != nil {
-		if err := h.stdin.Close(); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+		select {
+		case <-h.done:
+		default:
+			if err := h.stdin.Close(); err != nil {
+				closeErr = fmt.Errorf("javascript_main: close host stdin: %w", err)
+			}
 		}
 		h.stdin = nil
 	}
@@ -1298,6 +1309,7 @@ func (h *PluginHost) cleanupProcess() {
 		delete(h.pending, id)
 	}
 	h.pendingMu.Unlock()
+	return closeErr
 }
 
 func (h *PluginHost) markDone() {

@@ -259,6 +259,34 @@ abstract final class UINavigationRegistry {
     return items;
   }
 
+  /// 按自然语言地址解析：精确匹配 id / route / tabLabel / label，返回实际 route。
+  static String? resolveByAddress(
+    List<UINavigationItem> items,
+    String address,
+  ) {
+    final target = address.trim();
+    if (target.isEmpty) return null;
+    for (final item in items) {
+      if (item.id == target ||
+          item.route == target ||
+          item.tabLabel == target ||
+          item.label == target) {
+        return item.route;
+      }
+    }
+    return null;
+  }
+
+  /// 按注册表 id 解析，返回实际 route。
+  static String? resolveById(List<UINavigationItem> items, String id) {
+    final target = id.trim();
+    if (target.isEmpty) return null;
+    for (final item in items) {
+      if (item.id == target) return item.route;
+    }
+    return null;
+  }
+
   static List<UINavigationItem> resolvePrimary(UIProviderSnapshot? snapshot) {
     return resolve(snapshot)
         .where((item) => item.placement == UINavigationPlacement.primary)

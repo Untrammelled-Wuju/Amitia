@@ -16,6 +16,7 @@ import {
   EXPECTED_TEST_FILE_SKIPS,
   SOURCE_GUARDS,
   TEST_ONLY_SYMBOLS,
+  WIRED_PRODUCTION_SYMBOLS,
   WIRING_POINTS,
   auditRouteRegistrations,
   crossCheckInventory,
@@ -47,7 +48,8 @@ test('B19S01 证据行与守卫数量固定', () => {
   assert.equal(SOURCE_GUARDS.length, 8)
   assert.equal(ABSENT_GUARDS.length, 3)
   assert.equal(WIRING_POINTS.length, 6)
-  assert.equal(TEST_ONLY_SYMBOLS.length, 6)
+  assert.equal(TEST_ONLY_SYMBOLS.length, 3)
+  assert.equal(WIRED_PRODUCTION_SYMBOLS.length, 3)
   assert.deepEqual(ACQUISITION_TOOL_IDS, ['acquisition/capability/find', 'acquisition/capability/acquire'])
   assert.deepEqual(ACQUISITION_MODEL_NAMES, ['find_capability', 'acquire_capability'])
 })
@@ -93,7 +95,7 @@ test('B19S01 入口清单非空、跳过项逐条给原因', () => {
 test('B19S01 无隔离构建标签且全目录参与默认编译', () => {
   const tags = scanBuildTags(repoRoot)
   assert.equal(tags.tagged.length, EXPECTED_TAGGED_FILES)
-  assert.equal(tags.total, 48)
+  assert.equal(tags.total, 50)
   assert.deepEqual(tags.tags, [])
 })
 

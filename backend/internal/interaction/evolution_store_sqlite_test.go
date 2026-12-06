@@ -17,6 +17,7 @@ func TestEvolutionStorePersistsGoalsAndCandidatesAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db1: %v", err)
 	}
+	prepareEvolutionTestDatabase(t, db1)
 	store1, err := NewPersistentEvolutionStore(db1)
 	if err != nil {
 		t.Fatalf("store1: %v", err)

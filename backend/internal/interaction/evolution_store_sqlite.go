@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/u-ai/backend/internal/meta/policy"
+	"github.com/u-ai/backend/internal/migration"
 )
 
 type EvolutionGoalRecord struct {
@@ -79,7 +82,7 @@ type EvolutionTrialTrace struct {
 	Promoted         bool      `json:"promoted"`
 	Approved         bool      `json:"approved"`
 	Error            string    `json:"error,omitempty"`
-	CostMicroUSD     int64     `json:"costMicroUsd"`
+	CostMicroUSD     *int64    `json:"costMicroUsd"`
 	DurationMs       int64     `json:"durationMs"`
 	CreatedAt        time.Time `json:"createdAt"`
 }
@@ -100,7 +103,7 @@ type EvolutionTrialRecord struct {
 	Promoted         bool      `gorm:"column:promoted"`
 	Approved         bool      `gorm:"column:approved"`
 	Error            string    `gorm:"column:error"`
-	CostMicroUSD     int64     `gorm:"column:cost_micro_usd"`
+	CostMicroUSD     *int64    `gorm:"column:cost_micro_usd"`
 	DurationMs       int64     `gorm:"column:duration_ms"`
 	CreatedAt        time.Time `gorm:"column:created_at;not null;index"`
 }
@@ -124,8 +127,12 @@ func (s *EvolutionStore) EnablePersistence(db *gorm.DB) error {
 	if db == nil {
 		return nil
 	}
-	if err := db.AutoMigrate(&EvolutionGoalRecord{}, &EvolutionCandidateRecord{}, &EvolutionTrialRecord{}); err != nil {
-		return fmt.Errorf("evolution: migrate tables: %w", err)
+	if err := migration.ValidateModels(db, &EvolutionGoalRecord{}, &EvolutionCandidateRecord{}, &EvolutionTrialRecord{}); err != nil {
+		return fmt.Errorf("evolution: validate tables: %w", err)
+	}
+	searchTraceStore, err := NewEvolutionSearchTraceStore(db)
+	if err != nil {
+		return err
 	}
 	var goalRows []EvolutionGoalRecord
 	if err := db.Order("created_at ASC, id ASC").Find(&goalRows).Error; err != nil {
@@ -138,6 +145,7 @@ func (s *EvolutionStore) EnablePersistence(db *gorm.DB) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.db = db
+	s.searchTraces = searchTraceStore
 	if s.goals == nil {
 		s.goals = make(map[string]EvolutionGoal)
 	}
@@ -319,7 +327,7 @@ func (s *EvolutionStore) UpsertGoalFromOrigin(ctx context.Context, goal Evolutio
 	if goal.Status == "" {
 		goal.Status = EvolutionProposed
 	}
-	if !EvolutionStateKnown(goal.Status) {
+	if !EvolutionStateKnown(goal.Status) && goal.Status != EvolutionGoalPaused {
 		return EvolutionGoal{}, false, fmt.Errorf("%w: goal status %s unknown", ErrEvolutionState, goal.Status)
 	}
 	if goal.Revision < 1 {
@@ -476,6 +484,51 @@ func (s *EvolutionStore) ListGoals(ctx context.Context, spaceID string, status E
 	return out[offset:end], nil
 }
 
+func (s *EvolutionStore) AddGoalEvidence(ctx context.Context, goalID, spaceID, ref string) (EvolutionGoal, error) {
+	if s == nil {
+		return EvolutionGoal{}, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
+	}
+	if err := ctx.Err(); err != nil {
+		return EvolutionGoal{}, err
+	}
+	goalID, spaceID, ref = strings.TrimSpace(goalID), strings.TrimSpace(spaceID), strings.TrimSpace(ref)
+	if goalID == "" || spaceID == "" || ref == "" {
+		return EvolutionGoal{}, fmt.Errorf("%w: goal id, space id and evidence are required", ErrEvolutionDomain)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	goal, ok := s.goals[goalID]
+	if !ok || goal.SpaceID != spaceID {
+		return EvolutionGoal{}, fmt.Errorf("%w: goal unavailable in authenticated space", ErrEvolutionDomain)
+	}
+	for _, existing := range goal.EvidenceRefs {
+		if existing == ref {
+			return goal, nil
+		}
+	}
+	next := goal
+	next.EvidenceRefs = append(append([]string(nil), goal.EvidenceRefs...), ref)
+	next.Revision++
+	next.UpdatedAt = time.Now().UTC()
+	if s.db != nil {
+		encoded, err := json.Marshal(next.EvidenceRefs)
+		if err != nil {
+			return EvolutionGoal{}, fmt.Errorf("evolution: encode goal evidence: %w", err)
+		}
+		result := s.db.WithContext(ctx).Model(&EvolutionGoalRecord{}).
+			Where("id = ? AND space_id = ? AND revision = ?", goal.ID, spaceID, goal.Revision).
+			Updates(map[string]any{"evidence_refs_json": string(encoded), "revision": next.Revision, "updated_at": next.UpdatedAt})
+		if result.Error != nil {
+			return EvolutionGoal{}, fmt.Errorf("evolution: persist goal evidence: %w", result.Error)
+		}
+		if result.RowsAffected != 1 {
+			return EvolutionGoal{}, fmt.Errorf("%w: goal evidence revision conflict", ErrEvolutionVersion)
+		}
+	}
+	s.goals[goal.ID] = next
+	return next, nil
+}
+
 func (s *EvolutionStore) UpdateGoalStatusCAS(ctx context.Context, id string, expectedRevision int64, target EvolutionState) (EvolutionGoal, error) {
 	if s == nil {
 		return EvolutionGoal{}, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
@@ -483,7 +536,7 @@ func (s *EvolutionStore) UpdateGoalStatusCAS(ctx context.Context, id string, exp
 	if err := ctx.Err(); err != nil {
 		return EvolutionGoal{}, err
 	}
-	if !EvolutionStateKnown(target) {
+	if !EvolutionStateKnown(target) && target != EvolutionGoalPaused {
 		return EvolutionGoal{}, fmt.Errorf("%w: 目标状态 %s 未定义", ErrEvolutionState, target)
 	}
 	s.mu.Lock()
@@ -529,6 +582,10 @@ func nonNilStrings(items []string) []string {
 }
 
 func (s *EvolutionStore) RecordTrialTrace(ctx context.Context, trial EvolutionTrialTrace) error {
+	return s.RecordTrialAndSearchTrace(ctx, trial, nil)
+}
+
+func (s *EvolutionStore) RecordTrialAndSearchTrace(ctx context.Context, trial EvolutionTrialTrace, search *policy.SearchTraceRecord) error {
 	if s == nil {
 		return fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
 	}
@@ -548,9 +605,37 @@ func (s *EvolutionStore) RecordTrialTrace(ctx context.Context, trial EvolutionTr
 	if err != nil {
 		return err
 	}
+	var searchRow *EvolutionSearchTraceRecord
+	if search != nil {
+		normalized, normErr := normalizeEvolutionSearchTraceRecord(*search)
+		if normErr != nil {
+			return normErr
+		}
+		rawSearch, marshalErr := json.Marshal(normalized)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		searchRow = &EvolutionSearchTraceRecord{
+			RootID:            normalized.RootID,
+			GoalID:            normalized.GoalID,
+			CandidatePolicyID: normalized.CandidatePolicyID,
+			TraceJSON:         string(rawSearch),
+			CreatedAt:         normalized.CreatedAt,
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.db != nil {
+		var searchStore *EvolutionSearchTraceStore
+		if searchRow != nil {
+			var stErr error
+			searchStore, stErr = s.searchTraceStoreLocked()
+			if stErr != nil {
+				return stErr
+			}
+			searchStore.mu.Lock()
+			defer searchStore.mu.Unlock()
+		}
 		row := EvolutionTrialRecord{
 			ID:               trial.ID,
 			GoalID:           trial.GoalID,
@@ -571,20 +656,34 @@ func (s *EvolutionStore) RecordTrialTrace(ctx context.Context, trial EvolutionTr
 			DurationMs:       trial.DurationMs,
 			CreatedAt:        trial.CreatedAt,
 		}
-		if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
-			return fmt.Errorf("evolution: persist trial %s: %w", trial.ID, err)
+		if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&row).Error; err != nil {
+				return fmt.Errorf("evolution: persist trial %s: %w", trial.ID, err)
+			}
+			if searchRow != nil {
+				if err := tx.Create(searchRow).Error; err != nil {
+					return fmt.Errorf("evolution: persist search trace %s: %w", searchRow.RootID, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	s.trials = append(s.trials, trial)
 	return nil
 }
 
-func (s *EvolutionStore) ListTrialTraces(ctx context.Context, goalID string, limit, offset int) ([]EvolutionTrialTrace, int, error) {
+func (s *EvolutionStore) ListTrialTraces(ctx context.Context, spaceID, goalID string, limit, offset int) ([]EvolutionTrialTrace, int, error) {
 	if s == nil {
 		return nil, 0, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
+	}
+	spaceID = strings.TrimSpace(spaceID)
+	if spaceID == "" {
+		return nil, 0, fmt.Errorf("%w: space id is required", ErrEvolutionDomain)
 	}
 	if limit <= 0 {
 		limit = 40
@@ -597,7 +696,8 @@ func (s *EvolutionStore) ListTrialTraces(ctx context.Context, goalID string, lim
 	db := s.db
 	s.mu.RUnlock()
 	if db != nil {
-		q := db.WithContext(ctx).Model(&EvolutionTrialRecord{})
+		ownedGoals := db.WithContext(ctx).Model(&EvolutionGoalRecord{}).Select("id").Where("space_id = ?", spaceID)
+		q := db.WithContext(ctx).Model(&EvolutionTrialRecord{}).Where("goal_id IN (?)", ownedGoals)
 		if trimmedGoal != "" {
 			q = q.Where("goal_id = ?", trimmedGoal)
 		}
@@ -613,7 +713,9 @@ func (s *EvolutionStore) ListTrialTraces(ctx context.Context, goalID string, lim
 		for _, r := range rows {
 			var parents []string
 			if strings.TrimSpace(r.ParentIDsJSON) != "" {
-				_ = json.Unmarshal([]byte(r.ParentIDsJSON), &parents)
+				if err := json.Unmarshal([]byte(r.ParentIDsJSON), &parents); err != nil {
+					return nil, 0, fmt.Errorf("evolution: decode trial %s parent ids: %w", r.ID, err)
+				}
 			}
 			out = append(out, EvolutionTrialTrace{
 				ID:               r.ID,
@@ -641,6 +743,10 @@ func (s *EvolutionStore) ListTrialTraces(ctx context.Context, goalID string, lim
 	s.mu.RLock()
 	filtered := make([]EvolutionTrialTrace, 0, len(s.trials))
 	for _, item := range s.trials {
+		goal, exists := s.goals[item.GoalID]
+		if !exists || goal.SpaceID != spaceID {
+			continue
+		}
 		if trimmedGoal != "" && item.GoalID != trimmedGoal {
 			continue
 		}
@@ -662,4 +768,44 @@ func (s *EvolutionStore) ListTrialTraces(ctx context.Context, goalID string, lim
 		end = total
 	}
 	return filtered[offset:end], total, nil
+}
+
+func (s *EvolutionStore) searchTraceStoreLocked() (*EvolutionSearchTraceStore, error) {
+	if s == nil {
+		return nil, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
+	}
+	if s.searchTraces == nil {
+		return nil, fmt.Errorf("%w: 搜索轨迹持久化未启用", ErrEvolutionDomain)
+	}
+	return s.searchTraces, nil
+}
+
+func (s *EvolutionStore) RecordSearchTrace(ctx context.Context, record policy.SearchTraceRecord) error {
+	s.mu.RLock()
+	store, err := s.searchTraceStoreLocked()
+	s.mu.RUnlock()
+	if err != nil {
+		return err
+	}
+	return store.Append(ctx, record)
+}
+
+func (s *EvolutionStore) ListSearchTraces(ctx context.Context, goalID string, limit, offset int) ([]policy.SearchTraceRecord, int, error) {
+	s.mu.RLock()
+	store, err := s.searchTraceStoreLocked()
+	s.mu.RUnlock()
+	if err != nil {
+		return nil, 0, err
+	}
+	return store.List(ctx, goalID, limit, offset)
+}
+
+func (s *EvolutionStore) GetSearchTrace(ctx context.Context, rootID string) (policy.SearchTraceRecord, error) {
+	s.mu.RLock()
+	store, err := s.searchTraceStoreLocked()
+	s.mu.RUnlock()
+	if err != nil {
+		return policy.SearchTraceRecord{}, err
+	}
+	return store.Get(ctx, rootID)
 }

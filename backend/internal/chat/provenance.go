@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 var (
@@ -107,6 +108,7 @@ func AuthorizeMutation(request MutationRequest, allowedActions map[string]bool, 
 }
 
 type MutationJournal struct {
+	mu     sync.Mutex
 	Writes []string
 	seen   map[string]bool
 }
@@ -125,6 +127,8 @@ func (j *MutationJournal) Apply(request MutationRequest, decision AuthorizationD
 	if strings.TrimSpace(request.RequestID) == "" {
 		return fmt.Errorf("%w: request id is empty", ErrProvenanceInvalid)
 	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	if j.seen[request.RequestID] {
 		return nil
 	}

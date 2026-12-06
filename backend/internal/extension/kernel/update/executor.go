@@ -143,7 +143,12 @@ func (e *UpdateExecutor) Execute(ctx context.Context, req ExecuteRequest) Execut
 		result.Steps = append(result.Steps, ExecuteStep{Name: "save_rollback_point", Status: "succeeded"})
 	}
 
-	newGen := e.generations.Prepare(ctx, req.ExtensionID, plan.NewVersion, plan.Diff.NewPublisherID+plan.NewVersion)
+	newGen, err := e.generations.Prepare(ctx, req.ExtensionID, plan.NewVersion, plan.Diff.NewPublisherID+plan.NewVersion)
+	if err != nil {
+		result.Reason = fmt.Sprintf("prepare generation failed: %v", err)
+		result.Steps = append(result.Steps, ExecuteStep{Name: "prepare_generation", Status: "failed", Error: err.Error()})
+		return result
+	}
 	if err := e.generations.Transition(ctx, req.ExtensionID, newGen.GenerationID, GenerationStateValidated); err != nil {
 		result.Reason = fmt.Sprintf("validate generation failed: %v", err)
 		result.Steps = append(result.Steps, ExecuteStep{Name: "validate_generation", Status: "failed", Error: err.Error()})

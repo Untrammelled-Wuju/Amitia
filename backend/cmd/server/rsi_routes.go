@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/internal/chat"
+	acquisition "github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
 	"github.com/u-ai/backend/internal/middleware/security"
 )
 
@@ -30,7 +31,12 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 	})
 
 	rsi.GET("/status", func(c *gin.Context) {
-		c.JSON(http.StatusOK, services.RSIRuntime.Status())
+		status, err := services.RSIRuntime.Status(c.Request.Context(), security.GetActor(c).SpaceID.String())
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, status)
 	})
 
 	rsi.POST("/reflect", func(c *gin.Context) {
@@ -137,7 +143,12 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"reset": true, "status": services.RSIRuntime.Status()})
+		status, err := services.RSIRuntime.Status(c.Request.Context(), actor.SpaceID.String())
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "reset": true})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"reset": true, "status": status})
 	})
 
 	rsi.POST("/capability/acquire", func(c *gin.Context) {
@@ -234,14 +245,13 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 		}
 		payload := gin.H{"approval": rec}
 		if req.Approved && rec.Action == "evolution.promote" {
-			cycleRes, promoted, promoErr := services.RSIRuntime.finalizeApprovedEvolution(c.Request.Context(), rec)
+			cycleRes, promotionApproval, promoErr := services.RSIRuntime.executeApprovedPromotion(c.Request.Context(), rec)
 			if promoErr != nil {
-				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": promoErr.Error(), "approval": rec})
+				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": promoErr.Error(), "approval": promotionApproval, "promotedCycle": cycleRes})
 				return
 			}
-			if promoted {
-				payload["promotedCycle"] = cycleRes
-			}
+			payload["approval"] = promotionApproval
+			payload["promotedCycle"] = cycleRes
 		}
 		c.JSON(http.StatusOK, payload)
 	})
@@ -275,7 +285,8 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 		}
 		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "40"))
 		offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
-		items, total, err := services.RSIRuntime.evolutionStore.ListTrialTraces(c.Request.Context(), c.Query("goalId"), limit, offset)
+		actor := security.GetActor(c)
+		items, total, err := services.RSIRuntime.evolutionStore.ListTrialTraces(c.Request.Context(), actor.SpaceID.String(), c.Query("goalId"), limit, offset)
 		if err != nil {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 			return
@@ -290,6 +301,53 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 			return
 		}
 		c.JSON(http.StatusOK, mc.Snapshot())
+	})
+
+	rsi.GET("/campaigns", func(c *gin.Context) {
+		cr := services.RSIRuntime.CampaignRunner()
+		if cr == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "campaign runner unavailable"})
+			return
+		}
+		limit, err := strconv.Atoi(c.DefaultQuery("limit", "20"))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		offset, err := strconv.Atoi(c.DefaultQuery("offset", "0"))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		items, total, err := cr.ListCampaigns(c.Request.Context(), security.GetActor(c).SpaceID.String(), limit, offset)
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"campaigns": items, "total": total, "limit": limit, "offset": offset})
+	})
+
+	rsi.POST("/campaigns/control", func(c *gin.Context) {
+		cr := services.RSIRuntime.CampaignRunner()
+		if cr == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "campaign runner unavailable"})
+			return
+		}
+		var req struct {
+			CampaignID string `json:"campaignId"`
+			Action     string `json:"action"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		actor := security.GetActor(c)
+		rec, err := cr.ControlCampaign(c.Request.Context(), req.CampaignID, actor.SpaceID.String(), req.Action)
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"campaign": rec})
 	})
 
 	rsi.POST("/campaigns/step", func(c *gin.Context) {
@@ -308,7 +366,8 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		res, err := cr.StepCampaign(c.Request.Context(), req.CampaignID, RSICampaignStepOptions{
+		actor := security.GetActor(c)
+		res, err := cr.StepCampaign(c.Request.Context(), req.CampaignID, actor.SpaceID.String(), RSICampaignStepOptions{
 			ForegroundBusy: req.ForegroundBusy,
 			ApprovalID:     req.ApprovalID,
 			Payload:        req.Payload,
@@ -318,6 +377,70 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 			return
 		}
 		c.JSON(http.StatusOK, res)
+	})
+
+	rsi.GET("/trusted-cases", func(c *gin.Context) {
+		store := services.RSIRuntime.TrustedCases()
+		if store == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "trusted case store unavailable"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"trustedCases": store.Snapshot()})
+	})
+
+	rsi.POST("/trusted-cases", func(c *gin.Context) {
+		store := services.RSIRuntime.TrustedCases()
+		if store == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "trusted case store unavailable"})
+			return
+		}
+		var req struct {
+			StrategyTargetID string                                `json:"strategyTargetId"`
+			StrategyCases    []StrategyBenchmarkCase               `json:"strategyCases"`
+			ToolRankingCases []RSIToolRankingCase                  `json:"toolRankingCases"`
+			SkillTargetID    string                                `json:"skillTargetId"`
+			SkillCases       []RSISkillTrustedCase                 `json:"skillCases"`
+			PluginTargetID   string                                `json:"pluginTargetId"`
+			PluginCases      []acquisition.CandidateContractCase   `json:"pluginCases"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		updated := false
+		if len(req.StrategyCases) > 0 {
+			if err := store.SetStrategyBenchmarks(req.StrategyTargetID, req.StrategyCases); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			updated = true
+		}
+		if len(req.ToolRankingCases) > 0 {
+			if err := store.SetToolRankingCases(req.ToolRankingCases); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			updated = true
+		}
+		if len(req.SkillCases) > 0 {
+			if err := store.SetSkillCases(req.SkillTargetID, req.SkillCases); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			updated = true
+		}
+		if len(req.PluginCases) > 0 {
+			if err := store.SetPluginCases(req.PluginTargetID, req.PluginCases); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			updated = true
+		}
+		if !updated {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "rsi: at least one trusted case set must be provided"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"trustedCases": store.Snapshot()})
 	})
 }
 

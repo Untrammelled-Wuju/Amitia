@@ -66,6 +66,22 @@ func (s CandidateSnapshot) ComputeSnapshotHash() string {
 	for _, key := range EvolutionSnapshotPayloadKeys {
 		parts = append(parts, "payload."+key+"="+evolutionSnapshotPayloadValue(normalized.Payload, key))
 	}
+	var artifactKeys []string
+	switch strings.ToLower(evolutionSnapshotPayloadValue(normalized.Payload, "kind")) {
+	case EvolutionTargetKindStrategy:
+		if normalized.Target == ToolRankingStrategyTarget {
+			artifactKeys = []string{"lexical", "domain", "usage", "explicit"}
+		} else {
+			artifactKeys = []string{"vectorWeight", "keywordWeight", "recencyWeight", "topK"}
+		}
+	case EvolutionTargetKindSkill:
+		artifactKeys = []string{"skillMarkdown", "instructions"}
+	case EvolutionTargetKindPlugin:
+		artifactKeys = []string{"manifestJson", "entryCode"}
+	}
+	for _, key := range artifactKeys {
+		parts = append(parts, "payload."+key+"="+evolutionSnapshotPayloadValue(normalized.Payload, key))
+	}
 	sort.Strings(parts)
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return EvolutionSnapshotHashPrefix + hex.EncodeToString(sum[:])

@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,17 +22,61 @@ const (
 )
 
 type SearchNode struct {
-	ID            string
-	ParentID      string
-	Attempt       int
-	Order         int
-	FailureReason string
-	CostMicro     int64
-	Unexplored    []string
+	ID                string
+	ParentID          string
+	CandidatePolicyID string
+	ParentVersion     string
+	Attempt           int
+	Order             int
+	CandidateCount    int
+	BudgetAllocation  map[string]int64
+	ObservedCostMicro *int64
+	OutcomeMetric     *float64
+	CostUnknown       bool
+	FailureReason     string
+	CostMicro         int64
+	Unexplored        []string
 }
 
 func (n SearchNode) Failed() bool {
 	return strings.TrimSpace(n.FailureReason) != ""
+}
+
+func (n SearchNode) ResolvedCostMicro() (int64, bool) {
+	if n.CostUnknown {
+		return 0, false
+	}
+	if n.ObservedCostMicro != nil {
+		return *n.ObservedCostMicro, true
+	}
+	return n.CostMicro, true
+}
+
+func costToken(cost *int64) string {
+	if cost == nil {
+		return "unknown"
+	}
+	return strconv.FormatInt(*cost, 10)
+}
+
+func outcomeToken(metric *float64) string {
+	if metric == nil {
+		return "none"
+	}
+	return strconv.FormatFloat(*metric, 'g', -1, 64)
+}
+
+func budgetAllocationTokens(allocation map[string]int64) []string {
+	keys := make([]string, 0, len(allocation))
+	for key := range allocation {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	tokens := make([]string, 0, len(keys))
+	for _, key := range keys {
+		tokens = append(tokens, key+"="+strconv.FormatInt(allocation[key], 10))
+	}
+	return tokens
 }
 
 type SearchTrace struct {
@@ -86,6 +131,40 @@ func (t SearchTrace) Validate() error {
 		if node.CostMicro < 0 {
 			return fmt.Errorf("%w: 节点 %s 的成本 %d 为负", meta.ErrMetaInput, id, node.CostMicro)
 		}
+		if node.CostUnknown {
+			if node.ObservedCostMicro != nil {
+				return fmt.Errorf("%w: 节点 %s 同时标记成本未知并给出观测成本 %d", meta.ErrMetaInput, id, *node.ObservedCostMicro)
+			}
+			if node.CostMicro != 0 {
+				return fmt.Errorf("%w: 节点 %s 成本未知时不得保留 legacy 成本 %d", meta.ErrMetaInput, id, node.CostMicro)
+			}
+		}
+		if node.ObservedCostMicro != nil && *node.ObservedCostMicro < 0 {
+			return fmt.Errorf("%w: 节点 %s 的观测成本 %d 为负", meta.ErrMetaInput, id, *node.ObservedCostMicro)
+		}
+		if node.OutcomeMetric != nil && (math.IsNaN(*node.OutcomeMetric) || math.IsInf(*node.OutcomeMetric, 0)) {
+			return fmt.Errorf("%w: 节点 %s 的结果指标 %v 非有限值", meta.ErrMetaInput, id, *node.OutcomeMetric)
+		}
+		if strings.TrimSpace(node.CandidatePolicyID) != node.CandidatePolicyID {
+			return fmt.Errorf("%w: 节点 %s 的候选策略标识 %q 含首尾空白", meta.ErrMetaInput, id, node.CandidatePolicyID)
+		}
+		if strings.TrimSpace(node.ParentVersion) != node.ParentVersion {
+			return fmt.Errorf("%w: 节点 %s 的父版本 %q 含首尾空白", meta.ErrMetaInput, id, node.ParentVersion)
+		}
+		if node.CandidateCount < 0 {
+			return fmt.Errorf("%w: 节点 %s 的候选数量 %d 为负", meta.ErrMetaInput, id, node.CandidateCount)
+		}
+		for key, value := range node.BudgetAllocation {
+			if strings.TrimSpace(key) == "" {
+				return fmt.Errorf("%w: 节点 %s 的预算分配含空键", meta.ErrMetaInput, id)
+			}
+			if key != strings.TrimSpace(key) {
+				return fmt.Errorf("%w: 节点 %s 的预算分配键 %q 含首尾空白", meta.ErrMetaInput, id, key)
+			}
+			if value < 0 {
+				return fmt.Errorf("%w: 节点 %s 的预算分配 %s=%d 为负", meta.ErrMetaInput, id, key, value)
+			}
+		}
 		if node.ID == t.RootID {
 			if node.ParentID != "" {
 				return fmt.Errorf("%w: 根节点 %s 不得声明父节点", meta.ErrMetaInput, id)
@@ -133,8 +212,15 @@ func (t SearchTrace) TraceDigest() string {
 		parts = append(parts, strings.Join([]string{
 			node.ID,
 			node.ParentID,
+			node.CandidatePolicyID,
+			node.ParentVersion,
 			strconv.Itoa(node.Attempt),
 			strconv.Itoa(node.Order),
+			strconv.Itoa(node.CandidateCount),
+			strings.Join(budgetAllocationTokens(node.BudgetAllocation), ","),
+			costToken(node.ObservedCostMicro),
+			outcomeToken(node.OutcomeMetric),
+			strconv.FormatBool(node.CostUnknown),
 			node.FailureReason,
 			strconv.FormatInt(node.CostMicro, 10),
 			strings.Join(branches, ","),
@@ -144,27 +230,31 @@ func (t SearchTrace) TraceDigest() string {
 }
 
 type ReplayStep struct {
-	NodeID          string
-	Order           int
-	Attempt         int
-	Decision        string
-	Reason          string
-	FailureReason   string
-	CostMicro       int64
-	CumulativeMicro int64
-	Unexplored      []string
+	NodeID            string
+	Order             int
+	Attempt           int
+	Decision          string
+	Reason            string
+	FailureReason     string
+	CostMicro         int64
+	CostKnown         bool
+	ObservedCostMicro *int64
+	OutcomeMetric     *float64
+	CumulativeMicro   int64
+	Unexplored        []string
 }
 
 type ReplayReport struct {
-	TraceDigest    string
-	PolicyDigest   string
-	Steps          []ReplayStep
-	Expanded       int
-	Skipped        int
-	Failures       int
-	TotalCostMicro int64
-	StopReason     string
-	Digest         string
+	TraceDigest      string
+	PolicyDigest     string
+	Steps            []ReplayStep
+	Expanded         int
+	Skipped          int
+	Failures         int
+	TotalCostMicro   int64
+	UnknownCostNodes int
+	StopReason       string
+	Digest           string
 }
 
 func (r ReplayReport) nodeDecisions() map[string]string {
@@ -197,26 +287,36 @@ func ReplayTrace(trace SearchTrace, policy MetaPolicy) (ReplayReport, error) {
 	haltReason := ""
 	expanded := 0
 	failures := 0
+	unknownCosts := 0
 	cumulative := int64(0)
 
 	for _, node := range trace.Nodes {
+		costMicro, costKnown := node.ResolvedCostMicro()
+		if !costKnown {
+			unknownCosts++
+		}
 		step := ReplayStep{
-			NodeID:        node.ID,
-			Order:         node.Order,
-			Attempt:       node.Attempt,
-			FailureReason: node.FailureReason,
-			CostMicro:     node.CostMicro,
-			Unexplored:    append([]string(nil), node.Unexplored...),
+			NodeID:            node.ID,
+			Order:             node.Order,
+			Attempt:           node.Attempt,
+			FailureReason:     node.FailureReason,
+			CostMicro:         costMicro,
+			CostKnown:         costKnown,
+			ObservedCostMicro: node.ObservedCostMicro,
+			OutcomeMetric:     node.OutcomeMetric,
+			Unexplored:        append([]string(nil), node.Unexplored...),
 		}
 		if halt == "" {
 			switch {
-			case cumulative+node.CostMicro > maxCost:
+			case costKnown && cumulative+costMicro > maxCost:
 				halt = StopReasonBudget
 				haltDecision = DecisionStopBudget
-				haltReason = fmt.Sprintf("累计成本 %d 再加节点成本 %d 超过预算 %d", cumulative, node.CostMicro, maxCost)
+				haltReason = fmt.Sprintf("累计成本 %d 再加节点成本 %d 超过预算 %d", cumulative, costMicro, maxCost)
 			case node.Failed():
 				failures++
-				cumulative += node.CostMicro
+				if costKnown {
+					cumulative += costMicro
+				}
 				step.Decision = DecisionSkipFailed
 				step.Reason = node.FailureReason
 				if failures >= maxFailures {
@@ -230,7 +330,9 @@ func ReplayTrace(trace SearchTrace, policy MetaPolicy) (ReplayReport, error) {
 				haltReason = fmt.Sprintf("扩展次数 %d 达到预算 %d", expanded, maxExpansions)
 			default:
 				expanded++
-				cumulative += node.CostMicro
+				if costKnown {
+					cumulative += costMicro
+				}
 				step.Decision = DecisionExpand
 			}
 		}
@@ -246,6 +348,7 @@ func ReplayTrace(trace SearchTrace, policy MetaPolicy) (ReplayReport, error) {
 	report.Skipped = failures
 	report.Failures = failures
 	report.TotalCostMicro = cumulative
+	report.UnknownCostNodes = unknownCosts
 	report.StopReason = halt
 	if report.StopReason == "" {
 		report.StopReason = StopReasonComplete
@@ -261,6 +364,7 @@ func replayDigest(report ReplayReport) string {
 		"policy="+report.PolicyDigest,
 		"expanded="+strconv.Itoa(report.Expanded),
 		"skipped="+strconv.Itoa(report.Skipped),
+		"unknown_costs="+strconv.Itoa(report.UnknownCostNodes),
 		"stop="+report.StopReason,
 	)
 	for _, step := range report.Steps {
@@ -272,6 +376,9 @@ func replayDigest(report ReplayReport) string {
 			step.Reason,
 			step.FailureReason,
 			strconv.FormatInt(step.CostMicro, 10),
+			strconv.FormatBool(step.CostKnown),
+			costToken(step.ObservedCostMicro),
+			outcomeToken(step.OutcomeMetric),
 			strconv.FormatInt(step.CumulativeMicro, 10),
 			strings.Join(step.Unexplored, ","),
 		}, "|"))

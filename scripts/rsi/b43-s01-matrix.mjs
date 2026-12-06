@@ -19,7 +19,7 @@ export const PROVIDER_HOST_FILE = 'mobile_app/lib/core/ui_runtime/ui_provider_ho
 
 export const PAGE_REGISTRY_FILE = 'mobile_app/lib/core/ui_runtime/ui_page_provider_registry.dart'
 
-export const EXPECTED_REGISTRATIONS = 105
+export const EXPECTED_REGISTRATIONS = 106
 
 export const SOURCE_GUARDS = [
   {
@@ -91,7 +91,7 @@ export const ABSENT_GUARDS = [
 
 export const EVIDENCE_ROWS = [
   '锚点 provider_tab_host.dart 与 route_surface_provider_host.dart 均在盘，均为生产 Dart 源文件',
-  'Dart 提取器联动 builtin_route_catalog.dart 一并扫描，纳入 7 个宿主入口与 105 条 GoRoute 注册点',
+  'Dart 提取器联动 builtin_route_catalog.dart 一并扫描，纳入 7 个宿主入口与 106 条 GoRoute 注册点',
   'B43 入口逐条列出 symbol/kind/surface/exported/callers/sideEffects/stateOwner/permissions/fallback',
   '/chat 与 /settings/ui-providers 在 capabilityForBuiltinRoute 返回 null，从源头保留安全恢复壳',
   'UIProviderHost 通过 fallbackChain + _advanceFallback + MobilePageFailureJournal 记录故障并逐步降级至 builtin fallback',

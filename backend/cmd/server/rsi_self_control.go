@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -15,6 +16,7 @@ import (
 	coreexec "github.com/u-ai/backend/internal/execution"
 	coresystem "github.com/u-ai/backend/internal/system"
 	"github.com/u-ai/backend/internal/workspace"
+	"github.com/u-ai/backend/log"
 	"gorm.io/gorm"
 )
 
@@ -30,6 +32,9 @@ type RSIApprovalRecord struct {
 	Action         string    `gorm:"column:action;not null" json:"action"`
 	Target         string    `gorm:"column:target;not null" json:"target"`
 	ArgumentsHash  string    `gorm:"column:arguments_hash;not null" json:"argumentsHash"`
+	PromotionJSON  string    `gorm:"column:promotion_json" json:"-"`
+	PromotionState string    `gorm:"column:promotion_state" json:"promotionState,omitempty"`
+	PromotionError string    `gorm:"column:promotion_error" json:"promotionError,omitempty"`
 	Summary        string    `gorm:"column:summary" json:"summary,omitempty"`
 	RequestedBy    string    `gorm:"column:requested_by;not null" json:"requestedBy"`
 	Status         string    `gorm:"column:status;not null" json:"status"`
@@ -235,7 +240,7 @@ func (o *rsiOrchestrator) inspectSelfControlLocked(key string) ([]RSISelfSetting
 	return views, nil
 }
 
-func (o *rsiOrchestrator) createPendingApproval(ctx context.Context, spaceID, action, target, argumentsHash, summary, requestedBy string) (RSIApprovalRecord, error) {
+func (o *rsiOrchestrator) createPendingApproval(ctx context.Context, spaceID, action, target, argumentsHash, summary, requestedBy string, promotion ...RSIPendingPromotion) (RSIApprovalRecord, error) {
 	now := time.Now().UTC()
 	rec := RSIApprovalRecord{
 		ID:            "rsi-appr-" + uuid.NewString(),
@@ -253,6 +258,16 @@ func (o *rsiOrchestrator) createPendingApproval(ctx context.Context, spaceID, ac
 	}
 	if rec.SpaceID == "" {
 		rec.SpaceID = "default"
+	}
+	if len(promotion) > 0 {
+		rec.PromotionState = "ready"
+		promotion[0].CycleRecord.ApprovalID = rec.ID
+		promotion[0].CycleRecord.WaitingApproval = true
+		data, err := json.Marshal(promotion[0])
+		if err != nil {
+			return RSIApprovalRecord{}, fmt.Errorf("rsi: encode pending promotion: %w", err)
+		}
+		rec.PromotionJSON = string(data)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -292,8 +307,14 @@ func (o *rsiOrchestrator) ResolveApproval(ctx context.Context, approvalID, space
 	if rec.SpaceID != spaceID {
 		return RSIApprovalRecord{}, fmt.Errorf("%w: approval belongs to different space", ErrRSIApprovalInvalid)
 	}
+	if rec.Action == "evolution.promote" && approved && rec.Status == "approved" && !rec.Consumed && rec.PromotionState == "ready" && rec.ResolvedBy == strings.TrimSpace(actorID) && rec.ResolvedByType == strings.TrimSpace(actorType) && rec.SessionID == strings.TrimSpace(sessionID) {
+		if time.Now().UTC().After(rec.ExpiresAt) {
+			return RSIApprovalRecord{}, fmt.Errorf("%w: approval expired", ErrRSIApprovalInvalid)
+		}
+		return rec, nil
+	}
 	if rec.Consumed || rec.Status != "pending" {
-		return RSIApprovalRecord{}, fmt.Errorf("%w: approval status=%s consumed=%t", ErrRSIApprovalInvalid, rec.Status, rec.Consumed)
+		return RSIApprovalRecord{}, fmt.Errorf("%w: approval status=%s consumed=%t promotionState=%s promotionError=%s", ErrRSIApprovalInvalid, rec.Status, rec.Consumed, rec.PromotionState, rec.PromotionError)
 	}
 	if time.Now().UTC().After(rec.ExpiresAt) {
 		return RSIApprovalRecord{}, fmt.Errorf("%w: approval expired", ErrRSIApprovalInvalid)
@@ -330,6 +351,73 @@ func (o *rsiOrchestrator) ResolveApproval(ctx context.Context, approvalID, space
 	}
 	o.memApprovals[rec.ID] = rec
 	return rec, nil
+}
+
+func (o *rsiOrchestrator) setPromotionState(ctx context.Context, approval RSIApprovalRecord, expected, next, originalError string) (RSIApprovalRecord, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	current, err := o.loadApprovalLocked(ctx, approval.ID)
+	if err != nil {
+		return RSIApprovalRecord{}, err
+	}
+	if current.SpaceID != approval.SpaceID || current.Action != "evolution.promote" || current.Status != "approved" || current.Consumed || current.PromotionState != expected {
+		return current, fmt.Errorf("rsi: promotion state conflict: state=%s, error=%s", current.PromotionState, current.PromotionError)
+	}
+	now := time.Now().UTC()
+	if o.db != nil {
+		result := o.db.WithContext(ctx).Model(&RSIApprovalRecord{}).
+			Where("id = ? AND space_id = ? AND action = ? AND status = ? AND consumed = ? AND promotion_state = ?", current.ID, current.SpaceID, "evolution.promote", "approved", false, expected).
+			Updates(map[string]any{"promotion_state": next, "promotion_error": originalError, "updated_at": now})
+		if result.Error != nil {
+			return current, fmt.Errorf("rsi: persist promotion state: %w", result.Error)
+		}
+		if result.RowsAffected != 1 {
+			return current, errors.New("rsi: promotion state compare-and-swap conflict")
+		}
+	}
+	current.PromotionState = next
+	current.PromotionError = originalError
+	current.UpdatedAt = now
+	o.memApprovals[current.ID] = current
+	return current, nil
+}
+
+func (o *rsiOrchestrator) executeApprovedPromotion(ctx context.Context, approval RSIApprovalRecord) (RSICycleRecord, RSIApprovalRecord, error) {
+	claimed, err := o.setPromotionState(ctx, approval, "ready", "applying", "")
+	if err != nil {
+		return RSICycleRecord{}, claimed, err
+	}
+	cycle, promoted, promotionErr := o.finalizeApprovedEvolution(ctx, claimed)
+	if promotionErr == nil && !promoted {
+		promotionErr = errors.New("rsi: approved promotion did not execute")
+	}
+	if runner := o.CampaignRunner(); runner != nil {
+		status := string(CampaignStatusAppliedUnverified)
+		lastError := ""
+		if promotionErr != nil {
+			status = string(CampaignStatusFailed)
+			lastError = promotionErr.Error()
+		}
+		found, markErr := runner.reconcileApprovalOutcome(ctx, claimed.SpaceID, claimed.Target, status, lastError)
+		if markErr != nil {
+			promotionErr = errors.Join(promotionErr, fmt.Errorf("rsi: reconcile approval campaign: %w", markErr))
+		} else if !found {
+			log.Info("RSI 审批后无对应待审批 Campaign approval=", claimed.ID, "target=", claimed.Target)
+		}
+	}
+	state := "applied_unverified"
+	errorText := ""
+	if promotionErr != nil {
+		state = "unknown"
+		errorText = promotionErr.Error()
+	}
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	updated, stateErr := o.setPromotionState(finishCtx, claimed, "applying", state, errorText)
+	if stateErr != nil {
+		return cycle, claimed, errors.Join(promotionErr, stateErr)
+	}
+	return cycle, updated, promotionErr
 }
 
 func (o *rsiOrchestrator) ListApprovals(ctx context.Context, spaceID string) ([]RSIApprovalRecord, error) {
@@ -387,7 +475,7 @@ func (o *rsiOrchestrator) loadApprovalLocked(ctx context.Context, approvalID str
 		var rec RSIApprovalRecord
 		err := o.db.WithContext(ctx).Where("id = ?", approvalID).Take(&rec).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return RSIApprovalRecord{}, fmt.Errorf("%w: %s", ErrRSIApprovalInvalid, approvalID)
+			return RSIApprovalRecord{}, fmt.Errorf("%w: %s: %w", ErrRSIApprovalInvalid, approvalID, err)
 		}
 		if err != nil {
 			return RSIApprovalRecord{}, fmt.Errorf("rsi: load approval %s: %w", approvalID, err)

@@ -12,6 +12,7 @@ type ToolExposureManager struct {
 	taskSelector     *TaskSelector
 	schemaIndex      *DescriptorIndex
 	schemaStore      *SchemaStore
+	liveSchema       bool
 }
 
 func NewToolExposureManager(registry *ToolRegistry, availabilityEval AvailabilityEvaluator) *ToolExposureManager {

@@ -630,6 +630,11 @@ func (m *GenerationManager) Reactivate(ctx context.Context, extensionID, generat
 			if gens[i].State == GenerationStateActive {
 				return nil
 			}
+			if m.repo != nil {
+				if err := m.repo.SetActiveGeneration(ctx, extensionID, generationID); err != nil {
+					return fmt.Errorf("update: persist reactivated generation: %w", err)
+				}
+			}
 			gens[i].State = GenerationStateActive
 			now := time.Now().UTC()
 			gens[i].ActivatedAt = &now

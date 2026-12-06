@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/u-ai/backend/internal/meta"
 	metameasure "github.com/u-ai/backend/internal/meta/measure"
 	metapolicy "github.com/u-ai/backend/internal/meta/policy"
+	"github.com/u-ai/backend/internal/migration"
 	"gorm.io/gorm"
 )
 
@@ -30,13 +32,13 @@ func (RSIMetaStateRecord) TableName() string {
 }
 
 type RSIMetaSnapshot struct {
-	ActivePolicy     metapolicy.MetaPolicy    `json:"activePolicy"`
-	BaselinePolicy   metapolicy.MetaPolicy    `json:"baselinePolicy"`
-	TraceNodes       int                      `json:"traceNodes"`
+	ActivePolicy     metapolicy.MetaPolicy      `json:"activePolicy"`
+	BaselinePolicy   metapolicy.MetaPolicy      `json:"baselinePolicy"`
+	TraceNodes       int                        `json:"traceNodes"`
 	LastPlan         *metapolicy.MetaSearchPlan `json:"lastPlan,omitempty"`
-	LastAdjudication *metameasure.Adjudication `json:"lastAdjudication,omitempty"`
-	RollbacksCount   int                      `json:"rollbacksCount"`
-	Revision         int64                    `json:"revision"`
+	LastAdjudication *metameasure.Adjudication  `json:"lastAdjudication,omitempty"`
+	RollbacksCount   int                        `json:"rollbacksCount"`
+	Revision         int64                      `json:"revision"`
 }
 
 type RSIMetaController struct {
@@ -66,34 +68,57 @@ func NewRSIMetaController(db *gorm.DB) (*RSIMetaController, error) {
 		revision: 1,
 	}
 	if db != nil {
-		if err := db.AutoMigrate(&RSIMetaStateRecord{}); err != nil {
-			return nil, fmt.Errorf("rsi meta: migrate table: %w", err)
+		if err := migration.ValidateModels(db, &RSIMetaStateRecord{}); err != nil {
+			return nil, fmt.Errorf("rsi meta: validate table: %w", err)
 		}
 		var row RSIMetaStateRecord
 		err := db.Where("id = ?", "default").Take(&row).Error
 		if err == nil {
 			var active, base metapolicy.MetaPolicy
 			var trace metapolicy.SearchTrace
-			if json.Unmarshal([]byte(row.ActivePolicyJSON), &active) == nil && len(active.Selection.Values) > 0 {
+			if err := json.Unmarshal([]byte(row.ActivePolicyJSON), &active); err != nil {
+				return nil, fmt.Errorf("rsi meta: decode active policy: %w", err)
+			}
+			if len(active.Selection.Values) > 0 {
 				ctrl.activePolicy = active
 			}
-			if json.Unmarshal([]byte(row.BaselinePolicyJSON), &base) == nil && len(base.Selection.Values) > 0 {
+			if err := json.Unmarshal([]byte(row.BaselinePolicyJSON), &base); err != nil {
+				return nil, fmt.Errorf("rsi meta: decode baseline policy: %w", err)
+			}
+			if len(base.Selection.Values) > 0 {
 				ctrl.baselinePolicy = base
 			}
-			if json.Unmarshal([]byte(row.SearchTraceJSON), &trace) == nil && trace.RootID != "" && len(trace.Nodes) > 0 {
+			if err := json.Unmarshal([]byte(row.SearchTraceJSON), &trace); err != nil {
+				return nil, fmt.Errorf("rsi meta: decode search trace: %w", err)
+			}
+			if trace.RootID != "" && len(trace.Nodes) > 0 {
 				ctrl.trace = trace
 			}
 			if strings.TrimSpace(row.LastAdjudicationJSON) != "" && row.LastAdjudicationJSON != "null" {
 				var adj metameasure.Adjudication
-				if json.Unmarshal([]byte(row.LastAdjudicationJSON), &adj) == nil {
-					ctrl.lastAdjudication = &adj
+				if err := json.Unmarshal([]byte(row.LastAdjudicationJSON), &adj); err != nil {
+					return nil, fmt.Errorf("rsi meta: decode last adjudication: %w", err)
 				}
+				ctrl.lastAdjudication = &adj
 			}
 			ctrl.rollbacksCount = row.RollbacksCount
 			ctrl.revision = row.Revision
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("rsi meta: load state: %w", err)
 		}
 	}
 	return ctrl, nil
+}
+
+// ActivePolicy returns a copy of the currently active meta policy so callers
+// can feed it into next-round candidate planning without holding the lock.
+func (m *RSIMetaController) ActivePolicy() metapolicy.MetaPolicy {
+	if m == nil {
+		return metapolicy.MetaPolicy{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.activePolicy.Clone()
 }
 
 func (m *RSIMetaController) persistLocked(ctx context.Context) error {

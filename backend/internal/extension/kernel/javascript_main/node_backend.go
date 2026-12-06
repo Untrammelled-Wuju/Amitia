@@ -92,7 +92,7 @@ func (b *NodeProcessBackend) Start(ctx context.Context, spec JavaScriptRuntimeSp
 
 	result := host.Start(ctx)
 	if !result.Success {
-		return nil, fmt.Errorf("node_backend: start failed: %s", result.Reason)
+		return nil, fmt.Errorf("node_backend: start failed: %w", result.Err)
 	}
 
 	return &nodeRuntimeInstance{host: host}, nil
@@ -146,7 +146,7 @@ func (i *nodeRuntimeInstance) Invoke(ctx context.Context, contributionID string,
 func (i *nodeRuntimeInstance) Start(ctx context.Context) error {
 	result := i.host.Start(ctx)
 	if !result.Success {
-		return fmt.Errorf("node_backend: start failed: %s", result.Reason)
+		return fmt.Errorf("node_backend: start failed: %w", result.Err)
 	}
 	return nil
 }

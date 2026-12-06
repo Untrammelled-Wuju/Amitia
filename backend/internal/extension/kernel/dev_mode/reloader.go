@@ -415,7 +415,13 @@ func (r *RuntimeReloader) Reload(ctx context.Context, id WorkspaceID, reason str
 		}
 		return &ev, err
 	}
-	r.pipeline.PromoteRevision(id, candidateRev.RevisionID)
+	if err := r.pipeline.PromoteRevision(id, candidateRev.RevisionID); err != nil {
+		ev.Success = false
+		ev.Error = err.Error()
+		ev.CompletedAt = time.Now().UTC()
+		r.emit(id, ev)
+		return &ev, err
+	}
 	if err := r.registry.UpdateStatus(id, WorkspaceStatusReady, ""); err != nil {
 		ev.Success = false
 		ev.Error = err.Error()

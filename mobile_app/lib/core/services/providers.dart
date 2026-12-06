@@ -10,6 +10,7 @@ import '../backend_transport/providers/backend_transport_providers.dart';
 import '../backend_transport/role_management_target.dart';
 import '../ui_runtime/ui_runtime_invalidation.dart';
 import 'space_profile_service.dart';
+import '../settings/rsi_status_service.dart';
 import 'character_service.dart';
 import 'character_detail_service.dart';
 import 'chat_service.dart';
@@ -203,6 +204,10 @@ final extensionServiceProvider = Provider<ExtensionService>(
     _getDynamicServiceApi(ref),
     agentSkillTarget: () => ref.read(skillManagementTargetProvider),
   ),
+);
+
+final rsiStatusServiceProvider = Provider<RsiStatusService>(
+  (ref) => HttpRsiStatusService(_getDynamicServiceApi(ref)),
 );
 
 final channelSandboxServiceProvider = Provider<ChannelSandboxService>(

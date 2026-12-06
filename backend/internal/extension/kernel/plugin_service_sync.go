@@ -189,7 +189,11 @@ func (r *Runtime) setInstalledPluginServices(extensionID domain.ExtensionID, ena
 		}
 		return fmt.Errorf("load plugin services for %s: %w", extensionID, err)
 	}
-	return setPluginContractServices(r.container.PluginServices, contract, enabled)
+	err = setPluginContractServices(r.container.PluginServices, contract, enabled)
+	if err == nil {
+		r.container.InvalidateRouteState()
+	}
+	return err
 }
 
 func (r *Runtime) removeInstalledPluginServices(extensionID domain.ExtensionID) error {
@@ -203,7 +207,11 @@ func (r *Runtime) removeInstalledPluginServices(extensionID domain.ExtensionID) 
 		}
 		return fmt.Errorf("load plugin services for %s: %w", extensionID, err)
 	}
-	return removePluginContractServices(r.container.PluginServices, contract)
+	err = removePluginContractServices(r.container.PluginServices, contract)
+	if err == nil {
+		r.container.InvalidateRouteState()
+	}
+	return err
 }
 
 func (r *Runtime) removeInstalledAdapterProviders(extensionID domain.ExtensionID) error {

@@ -71,6 +71,7 @@ import '../../../features/settings/presentation/pages/safety_page.dart';
 import '../../../features/settings/presentation/pages/maintenance_page.dart';
 import '../../../features/settings/presentation/pages/user_feedback_page.dart';
 import '../../../features/settings/presentation/pages/storage_page.dart';
+import '../../../features/settings/presentation/pages/rsi_evolution_page.dart';
 import '../../../features/settings/presentation/pages/user_settings_page.dart';
 import '../../../features/settings/presentation/pages/runtime_mode_page.dart';
 import '../../../features/settings/presentation/pages/devices_page.dart';
@@ -198,6 +199,14 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
       child: SettingsCategoryPage(
         categoryId: state.pathParameters['categoryId']!,
       ),
+    ),
+  ),
+  GoRoute(
+    path: AppRoutes.settingsRsiEvolution,
+    pageBuilder: (context, state) => amitiaSlidePage(
+      context: context,
+      state: state,
+      child: const RsiEvolutionPage(),
     ),
   ),
   GoRoute(

@@ -11,13 +11,22 @@
           <el-tag size="small" :type="status?.autoEvolveEnabled ? 'success' : 'info'">
             自主进化: {{ status?.autoEvolveEnabled ? "开启" : "关闭" }}
           </el-tag>
-          <el-tag size="small" :type="(status?.openBreakerCount || 0) > 0 ? 'danger' : 'info'">
-            熔断 {{ status?.openBreakerCount || 0 }}
+          <el-tag size="small" :type="(status?.openBreakerCount ?? 0) > 0 ? 'danger' : 'info'">
+            熔断 {{ status?.openBreakerCount ?? "不可确认" }}
           </el-tag>
           <el-button size="small" :loading="loading" @click="refresh">刷新状态</el-button>
         </div>
       </div>
     </template>
+
+    <el-alert
+      v-if="status?.scopeLimitations?.length"
+      type="info"
+      show-icon
+      :closable="false"
+      class="rsi-alert"
+      title="部分状态缺少空间归属，暂时无法确认"
+    />
 
     <el-alert
       v-if="lastPhase && !lastPhase.isTerminalSuccess"
@@ -73,7 +82,7 @@
 
     <el-descriptions :column="4" border size="small" class="rsi-summary">
       <el-descriptions-item label="当前冠军">
-        {{ primaryChampion ? `${primaryChampion.ID} · v${primaryChampion.Version} (${primaryChampion.Generation})` : "无" }}
+        {{ primaryChampion ? `${primaryChampion.ID} · v${primaryChampion.Version} (${primaryChampion.Generation})` : "不可确认" }}
       </el-descriptions-item>
       <el-descriptions-item label="进化目标数">{{ status?.goals?.length ?? 0 }}</el-descriptions-item>
       <el-descriptions-item label="进化候选总数">{{ status?.evolutionCount ?? 0 }}</el-descriptions-item>
@@ -117,6 +126,36 @@
             </template>
           </el-table-column>
           <el-table-column prop="revision" label="版本" width="80" />
+        </el-table>
+      </div>
+
+      <div class="rsi-box" v-if="campaigns.length || campaignsTotal > 0">
+        <div class="rsi-header" style="margin-bottom: 8px">
+          <h4>进化任务（共 {{ campaignsTotal }} 条）</h4>
+          <div class="rsi-header-actions">
+            <el-button size="small" :disabled="campaignsOffset <= 0 || loading" @click="loadCampaigns(Math.max(0, campaignsOffset - campaignsLimit))">上一页</el-button>
+            <span>{{ campaignsOffset + 1 }}-{{ Math.min(campaignsOffset + campaigns.length, campaignsTotal) }} / {{ campaignsTotal }}</span>
+            <el-button size="small" :disabled="campaignsOffset + campaigns.length >= campaignsTotal || loading" @click="loadCampaigns(campaignsOffset + campaignsLimit)">下一页</el-button>
+          </div>
+        </div>
+        <el-table :data="campaigns" size="small" class="rsi-table">
+          <el-table-column prop="objective" label="目标" min-width="180" />
+          <el-table-column prop="phase" label="阶段" width="100" />
+          <el-table-column label="状态" width="180">
+            <template #default="{ row }">{{ presentRSIPhase(row.status).label }}</template>
+          </el-table-column>
+          <el-table-column label="尝试" width="90">
+            <template #default="{ row }">{{ row.attempt }} / {{ row.maxAttempts }}</template>
+          </el-table-column>
+          <el-table-column prop="lastError" label="原始错误" min-width="180" />
+          <el-table-column label="操作" width="200">
+            <template #default="{ row }">
+              <el-button v-if="row.status === 'queued' || row.status === 'running'" size="small" :loading="busy" @click="handleCampaignControl(row.id, 'pause')">暂停</el-button>
+              <el-button v-if="row.status === 'paused'" size="small" :loading="busy" @click="handleCampaignControl(row.id, 'resume')">继续</el-button>
+              <el-button v-if="['queued', 'paused', 'running', 'waiting_approval'].includes(row.status)" size="small" type="danger" :loading="busy" @click="handleCampaignControl(row.id, 'cancel')">取消</el-button>
+              <el-button v-if="shouldShowRetryAction(row.status)" size="small" type="warning" :loading="busy" @click="handleCampaignControl(row.id, 'retry')">重试</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </div>
 
@@ -209,9 +248,11 @@ import { computed, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
 import {
   acquireRSICapability,
+  controlRSICampaign,
   executeSelfControl,
   extractRawError,
   fetchRSIStatus,
+  fetchRSICampaigns,
   fetchRSITrials,
   observeRSIRuntime,
   resetRSIBreaker,
@@ -221,9 +262,15 @@ import {
   triggerRSIReflection,
   undoSelfControl,
   type RSIStatusResponse,
+  type RSICampaignRecord,
   type RSITrialTrace,
 } from "./rsi-api";
-import { presentRSIPhase, type RSIPhasePresentation } from "./rsi-status-phase";
+import {
+  campaignControlDecision,
+  presentRSIPhase,
+  shouldShowRetryAction,
+  type RSIPhasePresentation,
+} from "./rsi-status-phase";
 
 const emit = defineEmits<{ (e: "updated", status: RSIStatusResponse): void }>();
 
@@ -231,6 +278,10 @@ const loading = ref(false);
 const busy = ref(false);
 const lastRawError = ref("");
 const status = ref<RSIStatusResponse | null>(null);
+const campaigns = ref<RSICampaignRecord[]>([]);
+const campaignsTotal = ref(0);
+const campaignsLimit = 20;
+const campaignsOffset = ref(0);
 const trials = ref<RSITrialTrace[]>([]);
 const trialsTotal = ref(0);
 const trialsLimit = 40;
@@ -282,6 +333,34 @@ async function loadTrials(nextOffset = 0) {
   }
 }
 
+async function loadCampaigns(nextOffset = 0) {
+  try {
+    const res = await fetchRSICampaigns(campaignsLimit, nextOffset);
+    campaigns.value = res.campaigns;
+    campaignsTotal.value = res.total;
+    campaignsOffset.value = res.offset;
+  } catch (err) {
+    lastRawError.value = extractRawError(err);
+  }
+}
+
+async function handleCampaignControl(id: string, action: "pause" | "resume" | "cancel" | "retry") {
+  busy.value = true;
+  lastRawError.value = "";
+  try {
+    const res = await controlRSICampaign(id, action);
+    const decision = campaignControlDecision(action, res.campaign.status);
+    if (!decision.silent && decision.notice) {
+      ElMessage({ type: decision.notice.type, message: decision.notice.message });
+    }
+    await refresh();
+  } catch (err) {
+    lastRawError.value = extractRawError(err);
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function refresh() {
   loading.value = true;
   try {
@@ -289,6 +368,7 @@ async function refresh() {
     status.value = next;
     emit("updated", next);
     await loadTrials(trialsOffset.value);
+    await loadCampaigns(campaignsOffset.value);
   } catch (err) {
     lastRawError.value = extractRawError(err);
   } finally {

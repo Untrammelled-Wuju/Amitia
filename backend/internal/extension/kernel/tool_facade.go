@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -68,6 +69,7 @@ type ToolFacade struct {
 	schemaStore           *capability.SchemaStore
 	descriptorIndex       *capability.DescriptorIndex
 	exactRouteIndex       *capability.ExactRouteIndex
+	rankingPolicy         *capability.RankingPolicy
 }
 
 type GameHostExecutionGuard interface {
@@ -86,18 +88,17 @@ func NewToolFacade(toolRegistry *capability.ToolRegistry, executionKernel *execu
 	var schemaStore *capability.SchemaStore
 	var descriptorIndex *capability.DescriptorIndex
 	var exactRouteIndex *capability.ExactRouteIndex
+	var rankingPolicy *capability.RankingPolicy
 	if toolRegistry != nil {
-		tools := normalizeToolsForDescriptorIndex(toolRegistry.List(context.Background(), capability.ToolFilter{}))
 		schemaStore = capability.NewSchemaStore(capability.DefaultSchemaTTL)
-		exactRouteIndex = capability.NewExactRouteIndex()
-		exactRouteIndex.Rebuild(tools)
-		if builtIndex, indexErr := capability.BuildDescriptorIndex(schemaStore, tools); indexErr == nil {
-			descriptorIndex = builtIndex
-		}
-		selector := capability.NewTaskSelector(toolRegistry, nil).WithExactRoutes(exactRouteIndex)
+		exactRouteIndex = toolRegistry.ExactRoutes()
+		descriptorIndex = toolRegistry.DescriptorIndex()
+		rankingPolicy = capability.NewLexicalRankingPolicy()
+		selector := capability.NewTaskSelector(toolRegistry, nil).WithExactRoutes(exactRouteIndex).WithDescriptorIndex(descriptorIndex).WithRanking(rankingPolicy)
 		exposureManager = capability.NewToolExposureManager(toolRegistry, nil).
 			WithTaskSelector(selector).
-			WithSchemaSource(descriptorIndex, schemaStore)
+			WithSchemaSource(descriptorIndex, schemaStore).
+			WithLiveSchema()
 		if built, err := agentcontext.NewAgentContextBuilder(exposureManager); err == nil {
 			agentCtx = built
 		}
@@ -112,7 +113,31 @@ func NewToolFacade(toolRegistry *capability.ToolRegistry, executionKernel *execu
 		schemaStore:     schemaStore,
 		descriptorIndex: descriptorIndex,
 		exactRouteIndex: exactRouteIndex,
+		rankingPolicy:   rankingPolicy,
 	}
+}
+
+func (f *ToolFacade) RankingPolicy() *capability.RankingPolicy {
+	if f == nil {
+		return nil
+	}
+	return f.rankingPolicy
+}
+
+func (f *ToolFacade) EvaluateRankingCandidate(ctx context.Context, scope InvocationScope, query, version string, limit int) (capability.SelectionReport, error) {
+	if f == nil || f.exposureManager == nil || f.exposureManager.TaskSelector() == nil {
+		return capability.SelectionReport{}, fmt.Errorf("%w: tool selector unavailable", capability.ErrTaskSelectorInvalid)
+	}
+	query = strings.TrimSpace(query)
+	return f.exposureManager.TaskSelector().EvaluateCandidate(ctx, buildToolInvocationContext(scope, query), query, version, limit)
+}
+
+func (f *ToolFacade) EvaluateRankingCandidateWeights(ctx context.Context, scope InvocationScope, query, version string, weights capability.RankingWeights, usage capability.UsageProvider, limit int) (capability.SelectionReport, error) {
+	if f == nil || f.exposureManager == nil || f.exposureManager.TaskSelector() == nil {
+		return capability.SelectionReport{}, fmt.Errorf("%w: tool selector unavailable", capability.ErrTaskSelectorInvalid)
+	}
+	query = strings.TrimSpace(query)
+	return f.exposureManager.TaskSelector().EvaluateCandidateWeights(ctx, buildToolInvocationContext(scope, query), query, version, weights, usage, limit)
 }
 
 func (f *ToolFacade) RefreshSchemaIndex(ctx context.Context) error {
@@ -120,19 +145,13 @@ func (f *ToolFacade) RefreshSchemaIndex(ctx context.Context) error {
 		return nil
 	}
 	tools := normalizeToolsForDescriptorIndex(f.toolRegistry.List(ctx, capability.ToolFilter{}))
-	if f.exactRouteIndex != nil {
-		f.exactRouteIndex.Rebuild(tools)
-	}
 	if f.schemaStore == nil {
 		f.schemaStore = capability.NewSchemaStore(capability.DefaultSchemaTTL)
 	}
-	built, err := capability.BuildDescriptorIndex(f.schemaStore, tools)
-	if err != nil {
-		return err
-	}
-	f.descriptorIndex = built
-	if f.exposureManager != nil {
-		f.exposureManager.WithSchemaSource(built, f.schemaStore)
+	for _, tool := range tools {
+		if _, err := f.descriptorIndex.RefreshEntry(ctx, f.schemaStore, tool); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -545,35 +564,40 @@ func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScop
 	if f.toolRegistry == nil {
 		return nil, nil
 	}
-	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
 	trimmedQuery := strings.TrimSpace(query)
-	if f.agentContext != nil && trimmedQuery != "" && (limit > 0 || tokenBudget > 0 || len(defs) > 64) {
+	visibleCount := f.toolRegistry.CountVisibleEnabled()
+	if f.exposureManager != nil && f.agentContext != nil && trimmedQuery != "" && (limit > 0 || tokenBudget > 0 || visibleCount > 64) {
+		if limit < 0 || tokenBudget < 0 {
+			return nil, fmt.Errorf("%w: limit=%d token budget=%d", agentcontext.ErrAgentContextInvalid, limit, tokenBudget)
+		}
 		effectiveLimit := limit
-		if effectiveLimit <= 0 && len(defs) > 64 {
+		if effectiveLimit <= 0 && visibleCount > 64 {
 			effectiveLimit = 12
 		}
+		effectiveBudget := tokenBudget
+		if effectiveBudget == 0 {
+			effectiveBudget = capability.DefaultSchemaTokenBudget
+		}
 		invocation := buildToolInvocationContext(scope, trimmedQuery)
-		builtCtx, err := f.agentContext.Build(ctx, agentcontext.AgentContextRequest{
-			Session:     invocation,
-			Query:       trimmedQuery,
-			Limit:       effectiveLimit,
-			TokenBudget: tokenBudget,
-		})
+		page, err := f.exposureManager.GetModelToolDetails(ctx, invocation, capability.DetailRequest{Query: trimmedQuery, Limit: effectiveLimit, Budget: effectiveBudget})
 		if err != nil {
 			return nil, err
 		}
-		byModelName := make(map[string]capability.ToolDefinition, len(defs))
-		for _, def := range defs {
-			byModelName[def.ModelToolView().Name] = def
-		}
-		selected := make([]capability.ToolDefinition, 0, len(builtCtx.Tools))
-		for _, view := range builtCtx.Tools {
-			if def, ok := byModelName[view.Name]; ok {
-				selected = append(selected, def)
+		visible := make([]capability.ToolDefinition, 0, len(page.Definitions))
+		for index, def := range page.Definitions {
+			current, ok := f.toolRegistry.Get(ctx, def.ID)
+			if !ok || !reflect.DeepEqual(current, def) {
+				return nil, fmt.Errorf("%w: tool %s changed during assembly", capability.ErrDescriptorInvalid, def.ID)
 			}
+			if !def.Enabled || def.Internal {
+				return nil, fmt.Errorf("%w: tool %s is not model-visible", capability.ErrDescriptorInvalid, def.ID)
+			}
+			def.InputSchema = page.Views[index].InputSchema
+			visible = append(visible, def)
 		}
-		return f.modelToolsFromKernelDefs(ctx, scope, selected), nil
+		return f.modelToolsFromOrderedKernelDefsWithBudget(ctx, scope, visible, effectiveBudget-page.UsedTokens, tokenBudget > 0), nil
 	}
+	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
 	if trimmedQuery != "" {
 		filtered := make([]capability.ToolDefinition, 0, len(defs))
 		for _, def := range defs {
@@ -585,6 +609,91 @@ func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScop
 		return f.modelToolsFromKernelDefs(ctx, scope, filtered), nil
 	}
 	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
+}
+
+func (f *ToolFacade) DiscoverCapabilitiesForModel(ctx context.Context, execCtx tool.ToolExecutionContext, args map[string]interface{}) (map[string]interface{}, error) {
+	if f == nil || f.agentContext == nil {
+		return nil, fmt.Errorf("%w: agent context builder unavailable", agentcontext.ErrAgentContextInvalid)
+	}
+	query, _ := args["query"].(string)
+	limit := capabilityDiscoverIntArg(args["limit"], 8)
+	if limit < 1 || limit > capability.MaxDetailTopK {
+		limit = capability.DefaultDetailTopK
+	}
+	candidateBudget := capabilityDiscoverIntArg(args["candidateBudget"], 64)
+	if candidateBudget < 64 {
+		candidateBudget = 64
+	}
+	if candidateBudget > 1024 {
+		candidateBudget = 1024
+	}
+	tokenBudget := capabilityDiscoverIntArg(args["tokenBudget"], capability.DefaultSchemaTokenBudget)
+	if tokenBudget <= 0 {
+		tokenBudget = capability.DefaultSchemaTokenBudget
+	}
+	cursor, _ := args["cursor"].(string)
+	scope := InvocationScope{
+		SpaceID:        execCtx.SpaceID,
+		CharacterID:    execCtx.CharacterID,
+		ConversationID: execCtx.ConversationID,
+		DeviceID:       f.localDeviceID.String(),
+		RequestID:      execCtx.RequestID,
+		ToolCallID:     execCtx.ToolCallID,
+		Channel:        execCtx.Channel,
+		PermissionMode: execCtx.PermissionMode,
+	}
+	built, err := f.DiscoverAgentContext(ctx, scope, query, tokenBudget, limit, candidateBudget, cursor)
+	if err != nil {
+		return nil, err
+	}
+	toolsOut := make([]map[string]interface{}, 0, len(built.Tools))
+	for _, item := range built.Tools {
+		var parsedSchema interface{}
+		if len(item.InputSchema) > 0 && json.Unmarshal(item.InputSchema, &parsedSchema) == nil {
+			toolsOut = append(toolsOut, map[string]interface{}{
+				"name":         item.Name,
+				"description":  item.Description,
+				"capabilityId": item.CapabilityID,
+				"inputSchema":  parsedSchema,
+			})
+		} else {
+			toolsOut = append(toolsOut, map[string]interface{}{
+				"name":         item.Name,
+				"description":  item.Description,
+				"capabilityId": item.CapabilityID,
+			})
+		}
+	}
+	strategyVersion := ""
+	if f.rankingPolicy != nil {
+		strategyVersion = f.rankingPolicy.Version()
+	}
+	return map[string]interface{}{
+		"query":           strings.TrimSpace(query),
+		"tools":           toolsOut,
+		"hasMore":         built.HasMore,
+		"nextCursor":      built.Cursor,
+		"usedTokens":      built.Tokens,
+		"budget":          tokenBudget,
+		"candidateBudget": candidateBudget,
+		"strategy":        strategyVersion,
+	}, nil
+}
+
+func capabilityDiscoverIntArg(raw interface{}, fallback int) int {
+	switch v := raw.(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	case json.Number:
+		if parsed, err := v.Int64(); err == nil {
+			return int(parsed)
+		}
+	}
+	return fallback
 }
 
 func definitionMatchesQuery(def capability.ToolDefinition, query string) bool {
@@ -617,6 +726,16 @@ func (f *ToolFacade) BuildAgentContext(ctx context.Context, scope InvocationScop
 		Limit:       limit,
 		TokenBudget: tokenBudget,
 		Detail:      detail,
+	})
+}
+
+func (f *ToolFacade) DiscoverAgentContext(ctx context.Context, scope InvocationScope, query string, tokenBudget, limit, candidateBudget int, cursor string) (agentcontext.AgentContext, error) {
+	if f == nil || f.agentContext == nil {
+		return agentcontext.AgentContext{}, fmt.Errorf("%w: agent context builder unavailable", agentcontext.ErrAgentContextInvalid)
+	}
+	return f.agentContext.Build(ctx, agentcontext.AgentContextRequest{
+		Session: buildToolInvocationContext(scope, strings.TrimSpace(query)), Query: strings.TrimSpace(query),
+		TokenBudget: tokenBudget, Limit: limit, Detail: true, CandidateBudget: candidateBudget, Cursor: cursor,
 	})
 }
 
@@ -669,26 +788,54 @@ func (f *ToolFacade) modelToolsFromKernelDefs(ctx context.Context, scope Invocat
 		}
 		return defs[i].ID < defs[j].ID
 	})
+	return f.modelToolsFromOrderedKernelDefs(ctx, scope, defs)
+}
+
+func (f *ToolFacade) modelToolsFromOrderedKernelDefs(ctx context.Context, scope InvocationScope, defs []capability.ToolDefinition) []tool.Tool {
+	return f.modelToolsFromOrderedKernelDefsWithBudget(ctx, scope, defs, 0, false)
+}
+
+func estimateExtraToolTokens(item tool.Tool) int {
+	raw, err := json.Marshal(item.Function.Parameters)
+	if err != nil {
+		return (len(item.Function.Name) + len(item.Function.Description)) / 4
+	}
+	return (len(item.Function.Name)+len(item.Function.Description)+len(raw)+3)/4
+}
+
+func (f *ToolFacade) modelToolsFromOrderedKernelDefsWithBudget(ctx context.Context, scope InvocationScope, defs []capability.ToolDefinition, remainingBudget int, enforceBudget bool) []tool.Tool {
 	tools := buildModelToolsFromDefinitions(defs, scope)
+	appendIfBudgetAllows := func(extra ...tool.Tool) {
+		for _, item := range extra {
+			if enforceBudget {
+				cost := estimateExtraToolTokens(item)
+				if remainingBudget < cost {
+					continue
+				}
+				remainingBudget -= cost
+			}
+			tools = append(tools, item)
+		}
+	}
 	if f.agentSkillRuntime != nil {
 		names, namesErr := f.resolveVisibleSkillNames(ctx, scope)
 		if namesErr == nil && len(names) > 0 {
-			tools = append(tools, buildActivateSkillTool(names))
+			appendIfBudgetAllows(buildActivateSkillTool(names))
 		}
 	}
 	if f.agentSkillRuntime != nil || f.acquisitionBridge != nil {
-		tools = append(tools, buildUsePackageTool())
+		appendIfBudgetAllows(buildUsePackageTool())
 	}
 	if f.runSkillScriptHandler != nil {
 		scriptNames, scriptErr := f.resolveScriptCapableSkillNames(ctx, scope)
 		if scriptErr == nil && len(scriptNames) > 0 {
-			tools = append(tools, buildRunSkillScriptTool(scriptNames))
+			appendIfBudgetAllows(buildRunSkillScriptTool(scriptNames))
 		}
 	}
 	if f.skillResourceHandler != nil {
 		resourceNames, resourceErr := f.resolveResourceCapableSkillNames(ctx, scope)
 		if resourceErr == nil && len(resourceNames) > 0 {
-			tools = append(tools, buildListSkillResourcesTool(), buildReadSkillResourceTool(), buildMaterializeSkillResourceTool())
+			appendIfBudgetAllows(buildListSkillResourcesTool(), buildReadSkillResourceTool(), buildMaterializeSkillResourceTool())
 		}
 	}
 	return tools

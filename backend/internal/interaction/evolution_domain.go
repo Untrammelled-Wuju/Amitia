@@ -33,6 +33,8 @@ const (
 
 type EvolutionState string
 
+const EvolutionGoalPaused EvolutionState = "paused"
+
 const (
 	EvolutionProposed    EvolutionState = "proposed"
 	EvolutionSnapshot    EvolutionState = "snapshot"
@@ -56,25 +58,25 @@ type EvolutionOpportunity struct {
 }
 
 type EvolutionGoal struct {
-	ID              string    `json:"id"`
-	OpportunityID   string    `json:"opportunityId"`
-	OriginType      string    `json:"originType,omitempty"`
-	SpaceID         string    `json:"spaceId,omitempty"`
-	CharacterID     string    `json:"characterId,omitempty"`
-	ConversationID  string    `json:"conversationId,omitempty"`
-	SourceRequestID string    `json:"sourceRequestId,omitempty"`
-	SourceTurnID    string    `json:"sourceTurnId,omitempty"`
-	UserMessageID   string    `json:"userMessageId,omitempty"`
-	TargetKind      string    `json:"targetKind,omitempty"`
-	TargetID        string    `json:"targetId,omitempty"`
-	Objective       string    `json:"objective"`
-	Scope           string    `json:"scope"`
-	EvidenceRefs    []string  `json:"evidenceRefs,omitempty"`
-	BudgetRef       string    `json:"budgetRef,omitempty"`
+	ID              string         `json:"id"`
+	OpportunityID   string         `json:"opportunityId"`
+	OriginType      string         `json:"originType,omitempty"`
+	SpaceID         string         `json:"spaceId,omitempty"`
+	CharacterID     string         `json:"characterId,omitempty"`
+	ConversationID  string         `json:"conversationId,omitempty"`
+	SourceRequestID string         `json:"sourceRequestId,omitempty"`
+	SourceTurnID    string         `json:"sourceTurnId,omitempty"`
+	UserMessageID   string         `json:"userMessageId,omitempty"`
+	TargetKind      string         `json:"targetKind,omitempty"`
+	TargetID        string         `json:"targetId,omitempty"`
+	Objective       string         `json:"objective"`
+	Scope           string         `json:"scope"`
+	EvidenceRefs    []string       `json:"evidenceRefs,omitempty"`
+	BudgetRef       string         `json:"budgetRef,omitempty"`
 	Status          EvolutionState `json:"status"`
-	Revision        int64     `json:"revision"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt,omitempty"`
+	Revision        int64          `json:"revision"`
+	CreatedAt       time.Time      `json:"createdAt"`
+	UpdatedAt       time.Time      `json:"updatedAt,omitempty"`
 }
 
 type EvolutionProposal struct {

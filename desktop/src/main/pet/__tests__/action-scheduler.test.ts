@@ -1303,4 +1303,35 @@ describe("DesktopPetActionScheduler", () => {
     identityScheduler.dispose();
   });
 
+  it("同名默认循环动作在未首帧被同键动作替换后不会反复重派", () => {
+    const identityPlayer = new IdentitySchedulerTestPlayer();
+    const switchSpy = vi.spyOn(identityPlayer, "switchAction");
+    const identityScheduler = new DesktopPetActionScheduler(identityPlayer);
+    const loaded = makeLoadedInstallation();
+
+    identityScheduler.attachLoaded(loaded);
+    expect(switchSpy).toHaveBeenCalledTimes(1);
+
+    expect(
+      identityScheduler.submit(
+        makeRequest({
+          actionKey: "land",
+          source: EventSources.AUTONOMOUS,
+          priority: ActionPriorities.FALL,
+          interrupt: true,
+        }),
+      ),
+    ).toBe("fallback");
+    expect(switchSpy).toHaveBeenCalledTimes(2);
+
+    identityScheduler.notifyActionStarted("idle", "pb-idle-1", "test-command-1");
+    identityScheduler.notifyActionCompleted("idle", "pb-idle-2", "test-command-2");
+
+    expect(switchSpy).toHaveBeenCalledTimes(2);
+    expect(identityScheduler.getCurrent()?.actionKey).toBe("idle");
+    expect(identityScheduler.isCurrentPlaybackStarted()).toBe(true);
+
+    identityScheduler.dispose();
+  });
+
 });

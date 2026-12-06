@@ -60,6 +60,7 @@ class MobilePluginFrameBench {
     if (plugins.isEmpty) throw ArgumentError('at least one plugin cost is required');
     if (baseMicros < 0) throw ArgumentError.value(baseMicros, 'baseMicros', 'base cannot be negative');
     final budget = budgetMicrosFor(refreshHz);
+    final realCount = plugins.where((plugin) => !plugin.pluginId.startsWith('synthetic.')).length;
     final rows = <PluginDropFrameRow>[];
     for (final count in counts) {
       final selected = plugins.take(count).toList(growable: false);
@@ -70,11 +71,11 @@ class MobilePluginFrameBench {
           frameMicros: cost,
           budgetMicros: budget,
           dropped: cost > budget,
-          realPlugins: plugins.length,
+          realPlugins: math.min(count, realCount),
         ),
       );
     }
-    return PluginFrameBenchResult(rows: rows, refreshHz: refreshHz, realPluginsAvailable: plugins.any((plugin) => !plugin.pluginId.startsWith('synthetic')));
+    return PluginFrameBenchResult(rows: rows, refreshHz: refreshHz, realPluginsAvailable: realCount > 0);
   }
 
   static List<PluginFrameCost> synthetic({int count = 10, int buildMicros = 1500, int rasterMicros = 500}) {

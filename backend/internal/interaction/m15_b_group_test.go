@@ -22,11 +22,16 @@ func m15bProposal(t *testing.T, kind, target string) EvolutionProposal {
 }
 
 func m15bSnapshot(target, revision, kind string) CandidateSnapshot {
-	return CandidateSnapshot{
+	snapshot := CandidateSnapshot{
 		Target:   target,
 		Revision: revision,
 		Payload:  map[string]string{"kind": kind, "spec": "spec-" + target},
 	}
+	if kind == EvolutionTargetKindPlugin {
+		snapshot.Payload["manifestJson"] = evolutionTestPluginManifest
+		snapshot.Payload["entryCode"] = `exports.activate = async (ctx) => { ctx.handlers.bindTool("count", async (input) => ({count: input.text.length})); };`
+	}
+	return snapshot
 }
 
 func m15bLineageChain(depth int) []*EvolutionCandidate {
@@ -355,9 +360,10 @@ func TestM15BS05WorkspaceArtifactsIsolated(t *testing.T) {
 		}
 	}
 	files := workspace.Files()
-	if len(files) != len(EvolutionEvolvableTargetKinds) {
-		t.Fatalf("三个 builder 应各产出一个产物: %v", files)
+	if len(files) != 4 {
+		t.Fatalf("策略、Skill 和插件清单及入口应各自生成文件: %v", files)
 	}
+	manifestFound, entryFound := false, false
 	for _, file := range files {
 		if !EvolutionBuildPathAllowed(file) {
 			t.Fatalf("产物越界: %s", file)
@@ -365,6 +371,11 @@ func TestM15BS05WorkspaceArtifactsIsolated(t *testing.T) {
 		if _, ok := workspace.Read(file); !ok {
 			t.Fatalf("产物不可读: %s", file)
 		}
+		manifestFound = manifestFound || strings.HasSuffix(file, "/manifest.json")
+		entryFound = entryFound || strings.HasSuffix(file, "/index.js")
+	}
+	if !manifestFound || !entryFound {
+		t.Fatalf("插件清单或入口缺失: %v", files)
 	}
 }
 

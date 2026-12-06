@@ -3,10 +3,13 @@ package acquisition
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime/debug"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,6 +21,11 @@ var (
 	ErrHarnessOutputBudget      = errors.New("acquisition: harness output budget exceeded")
 	ErrHarnessCallBudget        = errors.New("acquisition: harness call budget exceeded")
 	ErrHarnessCaseInvalid       = errors.New("acquisition: harness case invalid")
+	ErrHarnessStubOutput        = errors.New("acquisition: harness fixed stub output rejected")
+	ErrHarnessConstantOutput    = errors.New("acquisition: harness constant output across distinct inputs")
+	ErrHarnessContractMismatch  = errors.New("acquisition: harness output contract mismatch")
+	ErrHarnessCapabilityUnbound = errors.New("acquisition: harness case capability is not declared by the candidate manifest")
+	ErrHarnessNoFunctionalCase  = errors.New("acquisition: harness requires at least one functional or boundary case")
 )
 
 type HarnessPanicError struct {
@@ -84,6 +92,7 @@ type HarnessCaseResult struct {
 	Kind    HarnessKind
 	Status  HarnessStatus
 	Calls   int
+	Output  []byte
 	Err     error
 	Elapsed time.Duration
 }
@@ -221,6 +230,7 @@ func runContractCase(ctx context.Context, policy HarnessPolicy, testCase Contrac
 		result.Calls = 1
 		out, err := invokeHarnessSafely(cancelCtx, invoker, testCase.Input)
 		if err == nil {
+			result.Output = append([]byte(nil), out...)
 			return fail(fmt.Errorf("%w: case=%q invoker ignored cancellation output=%q", ErrHarnessCaseInvalid, testCase.Name, string(out)))
 		}
 		if !errors.Is(err, context.Canceled) {
@@ -258,6 +268,9 @@ func runContractCase(ctx context.Context, policy HarnessPolicy, testCase Contrac
 		}
 		err = runCtx.Err()
 	}
+	if err == nil {
+		result.Output = append([]byte(nil), out...)
+	}
 	if testCase.Kind == HarnessTimeout {
 		if !timedOut {
 			return fail(fmt.Errorf("%w: case=%q returned before timeout err=%v", ErrHarnessCaseInvalid, testCase.Name, err))
@@ -266,7 +279,7 @@ func runContractCase(ctx context.Context, policy HarnessPolicy, testCase Contrac
 		return result
 	}
 	if timedOut {
-		return fail(fmt.Errorf("%w: case=%q elapsed=%s", ErrHarnessTimeout, testCase.Name, time.Since(started)))
+		return fail(fmt.Errorf("%w: case=%q elapsed=%s: %w", ErrHarnessTimeout, testCase.Name, time.Since(started), runCtx.Err()))
 	}
 	if err != nil {
 		return fail(fmt.Errorf("acquisition: harness case=%q err=%w", testCase.Name, err))
@@ -283,4 +296,372 @@ func runContractCase(ctx context.Context, policy HarnessPolicy, testCase Contrac
 	}
 	result.Status = HarnessPass
 	return result
+}
+
+type OutputContract struct {
+	Type     string
+	Required []string
+	Expected map[string]string
+}
+
+type CandidateContractCase struct {
+	Name              string
+	Kind              HarnessKind
+	Capability        string
+	Input             []byte
+	WantOutput        []byte
+	Output            *OutputContract
+	RequirePermission string
+	Timeout           time.Duration
+	MaxOutputBytes    int
+}
+
+type CandidateContractRequest struct {
+	CandidateID          string
+	DefinitionHash       string
+	Namespace            string
+	Capability           string
+	ManifestCapabilities []string
+	Cases                []CandidateContractCase
+	Policy               HarnessPolicy
+	Invoker              HarnessInvoker
+}
+
+type CandidateExecutionCaseResult struct {
+	Name    string
+	Kind    HarnessKind
+	Status  HarnessStatus
+	Calls   int
+	Output  []byte
+	Err     error
+	Elapsed time.Duration
+}
+
+type CandidateExecutionReceipt struct {
+	CandidateID    string
+	Namespace      string
+	Capability     string
+	DefinitionHash string
+	Generation     int64
+	InstanceID     string
+	VerifierID     string
+	Cases          []CandidateExecutionCaseResult
+	Passed         int
+	Failed         int
+	Calls          int
+	NegativeCases  int
+	NegativePassed int
+	Verdict        HarnessStatus
+	ExecutedAt     time.Time
+}
+
+func (r CandidateExecutionReceipt) PromotionEligible() bool {
+	return r.Verdict == HarnessPass && r.Failed == 0 && r.NegativeCases > 0 && r.NegativePassed == r.NegativeCases
+}
+
+func (r CandidateExecutionReceipt) ExecutionErrors() []error {
+	var errs []error
+	for _, result := range r.Cases {
+		if result.Err != nil {
+			errs = append(errs, result.Err)
+		}
+	}
+	return errs
+}
+
+var harnessStubOutputTokens = map[string]bool{
+	"verified": true,
+	"ok":       true,
+	"success":  true,
+	"pass":     true,
+	"true":     true,
+	"yes":      true,
+	"done":     true,
+}
+
+type candidateContractMeta struct {
+	kind     HarnessKind
+	input    []byte
+	contract *OutputContract
+}
+
+type candidatePassedCase struct {
+	resultIndex int
+	input       []byte
+	output      []byte
+}
+
+func RunCandidateContractSuite(ctx context.Context, req CandidateContractRequest) (CandidateExecutionReceipt, error) {
+	receipt := CandidateExecutionReceipt{
+		CandidateID: strings.TrimSpace(req.CandidateID),
+		Namespace:   strings.TrimSpace(req.Namespace),
+		Capability:  strings.TrimSpace(req.Capability),
+		VerifierID:  "acquisition.candidate-contract-suite",
+		Verdict:     HarnessFail,
+		ExecutedAt:  time.Now().UTC(),
+	}
+	cases, meta, err := translateCandidateContractCases(&req)
+	if err != nil {
+		return receipt, err
+	}
+	report := RunContractSuite(ctx, req.Policy, cases, req.Invoker)
+	report = applyCandidateContractChecks(report, meta)
+	receipt.Cases = make([]CandidateExecutionCaseResult, 0, len(report.Results))
+	var caseErrors []error
+	for _, result := range report.Results {
+		receipt.Cases = append(receipt.Cases, CandidateExecutionCaseResult{
+			Name:    result.Name,
+			Kind:    result.Kind,
+			Status:  result.Status,
+			Calls:   result.Calls,
+			Output:  append([]byte(nil), result.Output...),
+			Err:     result.Err,
+			Elapsed: result.Elapsed,
+		})
+		if result.Err != nil {
+			caseErrors = append(caseErrors, result.Err)
+		}
+		if result.Kind == HarnessNegativePermission {
+			receipt.NegativeCases++
+			if result.Status == HarnessPass {
+				receipt.NegativePassed++
+			}
+		}
+	}
+	receipt.Passed = report.Passed
+	receipt.Failed = report.Failed
+	receipt.Calls = report.Calls
+	receipt.Verdict = report.Verdict
+	if len(caseErrors) > 0 {
+		return receipt, fmt.Errorf("acquisition: candidate contract suite failed cases=%v: %w", report.Failures(), errors.Join(caseErrors...))
+	}
+	return receipt, nil
+}
+
+func translateCandidateContractCases(req *CandidateContractRequest) ([]ContractCase, map[string]candidateContractMeta, error) {
+	capability := strings.TrimSpace(req.Capability)
+	if capability == "" {
+		return nil, nil, fmt.Errorf("%w: capability is required", ErrHarnessCaseInvalid)
+	}
+	if len(req.ManifestCapabilities) > 0 && !containsHarnessCapability(req.ManifestCapabilities, capability) {
+		return nil, nil, fmt.Errorf("%w: capability=%q manifest=%v", ErrHarnessCapabilityUnbound, capability, req.ManifestCapabilities)
+	}
+	if len(req.Cases) == 0 {
+		return nil, nil, fmt.Errorf("%w: at least one case is required", ErrHarnessCaseInvalid)
+	}
+	cases := make([]ContractCase, 0, len(req.Cases))
+	meta := make(map[string]candidateContractMeta, len(req.Cases))
+	functional := 0
+	var violations []error
+	for _, testCase := range req.Cases {
+		kind := testCase.Kind
+		if kind == "" {
+			kind = HarnessFunctional
+		}
+		caseCapability := strings.TrimSpace(testCase.Capability)
+		if caseCapability == "" {
+			caseCapability = capability
+		}
+		if caseCapability != capability {
+			violations = append(violations, fmt.Errorf("%w: case=%q capability=%q suite=%q", ErrHarnessCapabilityUnbound, testCase.Name, caseCapability, capability))
+		}
+		if kind == HarnessFunctional || kind == HarnessBoundary {
+			functional++
+			if testCase.WantOutput == nil && testCase.Output == nil {
+				violations = append(violations, fmt.Errorf("%w: case=%q functional case requires WantOutput or Output contract", ErrHarnessCaseInvalid, testCase.Name))
+			}
+		}
+		cases = append(cases, ContractCase{
+			Name:              testCase.Name,
+			Kind:              kind,
+			Input:             testCase.Input,
+			WantOutput:        testCase.WantOutput,
+			RequirePermission: testCase.RequirePermission,
+			Timeout:           testCase.Timeout,
+			MaxOutputBytes:    testCase.MaxOutputBytes,
+		})
+		meta[testCase.Name] = candidateContractMeta{kind: kind, input: testCase.Input, contract: testCase.Output}
+	}
+	if functional == 0 {
+		violations = append(violations, fmt.Errorf("%w: cases=%d", ErrHarnessNoFunctionalCase, len(req.Cases)))
+	}
+	if len(violations) > 0 {
+		return nil, nil, errors.Join(violations...)
+	}
+	return cases, meta, nil
+}
+
+func containsHarnessCapability(capabilities []string, capability string) bool {
+	for _, item := range capabilities {
+		if strings.TrimSpace(item) == capability {
+			return true
+		}
+	}
+	return false
+}
+
+func applyCandidateContractChecks(report HarnessReport, meta map[string]candidateContractMeta) HarnessReport {
+	passed := make([]candidatePassedCase, 0, len(report.Results))
+	for index := range report.Results {
+		result := &report.Results[index]
+		caseMeta, ok := meta[result.Name]
+		if !ok || (caseMeta.kind != HarnessFunctional && caseMeta.kind != HarnessBoundary) {
+			continue
+		}
+		if result.Status == HarnessPass && caseMeta.contract != nil {
+			if err := validateHarnessOutputContract(result.Name, result.Output, caseMeta.contract); err != nil {
+				result.Status = HarnessFail
+				result.Err = err
+			}
+		}
+		if result.Status != HarnessPass {
+			continue
+		}
+		if harnessStubOutputTokens[normalizeHarnessOutputToken(result.Output)] {
+			result.Status = HarnessFail
+			result.Err = fmt.Errorf("%w: case=%q output=%q", ErrHarnessStubOutput, result.Name, string(result.Output))
+			continue
+		}
+		passed = append(passed, candidatePassedCase{
+			resultIndex: index,
+			input:       append([]byte(nil), caseMeta.input...),
+			output:      append([]byte(nil), result.Output...),
+		})
+	}
+	grouped := make(map[string][]int)
+	for index, item := range passed {
+		key := string(item.output)
+		grouped[key] = append(grouped[key], index)
+	}
+	for _, indexes := range grouped {
+		if len(indexes) < 2 {
+			continue
+		}
+		distinctInputs := make(map[string]bool, len(indexes))
+		for _, index := range indexes {
+			distinctInputs[string(passed[index].input)] = true
+		}
+		if len(distinctInputs) <= 1 {
+			continue
+		}
+		for _, index := range indexes {
+			result := &report.Results[passed[index].resultIndex]
+			result.Status = HarnessFail
+			result.Err = fmt.Errorf("%w: case=%q identical output across %d distinct inputs", ErrHarnessConstantOutput, result.Name, len(distinctInputs))
+		}
+	}
+	report.Passed = 0
+	report.Failed = 0
+	for _, result := range report.Results {
+		if result.Status == HarnessPass {
+			report.Passed++
+		} else {
+			report.Failed++
+		}
+	}
+	if len(report.Results) > 0 && report.Failed == 0 {
+		report.Verdict = HarnessPass
+	} else {
+		report.Verdict = HarnessFail
+	}
+	return report
+}
+
+func normalizeHarnessOutputToken(out []byte) string {
+	token := strings.TrimSpace(string(out))
+	if len(token) >= 2 && strings.HasPrefix(token, `"`) && strings.HasSuffix(token, `"`) {
+		var decoded string
+		if err := json.Unmarshal([]byte(token), &decoded); err == nil {
+			token = decoded
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(token))
+}
+
+func harnessJSONTypeName(value any) string {
+	switch value.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return "boolean"
+	case float64:
+		return "number"
+	case string:
+		return "string"
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	}
+	return "unknown"
+}
+
+func harnessOutputPath(root any, path string) (any, bool) {
+	current := root
+	for _, part := range strings.Split(path, ".") {
+		object, ok := current.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		current, ok = object[part]
+		if !ok {
+			return nil, false
+		}
+	}
+	return current, true
+}
+
+func harnessScalarString(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return "null"
+	case string:
+		return typed
+	case bool:
+		if typed {
+			return "true"
+		}
+		return "false"
+	case float64:
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	default:
+		encoded, err := json.Marshal(typed)
+		if err != nil {
+			return fmt.Sprintf("%v", typed)
+		}
+		return string(encoded)
+	}
+}
+
+func validateHarnessOutputContract(caseName string, out []byte, contract *OutputContract) error {
+	trimmed := bytes.TrimSpace(out)
+	if len(trimmed) == 0 {
+		return fmt.Errorf("%w: case=%q output is empty", ErrHarnessContractMismatch, caseName)
+	}
+	var decoded any
+	if err := json.Unmarshal(trimmed, &decoded); err != nil {
+		return fmt.Errorf("%w: case=%q output is not valid JSON: %w", ErrHarnessContractMismatch, caseName, err)
+	}
+	actualType := harnessJSONTypeName(decoded)
+	if contract.Type != "" && !strings.EqualFold(contract.Type, actualType) {
+		return fmt.Errorf("%w: case=%q type got=%s want=%s", ErrHarnessContractMismatch, caseName, actualType, contract.Type)
+	}
+	if object, ok := decoded.(map[string]any); ok {
+		for _, field := range contract.Required {
+			if _, exists := object[field]; !exists {
+				return fmt.Errorf("%w: case=%q missing required field=%q", ErrHarnessContractMismatch, caseName, field)
+			}
+		}
+	}
+	for field, want := range contract.Expected {
+		got, exists := harnessOutputPath(decoded, field)
+		if !exists {
+			return fmt.Errorf("%w: case=%q expected field=%q missing", ErrHarnessContractMismatch, caseName, field)
+		}
+		gotValue := harnessScalarString(got)
+		if gotValue != want {
+			return fmt.Errorf("%w: case=%q field=%q got=%q want=%q", ErrHarnessContractMismatch, caseName, field, gotValue, want)
+		}
+	}
+	return nil
 }

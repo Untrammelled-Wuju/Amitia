@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"github.com/u-ai/backend/internal/agent/tool"
 	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/internal/chat"
+	"github.com/u-ai/backend/internal/continuity"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/extension/kernel/builtin"
@@ -61,7 +63,7 @@ func (r *serverRSIControlToolRunner) ExecuteRSIControlTool(ctx context.Context, 
 	case builtin.ExtensionManageToolName:
 		return r.handleExtensionManage(ctx, args)
 	case builtin.ContinuityManageToolName:
-		return r.handleContinuityManage(ctx, execCtx, actor, args)
+		return r.handleContinuityManage(ctx, execCtx, actor, args, "")
 	case builtin.RSIStatusToolName:
 		return r.handleRSIStatus(ctx, actor)
 	case builtin.RSIGoalCreateToolName:
@@ -339,10 +341,7 @@ func (r *serverRSIControlToolRunner) handleExtensionManage(ctx context.Context, 
 	}
 }
 
-func (r *serverRSIControlToolRunner) handleContinuityManage(ctx context.Context, execCtx tool.ToolExecutionContext, actor *auth.ActorContext, args map[string]interface{}) (map[string]interface{}, error) {
-	if r.services.OwnedBusiness == nil {
-		return nil, errors.New("continuity owner engine unavailable")
-	}
+func (r *serverRSIControlToolRunner) continuityRequest(ctx context.Context, execCtx tool.ToolExecutionContext, actor *auth.ActorContext, requestID string) business.Request {
 	coreID := r.coreID
 	if coreID == "" {
 		coreID = actor.SpaceID.String()
@@ -351,15 +350,25 @@ func (r *serverRSIControlToolRunner) handleContinuityManage(ctx context.Context,
 	if scope, hasScope := coordination.FromContext(ctx); hasScope && strings.TrimSpace(scope.TargetDeviceID) != "" {
 		targetDeviceID = strings.TrimSpace(scope.TargetDeviceID)
 	}
-	req := business.Request{
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
+	return business.Request{
 		SpaceID:        actor.SpaceID.String(),
 		DeviceID:       actor.DeviceID.String(),
 		TargetDeviceID: targetDeviceID,
 		CoreID:         coreID,
 		RoleID:         execCtx.CharacterID,
 		ConversationID: execCtx.ConversationID,
-		RequestID:      uuid.NewString(),
+		RequestID:      requestID,
 	}
+}
+
+func (r *serverRSIControlToolRunner) handleContinuityManage(ctx context.Context, execCtx tool.ToolExecutionContext, actor *auth.ActorContext, args map[string]interface{}, requestID string) (map[string]interface{}, error) {
+	if r.services.OwnedBusiness == nil {
+		return nil, errors.New("continuity owner engine unavailable")
+	}
+	req := r.continuityRequest(ctx, execCtx, actor, requestID)
 	action := strings.ToLower(argString(args, "action"))
 	switch action {
 	case "list":
@@ -439,13 +448,17 @@ func (r *serverRSIControlToolRunner) handleContinuityManage(ctx context.Context,
 		if err != nil {
 			return nil, err
 		}
-		return map[string]interface{}{
+		result := map[string]interface{}{
 			"action":   action,
 			"id":       doc.Thread.ID,
 			"status":   string(doc.Thread.Status),
 			"revision": doc.Thread.Revision,
 			"versions": ack.Versions,
-		}, nil
+		}
+		if doc.Lease != nil {
+			result["leaseState"] = doc.Lease.State
+		}
+		return result, nil
 	default:
 		return nil, fmt.Errorf("unsupported continuity action: %s", action)
 	}
@@ -455,12 +468,16 @@ func (r *serverRSIControlToolRunner) handleRSIStatus(ctx context.Context, actor 
 	if r.services.RSIRuntime == nil {
 		return nil, errors.New("rsi runtime unavailable")
 	}
-	status := r.services.RSIRuntime.Status()
+	status, err := r.services.RSIRuntime.Status(ctx, actor.SpaceID.String())
+	if err != nil {
+		return nil, err
+	}
 	goals, err := r.services.EvolutionStore.ListGoals(ctx, actor.SpaceID.String(), "", 50, 0)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]interface{}{
+		"scopeLimitations":   status.ScopeLimitations,
 		"ready":              status.Ready,
 		"championRevision":   status.ChampionRevision,
 		"champions":          status.Champions,
@@ -537,7 +554,7 @@ func (r *serverRSIControlToolRunner) handleRSIGoalControl(ctx context.Context, a
 		if err != nil {
 			return nil, err
 		}
-		if goal.SpaceID != "" && goal.SpaceID != actor.SpaceID.String() {
+		if goal.SpaceID != actor.SpaceID.String() {
 			return nil, errors.New("goal does not belong to authenticated space")
 		}
 		return map[string]interface{}{"action": "inspect", "goal": goal}, nil
@@ -545,28 +562,146 @@ func (r *serverRSIControlToolRunner) handleRSIGoalControl(ctx context.Context, a
 		if goalID == "" {
 			return nil, fmt.Errorf("goalId is required for %s", action)
 		}
+		if r.services.RSIRuntime == nil || r.services.RSIRuntime.CampaignRunner() == nil {
+			return nil, errors.New("goal campaign runner unavailable")
+		}
+		campaignRunner := r.services.RSIRuntime.CampaignRunner()
+		campaignRunner.goalMu.Lock()
+		defer campaignRunner.goalMu.Unlock()
 		goal, err := r.services.EvolutionStore.GetGoal(ctx, goalID)
 		if err != nil {
 			return nil, err
 		}
-		if goal.SpaceID != "" && goal.SpaceID != actor.SpaceID.String() {
+		if goal.SpaceID != actor.SpaceID.String() {
 			return nil, errors.New("goal does not belong to authenticated space")
 		}
 		expectedRev, ok := argInt64(args, "expectedRevision")
 		if !ok {
 			expectedRev = goal.Revision
 		}
+		if expectedRev != goal.Revision {
+			return nil, fmt.Errorf("%w: goal revision expected %d actual %d", interaction.ErrEvolutionVersion, expectedRev, goal.Revision)
+		}
 		nextState := interaction.EvolutionProposed
 		if action == "pause" {
-			nextState = interaction.EvolutionRejected
+			if goal.Status != interaction.EvolutionProposed {
+				return nil, fmt.Errorf("cannot pause goal in state %s", goal.Status)
+			}
+			nextState = interaction.EvolutionGoalPaused
 		} else if action == "cancel" {
+			if goal.Status != interaction.EvolutionProposed && goal.Status != interaction.EvolutionGoalPaused {
+				return nil, fmt.Errorf("cannot cancel goal in state %s", goal.Status)
+			}
 			nextState = interaction.EvolutionAbandoned
+		} else if goal.Status != interaction.EvolutionGoalPaused {
+			return nil, fmt.Errorf("cannot resume goal in state %s", goal.Status)
 		}
-		updated, err := r.services.EvolutionStore.UpdateGoalStatusCAS(ctx, goalID, expectedRev, nextState)
+		threadID := ""
+		for _, ref := range goal.EvidenceRefs {
+			if strings.HasPrefix(ref, "continuity:") {
+				id := strings.TrimSpace(strings.TrimPrefix(ref, "continuity:"))
+				if id == "" || threadID != "" && threadID != id {
+					return nil, errors.New("goal continuity reference is invalid or ambiguous")
+				}
+				threadID = id
+			}
+		}
+		if threadID == "" || strings.TrimSpace(goal.CharacterID) == "" {
+			return nil, errors.New("goal has no verified continuity and character binding")
+		}
+		for offset := 0; ; offset += 200 {
+			goals, listErr := r.services.EvolutionStore.ListGoals(ctx, actor.SpaceID.String(), "", 200, offset)
+			if listErr != nil {
+				return nil, listErr
+			}
+			for _, other := range goals {
+				if other.ID == goal.ID || interaction.EvolutionStateTerminal(other.Status) {
+					continue
+				}
+				for _, ref := range other.EvidenceRefs {
+					if ref == "continuity:"+threadID {
+						return nil, fmt.Errorf("continuity is shared with another active goal %s", other.ID)
+					}
+				}
+			}
+			if len(goals) < 200 {
+				break
+			}
+		}
+		if r.services.OwnedBusiness == nil {
+			return nil, errors.New("continuity owner engine unavailable")
+		}
+		execution := tool.ToolExecutionContext{CharacterID: goal.CharacterID, ConversationID: goal.ConversationID}
+		before, _, err := r.services.OwnedBusiness.Continuity(ctx, r.continuityRequest(ctx, execution, actor, ""), business.ContinuityMutation{ID: threadID, Action: "read"})
 		if err != nil {
 			return nil, err
 		}
-		return map[string]interface{}{"action": action, "goal": updated}, nil
+		if before.ReadOnly || before.PausedReason != "" || before.Lease != nil && before.Lease.State == "unknown" {
+			return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity state requires reconciliation: status=%s reason=%s", before.Thread.Status, before.PausedReason)}
+		}
+		operationHash := sha256.Sum256([]byte(fmt.Sprintf("%q|%q|%q|%q|%d", actor.SpaceID.String(), actor.DeviceID.String(), goal.ID, action, expectedRev)))
+		operationID := fmt.Sprintf("rsi-goal-%x", operationHash)
+		expectedStatus := continuity.ThreadStatusPaused
+		if action == "resume" {
+			expectedStatus = continuity.ThreadStatusActive
+		} else if action == "cancel" {
+			expectedStatus = continuity.ThreadStatusCancelled
+		}
+		matched := false
+		for index, event := range before.Events {
+			if event.RequestID != operationID {
+				continue
+			}
+			if event.EventType != action || index != len(before.Events)-1 {
+				return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity operation %s was followed by another event", operationID)}
+			}
+			matched = true
+		}
+		campaigns, err := campaignRunner.controlGoalCampaigns(ctx, goal.ID, actor.SpaceID.String(), action)
+		if err != nil {
+			return nil, unknownControlOutcomeError{err: err}
+		}
+		var continuityResult map[string]interface{}
+		if matched {
+			if before.Thread.Status != expectedStatus {
+				return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity event status mismatch: event=%s status=%s", action, before.Thread.Status)}
+			}
+			continuityResult = map[string]interface{}{"action": action, "id": threadID, "status": string(before.Thread.Status), "revision": before.Thread.Revision, "reconciled": true}
+		} else {
+			if before.Thread.Status == expectedStatus || before.Thread.Status.IsTerminal() || action == "resume" && before.Thread.Status != continuity.ThreadStatusPaused {
+				return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity status=%s does not prove this %s operation", before.Thread.Status, action)}
+			}
+			continuityResult, err = r.handleContinuityManage(ctx, execution, actor, map[string]interface{}{"action": action, "id": threadID}, operationID)
+			if err != nil {
+				return nil, unknownControlOutcomeError{err: fmt.Errorf("campaign control may have succeeded before continuity %s failed: %w", action, err)}
+			}
+		}
+		updated, err := r.services.EvolutionStore.UpdateGoalStatusCAS(ctx, goalID, expectedRev, nextState)
+		if err != nil {
+			return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity %s succeeded but goal update failed: %w", action, err)}
+		}
+		if continuityResult["leaseState"] == "unknown" {
+			return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity %s recorded but interrupted execution outcome is unknown", action)}
+		}
+		readback, err := r.handleContinuityManage(ctx, execution, actor, map[string]interface{}{"action": "read", "id": threadID}, "")
+		if err != nil {
+			return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity %s readback failed: %w", action, err)}
+		}
+		thread, ok := readback["thread"].(continuity.Thread)
+		revision, revisionOK := continuityResult["revision"].(int64)
+		if !ok || !revisionOK || thread.ID != threadID || thread.Revision != revision || thread.Status != expectedStatus {
+			return nil, unknownControlOutcomeError{err: fmt.Errorf("continuity %s readback mismatch: expected id=%s revision=%v status=%s, got %+v", action, threadID, continuityResult["revision"], expectedStatus, readback["thread"])}
+		}
+		for _, campaign := range campaigns {
+			var live RSICampaignRecord
+			if err := campaignRunner.db.WithContext(ctx).Where("id = ? AND space_id = ? AND goal_id = ?", campaign.ID, goal.SpaceID, goal.ID).Take(&live).Error; err != nil {
+				return nil, unknownControlOutcomeError{err: fmt.Errorf("campaign %s readback failed: %w", campaign.ID, err)}
+			}
+			if live.Status != campaign.Status || live.Revision != campaign.Revision {
+				return nil, unknownControlOutcomeError{err: fmt.Errorf("campaign %s changed during goal control: expected status=%s revision=%d, actual status=%s revision=%d", campaign.ID, campaign.Status, campaign.Revision, live.Status, live.Revision)}
+			}
+		}
+		return map[string]interface{}{"action": action, "goal": updated, "continuity": continuityResult, "campaigns": campaigns}, nil
 	default:
 		return nil, fmt.Errorf("unsupported rsi goal action: %s", action)
 	}

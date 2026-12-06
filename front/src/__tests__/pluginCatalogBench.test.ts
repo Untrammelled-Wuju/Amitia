@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   SLO,
+  type BenchPlugin,
   buildPlugins,
   descriptorsOf,
   measureCatalog,
@@ -12,6 +13,32 @@ import {
   runBenchSuite,
 } from "../ui-runtime/pluginCatalogBench";
 import { PluginListChannel } from "../ui-runtime/pluginListWindow";
+
+function collectRealPlugins(root: string): BenchPlugin[] {
+  const found = new Map<string, BenchPlugin>();
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!entry.name.endsWith(".amitiax")) continue;
+      const baseId = entry.name.replace(/-\d+(?:\.\d+)*\.amitiax$/, "");
+      if (!found.has(baseId)) {
+        found.set(baseId, {
+          pluginId: baseId,
+          providerId: `${baseId}.provider`,
+          extensionId: baseId,
+          entryType: baseId.includes("channel") ? "schema_renderer" : "web_module",
+          route: `/extension/${baseId}`,
+        });
+      }
+    }
+  };
+  walk(root);
+  return Array.from(found.values());
+}
 
 describe("插件规模基准", () => {
   it("100/1000/2000 fixture 规模正确", () => {
@@ -103,22 +130,29 @@ describe("插件规模基准", () => {
   });
 
   it("基准报告同时记录 SLO 与真实插件阻塞", () => {
-    const report = runBenchSuite();
-    expect(report.environment).toBe("node-simulated");
-    expect(report.catalog.map((entry) => entry.count)).toEqual([0, 100, 1000, 2000]);
-    expect(report.slo.noImports).toBe(true);
-    expect(report.slo.slice).toBe(true);
-    expect(report.slo.fanout).toBe(true);
-    expect(report.slo.longTaskFree).toBe(true);
-    expect(report.realPlugins).toEqual({ observed: 4, required: [1, 3, 5, 10], blocked: [5, 10] });
+    const emptyReport = runBenchSuite();
+    expect(emptyReport.environment).toBe("node-simulated");
+    expect(emptyReport.catalog.map((entry) => entry.count)).toEqual([0, 100, 1000, 2000]);
+    expect(emptyReport.slo.noImports).toBe(true);
+    expect(emptyReport.slo.slice).toBe(true);
+    expect(emptyReport.slo.fanout).toBe(true);
+    expect(emptyReport.slo.longTaskFree).toBe(true);
+    expect(emptyReport.realPlugins).toEqual({ observed: 0, required: [1, 3, 5, 10], blocked: [1, 3, 5, 10] });
+
+    const realPlugins = collectRealPlugins(resolve(process.cwd(), "..", "plugin"));
+    const report = runBenchSuite([0, 100, 1000, 2000], { realPlugins });
+    expect(report.realPlugins.observed).toBe(realPlugins.length);
+    expect(report.realPlugins.blocked).toEqual([1, 3, 5, 10].filter((n) => n > realPlugins.length));
   });
 
   it("基准结果落盘为可审计工件", () => {
-    const report = runBenchSuite();
+    const realPlugins = collectRealPlugins(resolve(process.cwd(), "..", "plugin"));
+    const report = runBenchSuite([0, 100, 1000, 2000], { realPlugins });
     const target = resolve(process.cwd(), "..", "artifacts", "rsi", "m10-s07");
     mkdirSync(target, { recursive: true });
     writeFileSync(resolve(target, "bench.json"), `${JSON.stringify(report, null, 2)}\n`);
     expect(report.catalog).toHaveLength(4);
     expect(report.navigation).toHaveLength(4);
+    expect(report.realPlugins.observed).toBeGreaterThanOrEqual(5);
   });
 });

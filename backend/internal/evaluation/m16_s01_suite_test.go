@@ -9,9 +9,9 @@ import (
 
 func m16Suite() BenchmarkSuite {
 	return BenchmarkSuite{
-		ID:      "suite-knowledge",
-		Version: "v1",
-		Domain:  "knowledge",
+		ID:        "suite-knowledge",
+		Version:   "v1",
+		Domain:    "knowledge",
 		CaseCount: 12,
 		Conditions: TrialConditions{
 			ConfigHash:        "cfg-1",

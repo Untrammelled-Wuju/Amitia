@@ -27,6 +27,7 @@ type Revision struct {
 	WorkspaceID     WorkspaceID
 	ManifestHash    string
 	SourceHash      string
+	ArtifactHash    string
 	BuiltAt         time.Time
 	BuildDurationMs int64
 	ArtifactPath    string
@@ -137,6 +138,13 @@ func (p *RebuildPipeline) Build(ctx context.Context, id WorkspaceID, opts BuildO
 		Status:      RevisionStatusBuilding,
 		BuiltAt:     start,
 	}
+	failBuild := func(code, file string, err error) (*Revision, error) {
+		rev.Status = RevisionStatusFailed
+		rev.Errors = append(rev.Errors, BuildError{File: file, Message: err.Error(), Code: code})
+		rev.BuildDurationMs = time.Since(start).Milliseconds()
+		p.commitRevision(id, rev)
+		return &rev, fmt.Errorf("%w: %w", ErrBuildFailed, err)
+	}
 
 	manifestHash, err := hashFile(ws.ManifestPath)
 	if err != nil {
@@ -147,11 +155,35 @@ func (p *RebuildPipeline) Build(ctx context.Context, id WorkspaceID, opts BuildO
 			Code:    "manifest_hash_failed",
 		})
 		p.commitRevision(id, rev)
-		return &rev, fmt.Errorf("%w: %v", ErrBuildFailed, err)
+		return &rev, fmt.Errorf("%w: manifest hash: %w", ErrBuildFailed, err)
 	}
 	rev.ManifestHash = manifestHash
 
-	sourceHash, sourceFiles, err := hashSourceTree(ws.PathReference)
+	if opts.OutDir == "" {
+		opts.OutDir = filepath.Join(ws.PathReference, "dist")
+	}
+	rootAbs, err := resolveBuildPath(ws.PathReference)
+	if err != nil {
+		return failBuild("workspace_path_invalid", ws.PathReference, fmt.Errorf("resolve workspace path: %w", err))
+	}
+	outAbs, err := resolveBuildPath(opts.OutDir)
+	if err != nil {
+		return failBuild("output_path_invalid", opts.OutDir, fmt.Errorf("resolve output path: %w", err))
+	}
+	if rel, err := filepath.Rel(outAbs, rootAbs); err != nil {
+		return failBuild("output_path_invalid", outAbs, fmt.Errorf("compare output path: %w", err))
+	} else if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+		return failBuild("output_path_invalid", outAbs, fmt.Errorf("output path %q contains workspace %q", outAbs, rootAbs))
+	}
+	if rel, err := filepath.Rel(rootAbs, outAbs); err != nil {
+		return failBuild("output_path_invalid", outAbs, fmt.Errorf("compare output path: %w", err))
+	} else if rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		first := strings.Split(rel, string(filepath.Separator))[0]
+		if first != "dist" && !strings.HasPrefix(first, "dist-candidate-") {
+			return failBuild("output_path_invalid", outAbs, fmt.Errorf("output path %q overlaps workspace source", outAbs))
+		}
+	}
+	sourceHash, sourceFiles, err := hashSourceTree(rootAbs, outAbs)
 	if err != nil {
 		rev.Status = RevisionStatusFailed
 		rev.Errors = append(rev.Errors, BuildError{
@@ -159,7 +191,7 @@ func (p *RebuildPipeline) Build(ctx context.Context, id WorkspaceID, opts BuildO
 			Code:    "source_hash_failed",
 		})
 		p.commitRevision(id, rev)
-		return &rev, fmt.Errorf("%w: %v", ErrBuildFailed, err)
+		return &rev, fmt.Errorf("%w: hash source tree: %w", ErrBuildFailed, err)
 	}
 	if len(sourceFiles) == 0 {
 		rev.Status = RevisionStatusFailed
@@ -172,9 +204,7 @@ func (p *RebuildPipeline) Build(ctx context.Context, id WorkspaceID, opts BuildO
 	}
 	rev.SourceHash = sourceHash
 
-	if opts.OutDir == "" {
-		opts.OutDir = filepath.Join(ws.PathReference, "dist")
-	}
+	opts.OutDir = outAbs
 	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
 		rev.Status = RevisionStatusFailed
 		rev.Errors = append(rev.Errors, BuildError{
@@ -183,26 +213,50 @@ func (p *RebuildPipeline) Build(ctx context.Context, id WorkspaceID, opts BuildO
 			Code:    "out_dir_create_failed",
 		})
 		p.commitRevision(id, rev)
-		return &rev, fmt.Errorf("%w: %v", ErrBuildFailed, err)
+		return &rev, fmt.Errorf("%w: create output directory: %w", ErrBuildFailed, err)
 	}
 
 	for _, src := range sourceFiles {
-		if err := copySourceToDist(src, opts.OutDir); err != nil {
-			rev.Warnings = append(rev.Warnings, fmt.Sprintf("copy failed for %s: %v", src, err))
+		if err := ctx.Err(); err != nil {
+			rev.ArtifactPath = opts.OutDir
+			return failBuild("source_copy_canceled", src, err)
+		}
+		if err := copySourceToDist(rootAbs, src, opts.OutDir); err != nil {
+			rev.Status = RevisionStatusFailed
+			rev.Errors = append(rev.Errors, BuildError{File: src, Message: err.Error(), Code: "source_copy_failed"})
+			rev.BuildDurationMs = time.Since(start).Milliseconds()
+			rev.ArtifactPath = opts.OutDir
+			p.commitRevision(id, rev)
+			return &rev, fmt.Errorf("%w: copy source %s: %w", ErrBuildFailed, src, err)
 		}
 	}
+	artifactHash, _, err := hashSourceTree(opts.OutDir, "")
+	if err != nil {
+		rev.ArtifactPath = opts.OutDir
+		return failBuild("artifact_hash_failed", opts.OutDir, fmt.Errorf("hash candidate artifact: %w", err))
+	}
+	if artifactHash != sourceHash {
+		rev.ArtifactPath = opts.OutDir
+		return failBuild("artifact_hash_mismatch", opts.OutDir, fmt.Errorf("candidate artifact hash mismatch: source=%s artifact=%s", sourceHash, artifactHash))
+	}
 
-	tsErrors := p.compileTypeScript(ctx, ws.PathReference, opts.OutDir)
-	if len(tsErrors) > 0 {
+	tsErrors, compileErr := p.compileTypeScript(ctx, ws.PathReference, opts.OutDir)
+	if compileErr != nil {
 		rev.Errors = append(rev.Errors, tsErrors...)
 		rev.Status = RevisionStatusFailed
 		rev.BuildDurationMs = time.Since(start).Milliseconds()
 		rev.ArtifactPath = opts.OutDir
 		p.commitRevision(id, rev)
-		return &rev, fmt.Errorf("%w: typescript compilation produced %d errors", ErrBuildFailed, len(tsErrors))
+		return &rev, fmt.Errorf("%w: typescript compilation: %w", ErrBuildFailed, compileErr)
+	}
+	finalHash, err := HashBuildArtifact(ctx, opts.OutDir)
+	if err != nil {
+		rev.ArtifactPath = opts.OutDir
+		return failBuild("final_artifact_hash_failed", opts.OutDir, err)
 	}
 
 	rev.ArtifactPath = opts.OutDir
+	rev.ArtifactHash = finalHash
 	rev.BuildDurationMs = time.Since(start).Milliseconds()
 	rev.Status = RevisionStatusSucceeded
 
@@ -227,10 +281,13 @@ func (p *RebuildPipeline) BuildCandidate(ctx context.Context, id WorkspaceID, op
 	return p.Build(ctx, id, opts)
 }
 
-func (p *RebuildPipeline) compileTypeScript(ctx context.Context, workspacePath, outputPath string) []BuildError {
+func (p *RebuildPipeline) compileTypeScript(ctx context.Context, workspacePath, outputPath string) ([]BuildError, error) {
 	tsconfig := filepath.Join(workspacePath, "tsconfig.json")
 	if _, err := os.Stat(tsconfig); err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return []BuildError{{File: tsconfig, Message: err.Error(), Code: "typescript_config_stat_failed"}}, fmt.Errorf("stat typescript config: %w", err)
 	}
 
 	p.mu.Lock()
@@ -245,23 +302,28 @@ func (p *RebuildPipeline) compileTypeScript(ctx context.Context, workspacePath, 
 		}
 		tsc = ""
 		for _, cand := range candidates {
-			if info, err := os.Stat(cand); err == nil && !info.IsDir() && isTSCJSFile(cand) {
+			info, err := os.Stat(cand)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return []BuildError{{File: cand, Message: err.Error(), Code: "typescript_compiler_stat_failed"}}, fmt.Errorf("stat typescript compiler: %w", err)
+			}
+			if err == nil && !info.IsDir() && isTSCJSFile(cand) {
 				tsc = cand
 				break
 			}
 		}
 		if tsc == "" {
+			err := errors.New("TypeScript compiler not found in workspace")
 			return []BuildError{{
 				Message: "TypeScript compiler not found in workspace",
 				Code:    "typescript_compiler_not_found",
-			}}
+			}}, err
 		}
 	} else {
 		if err := validateTSCPath(tsc); err != nil {
 			return []BuildError{{
 				Message: err.Error(),
 				Code:    "typescript_compiler_invalid",
-			}}
+			}}, err
 		}
 	}
 
@@ -270,7 +332,7 @@ func (p *RebuildPipeline) compileTypeScript(ctx context.Context, workspacePath, 
 		return []BuildError{{
 			Message: fmt.Sprintf("node environment unavailable: %v", err),
 			Code:    "node_environment_unavailable",
-		}}
+		}}, fmt.Errorf("node environment unavailable: %w", err)
 	}
 
 	args := []string{tsc, "--project", workspacePath, "--outDir", outputPath, "--sourceMap"}
@@ -282,15 +344,16 @@ func (p *RebuildPipeline) compileTypeScript(ctx context.Context, workspacePath, 
 	runErr := cmd.Run()
 	out := combined.String()
 	if runErr != nil {
-		if errs := parseTSCErrors(out); len(errs) > 0 {
-			return errs
+		errs := parseTSCErrors(out)
+		if len(errs) == 0 {
+			errs = []BuildError{{Message: fmt.Sprintf("tsc invocation failed: %v; output: %s", runErr, out), Code: "tsc_invoke_failed"}}
 		}
-		return []BuildError{{
-			Message: fmt.Sprintf("tsc invocation failed: %v; output: %s", runErr, strings.TrimSpace(out)),
-			Code:    "tsc_invoke_failed",
-		}}
+		return errs, fmt.Errorf("tsc invocation failed: %w; output: %s", runErr, out)
 	}
-	return parseTSCErrors(out)
+	if errs := parseTSCErrors(out); len(errs) > 0 {
+		return errs, fmt.Errorf("tsc reported diagnostics: %s", out)
+	}
+	return nil, nil
 }
 
 func isTSCJSFile(path string) bool {
@@ -363,10 +426,22 @@ func (p *RebuildPipeline) commitRevision(id WorkspaceID, rev Revision) {
 	p.history[id] = history
 }
 
-func (p *RebuildPipeline) PromoteRevision(id WorkspaceID, revID RevisionID) {
+func (p *RebuildPipeline) PromoteRevision(id WorkspaceID, revID RevisionID) error {
+	if p == nil {
+		return fmt.Errorf("%w: pipeline is nil", ErrBuildFailed)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.revisions[id] = revID
+	for _, rev := range p.history[id] {
+		if rev.RevisionID == revID {
+			if rev.Status == RevisionStatusFailed {
+				return fmt.Errorf("%w: cannot promote failed revision %s", ErrBuildFailed, revID)
+			}
+			p.revisions[id] = revID
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: revision %s not found for workspace %s", ErrBuildFailed, revID, id)
 }
 
 func (p *RebuildPipeline) CurrentRevision(id WorkspaceID) (Revision, bool) {
@@ -424,21 +499,54 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func hashSourceTree(root string) (string, []string, error) {
+func resolveBuildPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	current := abs
+	var missing []string
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			for i := len(missing) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, missing[i])
+			}
+			return resolved, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", err
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
+}
+
+func hashSourceTree(root, output string) (string, []string, error) {
 	var files []string
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 		if info.IsDir() {
-			rel, _ := filepath.Rel(root, path)
-			if rel == "node_modules" || rel == "dist" || rel == "package" || rel == ".git" {
+			rel, relErr := filepath.Rel(root, path)
+			if relErr != nil {
+				return relErr
+			}
+			if path == output || rel == "node_modules" || rel == "dist" || rel == "package" || rel == ".git" || (filepath.Dir(rel) == "." && strings.HasPrefix(rel, "dist-candidate-")) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(path))
 		if ext == ".ts" || ext == ".tsx" || ext == ".js" || ext == ".mjs" || ext == ".cjs" || ext == ".json" {
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("dev_mode: source is not a regular file: %s", path)
+			}
 			files = append(files, path)
 		}
 		return nil
@@ -452,8 +560,11 @@ func hashSourceTree(root string) (string, []string, error) {
 	sort.Strings(files)
 	h := sha256.New()
 	for _, f := range files {
-		rel, _ := filepath.Rel(root, f)
-		h.Write([]byte(rel))
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			return "", nil, err
+		}
+		h.Write([]byte(filepath.ToSlash(rel)))
 		h.Write([]byte{0})
 		data, err := os.ReadFile(f)
 		if err != nil {
@@ -466,11 +577,20 @@ func hashSourceTree(root string) (string, []string, error) {
 	return hex.EncodeToString(sum), files, nil
 }
 
-func copySourceToDist(src, outDir string) error {
-	rel := filepath.Base(src)
+func copySourceToDist(root, src, outDir string) error {
+	rel, err := filepath.Rel(root, src)
+	if err != nil {
+		return err
+	}
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("dev_mode: source %q is outside workspace %q", src, root)
+	}
 	dst := filepath.Join(outDir, rel)
 	data, err := os.ReadFile(src)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
 	return os.WriteFile(dst, data, 0o644)

@@ -75,6 +75,119 @@ func scaleRegistry(t *testing.T, defs []capability.ToolDefinition) *capability.T
 	return registry
 }
 
+func TestIndexedSelectionFindsNicheToolAndAppliesLiveFilters(t *testing.T) {
+	ctx := context.Background()
+	registry := scaleRegistry(t, scaleTools(400))
+	selector := capability.NewTaskSelector(registry, nil).WithDescriptorIndex(registry.DescriptorIndex())
+	query := scaleQuery(237)
+	wanted := "tool-01185"
+	report, err := selector.Select(ctx, detailInvocation(), query, 5)
+	if err != nil || !report.UsedDescriptorIndex || report.IndexedCandidates > 64 || len(report.Selected) == 0 || report.Selected[0].Tool.ID != wanted {
+		t.Fatalf("indexed niche query: %+v %v", report, err)
+	}
+	for plugin := 0; plugin < 400; plugin += 19 {
+		report, err := selector.Select(ctx, detailInvocation(), scaleQuery(plugin), 5)
+		want := fmt.Sprintf("tool-%05d", plugin*scaleSlots)
+		if err != nil || !report.UsedDescriptorIndex || report.IndexedCandidates > 64 || len(report.Selected) == 0 || report.Selected[0].Tool.ID != want {
+			t.Fatalf("indexed query plugin=%d want=%s report=%+v err=%v", plugin, want, report, err)
+		}
+	}
+	blocked := capability.NewTaskSelector(registry, nil).WithDescriptorIndex(registry.DescriptorIndex()).WithGrantResolver(taskGateGrants{denied: map[string]bool{wanted: true}})
+	denied, err := blocked.Select(ctx, detailInvocation(), query, 5)
+	if err != nil || denied.Claimed(wanted) {
+		t.Fatalf("denied tool must not be selected: %+v %v", denied, err)
+	}
+	if err := registry.SetEnabled(ctx, wanted, false); err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := selector.Select(ctx, detailInvocation(), query, 5)
+	if err != nil || disabled.Claimed(wanted) {
+		t.Fatalf("disabled tool must not be selected: %+v %v", disabled, err)
+	}
+	if err := registry.Unregister(ctx, wanted); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range registry.DescriptorIndex().SearchCandidates(query, 64) {
+		if id == wanted {
+			t.Fatal("unregistered tool remained in candidate index")
+		}
+	}
+}
+
+func TestIndexedSelectionExpandsWhenFirstCandidatesAreDenied(t *testing.T) {
+	ctx := context.Background()
+	defs := make([]capability.ToolDefinition, 0, 80)
+	deniedIDs := make(map[string]bool)
+	for index := 0; index < 80; index++ {
+		id := fmt.Sprintf("candidate-%03d", index)
+		defs = append(defs, taskGateTool(id, fmt.Sprintf("widget_%03d", index), "widget"))
+		if index < 64 {
+			deniedIDs[id] = true
+		}
+	}
+	registry := scaleRegistry(t, defs)
+	selector := capability.NewTaskSelector(registry, nil).WithDescriptorIndex(registry.DescriptorIndex()).WithGrantResolver(taskGateGrants{denied: deniedIDs})
+	report, err := selector.Select(ctx, detailInvocation(), "widget", 5)
+	if err != nil || !report.UsedDescriptorIndex || report.IndexedCandidates != 80 || len(report.Selected) != 5 {
+		t.Fatalf("expected wider search after denied candidates: %+v %v", report, err)
+	}
+	for _, item := range report.Selected {
+		if deniedIDs[item.Tool.ID] {
+			t.Fatalf("denied tool leaked into expanded results: %s", item.Tool.ID)
+		}
+	}
+}
+
+func TestIndexedDetailsExplicitExpansionAndCursorConsistency(t *testing.T) {
+	ctx := context.Background()
+	defs := make([]capability.ToolDefinition, 0, 80)
+	for index := 0; index < 80; index++ {
+		defs = append(defs, taskGateTool(fmt.Sprintf("candidate-%03d", index), fmt.Sprintf("widget_%03d", index), "widget"))
+	}
+	registry := scaleRegistry(t, defs)
+	selector := capability.NewTaskSelector(registry, nil).WithDescriptorIndex(registry.DescriptorIndex())
+	store := capability.NewSchemaStore(capability.DefaultSchemaTTL)
+	manager := capability.NewToolExposureManager(registry, nil).WithTaskSelector(selector).WithSchemaSource(registry.DescriptorIndex(), store).WithLiveSchema()
+	request := capability.DetailRequest{Query: "widget", Limit: 12, Budget: 32768, CandidateBudget: 128}
+	seen := make(map[string]bool)
+	first, err := manager.GetModelToolDetails(ctx, detailInvocation(), request)
+	if err != nil || !first.HasMore || first.NextCursor == "" {
+		t.Fatalf("expanded first page: %+v %v", first, err)
+	}
+	page := first
+	for {
+		for _, id := range page.Selected {
+			if seen[id] {
+				t.Fatalf("duplicate candidate across pages: %s", id)
+			}
+			seen[id] = true
+		}
+		if !page.HasMore {
+			break
+		}
+		request.Cursor = page.NextCursor
+		page, err = manager.GetModelToolDetails(ctx, detailInvocation(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen) != 80 {
+		t.Fatalf("expanded pages returned %d candidates, want 80", len(seen))
+	}
+	request.Cursor = first.NextCursor
+	request.CandidateBudget = 64
+	if _, err := manager.GetModelToolDetails(ctx, detailInvocation(), request); !errors.Is(err, capability.ErrDetailCursorInvalid) {
+		t.Fatalf("cursor must bind candidate budget: %v", err)
+	}
+	request.CandidateBudget = 128
+	if err := registry.Unregister(ctx, "candidate-000"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.GetModelToolDetails(ctx, detailInvocation(), request); !errors.Is(err, capability.ErrDetailCursorInvalid) {
+		t.Fatalf("cursor must reject changed candidate set: %v", err)
+	}
+}
+
 func scaleDetailManager(t *testing.T, defs []capability.ToolDefinition) (*capability.ToolExposureManager, *capability.SchemaStore) {
 	t.Helper()
 	registry := scaleRegistry(t, defs)
@@ -152,7 +265,7 @@ func TestScaleColdIndexBuild(t *testing.T) {
 func TestScaleHotQueryLatency(t *testing.T) {
 	defs := scaleTools(scalePlugins)
 	registry := scaleRegistry(t, defs)
-	selector := capability.NewTaskSelector(registry, nil)
+	selector := capability.NewTaskSelector(registry, nil).WithDescriptorIndex(registry.DescriptorIndex())
 	ctx := context.Background()
 	plugin := 123
 	query := scaleQuery(plugin)
@@ -183,6 +296,9 @@ func TestScaleHotQueryLatency(t *testing.T) {
 	max := durations[len(durations)-1]
 	if first != want {
 		t.Fatalf("hot top1=%s want %s", first, want)
+	}
+	if p95 > 100*time.Millisecond {
+		t.Fatalf("hot latency p95=%s exceeds 100ms target", p95)
 	}
 	if p99 > p50*8+8*time.Millisecond {
 		t.Fatalf("hot latency tail p50=%s p99=%s exceeds 8x p50 + 8ms", p50, p99)

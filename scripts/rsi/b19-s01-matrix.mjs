@@ -26,7 +26,7 @@ export const EXPECTED_SPECS = ['CoreMemorySearchSpec']
 export const ACQUISITION_TOOL_IDS = ['acquisition/capability/find', 'acquisition/capability/acquire']
 export const ACQUISITION_MODEL_NAMES = ['find_capability', 'acquire_capability']
 export const EXPECTED_TAGGED_FILES = 0
-export const EXPECTED_TEST_FILE_SKIPS = 18
+export const EXPECTED_TEST_FILE_SKIPS = 20
 
 export const WIRING_POINTS = [
   'acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{',
@@ -40,9 +40,12 @@ export const WIRING_POINTS = [
 export const TEST_ONLY_SYMBOLS = [
   'AssignArtifactIdentity',
   'CheckArtifactLineage',
+  'WriteGeneratedFile'
+]
+
+export const WIRED_PRODUCTION_SYMBOLS = [
   'PlanIsolatedBuild',
   'RunContractSuite',
-  'WriteGeneratedFile',
   'AuditManifest'
 ]
 
@@ -294,6 +297,11 @@ export function evaluate({ root }) {
   if (testOnlyMissingTests.length > 0) {
     problems.push(`以下符号既无生产调用方也无测试调用，属未使用实现：${testOnlyMissingTests.map((item) => item.symbol).join(', ')}`)
   }
+  const wiredProduction = scanTestOnly(root, WIRED_PRODUCTION_SYMBOLS)
+  const unwiredProduction = wiredProduction.filter((item) => item.production === 0 || item.tests === 0)
+  if (unwiredProduction.length > 0) {
+    problems.push(`以下应已接线的能力构建/评估符号缺少生产或测试调用：${unwiredProduction.map((item) => `${item.symbol}@${item.production}/${item.tests}`).join(', ')}`)
+  }
   const taggedSymbols = new Set(
     scan.entries.filter((entry) => taggedByFile.has(entry.file)).map((entry) => entry.symbol)
   )
@@ -344,7 +352,7 @@ export function evaluate({ root }) {
     ...EVIDENCE_ROWS,
     `实时统计 entries=${coverage.entries} unmapped=${coverage.unmapped} scannedFiles=${scan.scannedFiles.length} skipped=${scan.skipped.length} 生产文件=${tags.total} 带标签文件=${tags.tagged.length} 标签集合=${tags.tags.join(',')}`,
     `跳过的测试文件 ${testSkips.length} 个，逐条原因均为「测试文件不是生产入口」：${testSkips.map((item) => item.path.split('/').pop()).join(', ')}`,
-    `无生产调用方符号 ${testOnly.length} 个中，生产调用点全为 0、测试调用点如下：${testOnly.map((item) => `${item.symbol}@tests=${item.tests}`).join(' ')}`,
+    `无生产调用方符号 ${testOnly.length} 个（${testOnly.map((item) => `${item.symbol}@tests=${item.tests}`).join(' ')}）；已接入生产符号 ${wiredProduction.length} 个（${wiredProduction.map((item) => `${item.symbol}@prod=${item.production}`).join(' ')}）`,
     `接线点全部命中：${wiring.map((item) => `${item.needle.split('(')[0]}=${item.present}`).join(' ')}`,
     `出网副作用文件 ${network.length} 个：${network.map((item) => item.split('/').pop()).join(', ')}（entry-scan 副作用模式不覆盖出网，本卡具名登记）`,
     `routeRegistrations 命中 ${routeAudit.total} 条，全部来自路由文件、由通用方法名 ${routeAudit.symbols.join(',')} 造成；来自锚点文件 ${routeAudit.fromAnchors.length} 条`,
@@ -369,8 +377,8 @@ export function evaluate({ root }) {
     },
     {
       id: 'test-only',
-      ok: testOnlyWired.length === 0 && testOnlyMissingTests.length === 0,
-      detail: `测试独占符号 ${testOnly.length} 个，生产调用点全为 0`
+      ok: testOnlyWired.length === 0 && testOnlyMissingTests.length === 0 && unwiredProduction.length === 0,
+      detail: `测试独占符号 ${testOnly.length} 个无生产调用；已接线符号 ${wiredProduction.length} 个具备生产与测试调用`
     },
     {
       id: 'wiring',

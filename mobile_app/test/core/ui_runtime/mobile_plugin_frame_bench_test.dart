@@ -52,6 +52,7 @@ void main() {
     expect(result.blocked, isTrue);
     expect(result.realPluginsAvailable, isFalse);
     expect(result.rows.length, 4);
+    expect(result.rows.every((row) => row.realPlugins == 0), isTrue);
   });
 
   test('empty plugin list and negative base are rejected', () {

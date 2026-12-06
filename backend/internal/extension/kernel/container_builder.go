@@ -1414,6 +1414,12 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 			}
 			return pluginServices.GraphRequest(), nil
 		},
+		GraphRevision: func(context.Context) uint64 {
+			if pluginServices == nil {
+				return 0
+			}
+			return pluginServices.Revision()
+		},
 		Invoker:  kernelProviderRouterInvoker{invocationService: providerInvocationService, inner: kernelProviderInvoker},
 		Receipts: receiptStore,
 		Trust:    kernelProviderTrustResolver{registry: capabilityProviderRegistry},
@@ -1842,6 +1848,10 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	if err := builtin.RegisterRSIControlTools(ctx, toolRegistry); err != nil {
 		return nil, fmt.Errorf("kernel: register rsi control tools: %w", err)
 	}
+	if err := builtin.RegisterCapabilityDiscoverTool(ctx, toolRegistry); err != nil {
+		return nil, fmt.Errorf("kernel: register capability discover tool: %w", err)
+	}
+	builtin.SetCapabilityDiscoveryRunner(toolFacade)
 	if err := reconcileEnabledBuiltinProviderInstances(ctx, defRepo, instRepo, providerInstanceReconciler); err != nil {
 		return nil, fmt.Errorf("kernel: reconcile enabled builtin provider instances: %w", err)
 	}
@@ -2124,7 +2134,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 
 	devModeStore := dev_mode.NewSQLiteWorkspaceStore(db)
 	devModeRegistry := dev_mode.NewWorkspaceRegistry()
-	devModePipeline := dev_mode.NewRebuildPipeline(nodeResolver)
+	devModePipeline := dev_mode.NewRebuildPipeline(nodeResolver).WithRegistry(devModeRegistry)
 	devModePreserver := dev_mode.NewStatePreserver()
 	devModeReloader := dev_mode.NewRuntimeReloader(devModeRegistry, devModePipeline, devModePreserver)
 	devModeSessions := dev_mode.NewSessionManager(8 * time.Hour)
@@ -2148,7 +2158,10 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	rollbackRepo := update.NewRollbackRepository(db)
 	journalMgr := update.NewJournalManager(rollbackRepo)
 	rollbackPointStore := update.NewRollbackPointStore()
-	generationMgr := update.NewGenerationManager()
+	generationMgr := update.NewGenerationManagerWithRepo(update.NewGenerationStateRepository(db))
+	if err := generationMgr.LoadFromStore(ctx); err != nil {
+		return nil, fmt.Errorf("kernel: load extension generations: %w", err)
+	}
 	sideEffectAssessor := update.NewSideEffectAssessor()
 	updateMigrationExecutor := update.NewMigrationExecutor()
 	rollbackPlanner := update.NewRollbackPlanner(rollbackPointStore, sideEffectAssessor, generationMgr)
@@ -2384,6 +2397,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		EventBridgePublisher: eventBridgePublisher,
 
 		ToolExecutor: toolFacade.AsToolExecutor(),
+		ProviderRouter: providerRouter,
 		RouteCache: routecache.New(func() (plugincontract.ServiceGraphResolution, error) {
 			if pluginServices == nil {
 				return plugincontract.ServiceGraphResolution{}, nil

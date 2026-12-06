@@ -107,6 +107,7 @@ type RuntimeIdentity struct {
 	ModuleID            domain.ModuleID
 	RuntimeType         domain.RuntimeType
 	Generation          int64
+	DefinitionHash      string
 	SessionNonce        string
 }
 

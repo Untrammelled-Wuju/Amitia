@@ -19,12 +19,13 @@ const (
 var ErrAgentContextInvalid = errors.New("agent context request is invalid")
 
 type AgentContextRequest struct {
-	Session     capability.ToolInvocationContext
-	Query       string
-	Limit       int
-	TokenBudget int
-	Detail      bool
-	Cursor      string
+	Session         capability.ToolInvocationContext
+	Query           string
+	Limit           int
+	TokenBudget     int
+	Detail          bool
+	Cursor          string
+	CandidateBudget int
 }
 
 type AgentContext struct {
@@ -108,10 +109,11 @@ func (b *AgentContextBuilder) Build(ctx context.Context, request AgentContextReq
 		err  error
 	)
 	page, err = b.exposure.GetModelToolDetails(ctx, request.Session, capability.DetailRequest{
-		Query:  request.Query,
-		Limit:  request.Limit,
-		Budget: budget,
-		Cursor: request.Cursor,
+		Query:           request.Query,
+		Limit:           request.Limit,
+		Budget:          budget,
+		Cursor:          request.Cursor,
+		CandidateBudget: request.CandidateBudget,
 	})
 	if err != nil {
 		return AgentContext{}, fmt.Errorf("build agent context details: %w", err)

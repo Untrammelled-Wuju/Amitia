@@ -44,7 +44,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: REGISTRY_FILE,
-    patterns: ['byOwner      map[string][]string', 'bySource     map[ToolSource][]string', 'byCapability map[string][]string'],
+    patterns: [/byOwner\s+map\[string\]\[\]string/, /bySource\s+map\[ToolSource\]\[\]string/, /byCapability\s+map\[string\]\[\]string/],
     why: '注册表必须同时维护归属/来源/能力三套索引，选择面才有可枚举依据'
   },
   {

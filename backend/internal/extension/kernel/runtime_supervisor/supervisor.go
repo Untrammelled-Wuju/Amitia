@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
-	amitialog "log"
 )
 
 var (
@@ -102,7 +101,7 @@ func (s *DefaultSupervisor) Reconcile(ctx context.Context, request ReconcileRequ
 			DefinitionID: request.DefinitionID,
 			Desired:      request.Desired,
 			Actual:       ActualFailed,
-			Error:        fmt.Errorf("%w: %v", ErrInvalidSpec, err),
+			Error:        fmt.Errorf("%w: %w", ErrInvalidSpec, err),
 		}
 	}
 	instanceID := s.findInstance(request.DefinitionID, request.Spec.Strategy, request.Spec.Generation)
@@ -167,6 +166,7 @@ func (s *DefaultSupervisor) startInstance(ctx context.Context, factory RuntimeFa
 		ModuleID:            request.Spec.ModuleID,
 		RuntimeType:         request.Spec.RuntimeType,
 		Generation:          request.Spec.Generation,
+		DefinitionHash:      request.Spec.DefinitionHash,
 		SessionNonce:        uuid.NewString(),
 	}
 	entry := &instanceEntry{
@@ -294,9 +294,10 @@ func (s *DefaultSupervisor) restartInstance(ctx context.Context, instanceID stri
 		moduleID := entry.identity.ModuleID
 		generation := entry.generation
 		s.mu.Unlock()
+		var obsErr error
 		if observer != nil {
 			if err := observer.RuntimeCrashed(ctx, string(extensionID), string(moduleID), generation, ErrMaxRestartsExceeded.Error()); err != nil {
-				amitialog.Printf("[runtime-supervisor] crash cleanup failed for %s/%s: %v", extensionID, moduleID, err)
+				obsErr = fmt.Errorf("runtime-supervisor crash observer for %s/%s: %w", extensionID, moduleID, err)
 			}
 		}
 		return ReconcileResult{
@@ -305,15 +306,16 @@ func (s *DefaultSupervisor) restartInstance(ctx context.Context, instanceID stri
 			Desired:      request.Desired,
 			Actual:       ActualQuarantined,
 			Health:       HealthUnhealthy,
-			Error:        ErrMaxRestartsExceeded,
+			Error:        errors.Join(ErrMaxRestartsExceeded, obsErr),
 		}
 	}
 	entry.restarts++
 	runtime := entry.runtime
 	s.mu.Unlock()
+	var stopErr error
 	if runtime != nil {
 		if err := runtime.Stop(ctx, StopReasonCrash); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			stopErr = fmt.Errorf("stop runtime before restart %s: %w", instanceID, err)
 		}
 	}
 	if err := runtime.Start(ctx); err != nil {
@@ -327,9 +329,10 @@ func (s *DefaultSupervisor) restartInstance(ctx context.Context, instanceID stri
 		moduleID := entry.identity.ModuleID
 		generation := entry.generation
 		s.mu.Unlock()
+		var obsErr error
 		if observer != nil {
-			if err := observer.RuntimeCrashed(ctx, string(extensionID), string(moduleID), generation, err.Error()); err != nil {
-				amitialog.Printf("[runtime-supervisor] crash cleanup failed for %s/%s: %v", extensionID, moduleID, err)
+			if obsCallErr := observer.RuntimeCrashed(ctx, string(extensionID), string(moduleID), generation, err.Error()); obsCallErr != nil {
+				obsErr = fmt.Errorf("runtime-supervisor crash observer for %s/%s: %w", extensionID, moduleID, obsCallErr)
 			}
 		}
 		return ReconcileResult{
@@ -338,7 +341,7 @@ func (s *DefaultSupervisor) restartInstance(ctx context.Context, instanceID stri
 			Desired:      request.Desired,
 			Actual:       ActualCrashed,
 			Health:       HealthUnhealthy,
-			Error:        err,
+			Error:        errors.Join(err, stopErr, obsErr),
 		}
 	}
 	s.mu.Lock()
@@ -357,6 +360,7 @@ func (s *DefaultSupervisor) restartInstance(ctx context.Context, instanceID stri
 		Health:       HealthHealthy,
 		Circuit:      CircuitClosed,
 		Action:       "restarted",
+		Error:        stopErr,
 	}
 }
 

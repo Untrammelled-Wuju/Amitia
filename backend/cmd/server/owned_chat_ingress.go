@@ -153,6 +153,7 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 		result.Response.ForceVoice = false
 		return result, nil
 	}
+	continuityID := ""
 	if r.services.ContinuityOwner != nil && req.ThreadID != "" {
 		if err := r.services.ContinuityOwner.Observe(ctx, owner, response.Scope.RoleID, req.ThreadID, continuity.ObservePayload{Version: "v1", ThreadID: req.ThreadID, SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID, RequestID: response.RequestID, ExecutionID: response.ExecutionID, UserMessage: req.Message, AssistantReply: response.Text, Source: req.Source}); err != nil {
 			return result, fmt.Errorf("回复已保存，持续事项同步失败: %w", err)
@@ -160,6 +161,7 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 		if err := r.services.ContinuityOwner.BindMessages(ctx, owner, response.Scope.RoleID, req.ThreadID, result.Response.MessageIDs); err != nil {
 			return result, fmt.Errorf("回复已保存，消息事项绑定失败: %w", err)
 		}
+		continuityID = req.ThreadID
 	}
 	if err := ownedIngressResponseOutputs(result.Response, response.Outputs); err != nil {
 		return nil, err
@@ -177,7 +179,7 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 				userMessageID = last.ID
 			}
 		}
-		if err := r.services.RSIRuntime.ObserveChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID}, response.RequestID, response.TurnID, userMessageID, response.ExecutionID, req.Message, response.Text, nil); err != nil {
+		if err := r.services.RSIRuntime.observeChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID, ThreadID: continuityID}, response.RequestID, response.TurnID, userMessageID, response.ExecutionID, req.Message, response.Text, nil, !req.IsInternal && response.Saved); err != nil {
 			return result, fmt.Errorf("回复已保存，反思同步失败: %w", err)
 		}
 	}

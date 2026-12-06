@@ -363,6 +363,7 @@ class ExtensionService {
     required String hostSessionId,
     required String route,
     required String error,
+    String deviceId = '',
   }) async {
     await _api.post<Map<String, dynamic>>(
       '/api/extensions/ui/navigation-response',
@@ -372,6 +373,7 @@ class ExtensionService {
         'hostSessionId': hostSessionId,
         'route': route,
         'error': error,
+        if (deviceId.trim().isNotEmpty) 'deviceId': deviceId.trim(),
       },
     );
   }

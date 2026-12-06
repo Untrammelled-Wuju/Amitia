@@ -17,7 +17,7 @@ export const CARD_ID = 'B41-S01'
 
 export const CORE_DESCRIPTORS_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
 
-export const EXPECTED_REGISTRATIONS = 105
+export const EXPECTED_REGISTRATIONS = 106
 
 export const SOURCE_GUARDS = [
   {

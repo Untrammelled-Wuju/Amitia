@@ -7,7 +7,10 @@ import (
 
 func activateGeneration(t *testing.T, mgr *GenerationManager, ctx context.Context, extID, version, hash string) Generation {
 	t.Helper()
-	gen := mgr.Prepare(ctx, extID, version, hash)
+	gen, prepareErr := mgr.Prepare(ctx, extID, version, hash)
+	if prepareErr != nil {
+		t.Fatal(prepareErr)
+	}
 	if err := mgr.Transition(ctx, extID, gen.GenerationID, GenerationStateValidated); err != nil {
 		t.Fatalf("transition to validated: %v", err)
 	}
@@ -136,7 +139,13 @@ func TestPromoteDrainsOldGeneration(t *testing.T) {
 
 	gen1 := activateGeneration(t, mgr, ctx, "ext-1", "1.0.0", "hash-1")
 
-	gen2 := mgr.Prepare(ctx, "ext-1", "1.1.0", "hash-2")
+	gen2, prepareErr := mgr.Prepare(ctx, "ext-1", "1.1.0", "hash-2")
+
+	if prepareErr != nil {
+
+		t.Fatal(prepareErr)
+
+	}
 	mgr.Transition(ctx, "ext-1", gen2.GenerationID, GenerationStateValidated)
 	mgr.Transition(ctx, "ext-1", gen2.GenerationID, GenerationStateRuntimeReady)
 	mgr.Transition(ctx, "ext-1", gen2.GenerationID, GenerationStateActive)

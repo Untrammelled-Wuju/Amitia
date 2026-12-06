@@ -149,6 +149,50 @@ func TestPluginHostCannotStopFromCreated(t *testing.T) {
 	}
 }
 
+type failingHostInput struct {
+	closed int
+	err    error
+}
+
+func (f *failingHostInput) Write(data []byte) (int, error) { return len(data), nil }
+func (f *failingHostInput) Close() error {
+	f.closed++
+	return f.err
+}
+
+func TestPluginHostCleanupPreservesCloseError(t *testing.T) {
+	original := errors.New("stdin close failure")
+	input := &failingHostInput{err: original}
+	host := &PluginHost{stdin: input, done: make(chan struct{})}
+	if err := host.cleanupProcess(); !errors.Is(err, original) || input.closed != 1 {
+		t.Fatalf("close error lost: closed=%d error=%v", input.closed, err)
+	}
+}
+
+func TestPluginHostCleanupClosesOpenStdinExactlyOnce(t *testing.T) {
+	input := &failingHostInput{}
+	host := &PluginHost{stdin: input, done: make(chan struct{})}
+	if err := host.cleanupProcess(); err != nil {
+		t.Fatalf("cleanup open stdin: %v", err)
+	}
+	if input.closed != 1 {
+		t.Fatalf("expected stdin closed once, got %d", input.closed)
+	}
+	if err := host.cleanupProcess(); err != nil || input.closed != 1 {
+		t.Fatalf("repeated cleanup must be idempotent: closed=%d error=%v", input.closed, err)
+	}
+}
+
+func TestPluginHostCleanupDoesNotRecloseExitedProcessPipe(t *testing.T) {
+	input := &failingHostInput{err: errors.New("already closed")}
+	done := make(chan struct{})
+	close(done)
+	host := &PluginHost{stdin: input, done: done}
+	if err := host.cleanupProcess(); err != nil || input.closed != 0 {
+		t.Fatalf("exited process pipe was closed again: closed=%d error=%v", input.closed, err)
+	}
+}
+
 func TestPluginHostMarkCrashed(t *testing.T) {
 	t.Skip("javascript_main: requires real node subprocess environment")
 	host := makeTestHost(t)

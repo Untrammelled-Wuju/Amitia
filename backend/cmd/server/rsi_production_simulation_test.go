@@ -17,9 +17,9 @@ import (
 	coreeval "github.com/u-ai/backend/internal/evaluation"
 	coreexec "github.com/u-ai/backend/internal/execution"
 	"github.com/u-ai/backend/internal/interaction"
+	"github.com/u-ai/backend/internal/migration"
 	promotioncore "github.com/u-ai/backend/internal/promotion/core"
 	promotionlifecycle "github.com/u-ai/backend/internal/promotion/lifecycle"
-	coresystem "github.com/u-ai/backend/internal/system"
 	"github.com/u-ai/backend/internal/workspace"
 	"gorm.io/gorm"
 )
@@ -30,8 +30,8 @@ func openTestRSIDB(t *testing.T, dbPath string) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&coresystem.AppSetting{}); err != nil {
-		t.Fatalf("migrate app_settings: %v", err)
+	if err := migration.ApplyBaseline(db); err != nil {
+		t.Fatalf("apply baseline: %v", err)
 	}
 	return db
 }
@@ -360,10 +360,13 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 		t.Fatal("expected champion revision preserved across restart")
 	}
 	_, restartStatus := doRSIJSON(t, routerRestart, http.MethodGet, "/api/rsi/status", nil)
-	if int(restartStatus["openBreakerCount"].(float64)) != 1 {
-		t.Fatalf("expected open breaker recovered across restart, got %v", restartStatus["openBreakerCount"])
+	if state, _ := orchRestart.breakerTable.State("global:strategy", "amitia.rsi", "core.strategy"); state != promotionlifecycle.BreakerOpen {
+		t.Fatalf("expected open breaker recovered across restart, got %s", state)
 	}
-	if int(restartStatus["iterationsUsed"].(float64)) < 2 {
-		t.Fatalf("expected iterationsUsed persisted across restart, got %v", restartStatus["iterationsUsed"])
+	if orchRestart.iterationsUsed < 2 {
+		t.Fatalf("expected iterationsUsed persisted across restart, got %v", orchRestart.iterationsUsed)
+	}
+	if len(restartStatus["scopeLimitations"].([]any)) == 0 {
+		t.Fatal("expected scoped status to explain omitted global records")
 	}
 }

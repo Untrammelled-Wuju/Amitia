@@ -1,8 +1,28 @@
 package interaction
 
 import (
+	"errors"
+	"strings"
 	"testing"
 )
+
+const evolutionTestPluginManifest = `{"schemaVersion":1,"plugin":{"id":"com.example/test-plugin","name":{"default":"Test"},"version":"1.0.0","publisher":{"id":"com.example","displayName":"Example"}},"compatibility":{"minHostVersion":"1.0.0"},"modules":[{"id":"main","name":{"default":"Main"},"runtime":{"adapter":"amitia.javascript","entry":"index.js"},"contributions":[{"id":"count","kind":"tool","adapter":"tool","contractVersion":1,"name":{"default":"Count"},"spec":{"toolId":"count"}}]}],"integrity":{"algorithm":"sha256","contentTreeHash":"test"}}`
+
+func TestP03ToolRankingCandidateRejectsInvalidWeights(t *testing.T) {
+	for _, tc := range []struct{ lexical, domain, usage, explicit string }{
+		{"", "1", "0", "0"},
+		{"invalid", "1", "0", "0"},
+		{"NaN", "1", "0", "0"},
+		{"-1", "1", "0", "0"},
+		{"0", "0", "0", "0"},
+	} {
+		ws := NewEvolutionBuildWorkspace()
+		_, err := NewEvolutionStrategyBuilder(ws).Build(EvolutionProposal{ID: "proposal", Kind: EvolutionTargetKindStrategy, Target: ToolRankingStrategyTarget}, CandidateSnapshot{Target: ToolRankingStrategyTarget, Revision: "r1", Payload: map[string]string{"kind": "strategy", "lexical": tc.lexical, "domain": tc.domain, "usage": tc.usage, "explicit": tc.explicit}})
+		if !errors.Is(err, ErrEvolutionDomain) {
+			t.Fatalf("invalid weights %+v must be rejected: %v", tc, err)
+		}
+	}
+}
 
 func TestP03StrategyBuilderAndLoaderProduceDistinctOutputs(t *testing.T) {
 	ws := NewEvolutionBuildWorkspace()
@@ -138,6 +158,17 @@ func TestP03SkillAndPluginBuildersRejectEmptyOrStubArtifacts(t *testing.T) {
 	}
 
 	pluginBuilder := NewEvolutionPluginBuilder(ws)
+	for _, tc := range []struct{ manifest, entry, want string }{
+		{"", "code", "缺少 manifest.json"},
+		{evolutionTestPluginManifest, "", "缺少入口源码"},
+		{strings.Replace(evolutionTestPluginManifest, `"entry":"index.js"`, `"entry":"missing.js"`, 1), "code", "不在候选源码中"},
+		{`{"unknown":true}`, "code", "unknown field"},
+	} {
+		_, err := pluginBuilder.Build(EvolutionProposal{ID: "invalid-plugin", Kind: EvolutionTargetKindPlugin, Target: "plugin.invalid"}, CandidateSnapshot{Target: "plugin.invalid", Revision: "r1", Payload: map[string]string{"kind": "plugin", "manifestJson": tc.manifest, "entryCode": tc.entry}})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("invalid plugin accepted or error lost: %v", err)
+		}
+	}
 	if _, err := pluginBuilder.Build(
 		EvolutionProposal{ID: "prop-plugin-empty", Kind: EvolutionTargetKindPlugin, Target: "plugin.empty"},
 		CandidateSnapshot{
@@ -158,8 +189,9 @@ func TestP03SkillAndPluginBuildersRejectEmptyOrStubArtifacts(t *testing.T) {
 			Target:   "plugin.weather",
 			Revision: "r1",
 			Payload: map[string]string{
-				"kind": "plugin",
-				"spec": "query city forecast",
+				"kind":         "plugin",
+				"manifestJson": evolutionTestPluginManifest,
+				"entryCode":    `exports.activate = async (ctx) => { ctx.handlers.bindTool("count", async (input) => ({count: input.text.length})); };`,
 			},
 		},
 	)
@@ -168,5 +200,12 @@ func TestP03SkillAndPluginBuildersRejectEmptyOrStubArtifacts(t *testing.T) {
 	}
 	if err := ValidateCandidateArtifact(ws, goodPlugin); err != nil {
 		t.Fatalf("validate valid plugin artifact failed: %v", err)
+	}
+	entryPath := strings.TrimSuffix(goodPlugin.ArtifactRef, "manifest.json") + goodPlugin.EntryPoint
+	if err := ws.Write(entryPath, []byte("export function run() { return 'modified'; }")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCandidateArtifact(ws, goodPlugin); err == nil {
+		t.Fatal("expected plugin entry modification to invalidate artifact digest")
 	}
 }

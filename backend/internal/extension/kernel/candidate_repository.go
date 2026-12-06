@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
-	amitialog "log"
 )
 
 type CandidateRepository struct {
@@ -255,48 +254,60 @@ func scanCandidateRecord(rows *sql.Rows) (*CandidateRecord, error) {
 	record.ExtensionID = domain.ExtensionID(extID)
 	record.Status = CandidateStatus(statusStr)
 	if createdAtStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, createdAtStr); err == nil {
-			record.CreatedAt = t
+		t, err := time.Parse(time.RFC3339Nano, createdAtStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse CreatedAt for %s: %w", record.CandidateID, err)
 		}
+		record.CreatedAt = t
 	}
 	if updatedAtStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, updatedAtStr); err == nil {
-			record.UpdatedAt = t
+		t, err := time.Parse(time.RFC3339Nano, updatedAtStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse UpdatedAt for %s: %w", record.CandidateID, err)
 		}
+		record.UpdatedAt = t
 	}
 	if promoteStartedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, promoteStartedStr); err == nil {
-			record.PromoteStartedAt = t
+		t, err := time.Parse(time.RFC3339Nano, promoteStartedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse PromoteStartedAt for %s: %w", record.CandidateID, err)
 		}
+		record.PromoteStartedAt = t
 	}
 	if promoteCommittedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, promoteCommittedStr); err == nil {
-			record.PromoteCommittedAt = t
+		t, err := time.Parse(time.RFC3339Nano, promoteCommittedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse PromoteCommittedAt for %s: %w", record.CandidateID, err)
 		}
+		record.PromoteCommittedAt = t
 	}
 	if rollbackStartedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, rollbackStartedStr); err == nil {
-			record.RollbackStartedAt = t
+		t, err := time.Parse(time.RFC3339Nano, rollbackStartedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse RollbackStartedAt for %s: %w", record.CandidateID, err)
 		}
+		record.RollbackStartedAt = t
 	}
 	if rollbackFinishedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, rollbackFinishedStr); err == nil {
-			record.RollbackFinishedAt = t
+		t, err := time.Parse(time.RFC3339Nano, rollbackFinishedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse RollbackFinishedAt for %s: %w", record.CandidateID, err)
 		}
+		record.RollbackFinishedAt = t
 	}
 	if instanceIDsStr != "" {
 		if err := json.Unmarshal([]byte(instanceIDsStr), &record.InstanceIDs); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			return nil, fmt.Errorf("candidate-repo: decode InstanceIDs for %s: %w", record.CandidateID, err)
 		}
 	}
 	if contribsStr != "" {
 		if err := json.Unmarshal([]byte(contribsStr), &record.Contribs); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			return nil, fmt.Errorf("candidate-repo: decode Contribs for %s: %w", record.CandidateID, err)
 		}
 	}
 	if scheduleIDsStr != "" {
 		if err := json.Unmarshal([]byte(scheduleIDsStr), &record.ScheduleIDs); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			return nil, fmt.Errorf("candidate-repo: decode ScheduleIDs for %s: %w", record.CandidateID, err)
 		}
 	}
 	return &record, nil
@@ -345,48 +356,60 @@ func scanCandidateRow(row *sql.Row) (*CandidateRecord, error) {
 	record.ExtensionID = domain.ExtensionID(extID)
 	record.Status = CandidateStatus(statusStr)
 	if createdAtStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, createdAtStr); err == nil {
-			record.CreatedAt = t
+		t, err := time.Parse(time.RFC3339Nano, createdAtStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse CreatedAt for %s: %w", record.CandidateID, err)
 		}
+		record.CreatedAt = t
 	}
 	if updatedAtStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, updatedAtStr); err == nil {
-			record.UpdatedAt = t
+		t, err := time.Parse(time.RFC3339Nano, updatedAtStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse UpdatedAt for %s: %w", record.CandidateID, err)
 		}
+		record.UpdatedAt = t
 	}
 	if promoteStartedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, promoteStartedStr); err == nil {
-			record.PromoteStartedAt = t
+		t, err := time.Parse(time.RFC3339Nano, promoteStartedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse PromoteStartedAt for %s: %w", record.CandidateID, err)
 		}
+		record.PromoteStartedAt = t
 	}
 	if promoteCommittedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, promoteCommittedStr); err == nil {
-			record.PromoteCommittedAt = t
+		t, err := time.Parse(time.RFC3339Nano, promoteCommittedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse PromoteCommittedAt for %s: %w", record.CandidateID, err)
 		}
+		record.PromoteCommittedAt = t
 	}
 	if rollbackStartedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, rollbackStartedStr); err == nil {
-			record.RollbackStartedAt = t
+		t, err := time.Parse(time.RFC3339Nano, rollbackStartedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse RollbackStartedAt for %s: %w", record.CandidateID, err)
 		}
+		record.RollbackStartedAt = t
 	}
 	if rollbackFinishedStr != "" {
-		if t, err := time.Parse(time.RFC3339Nano, rollbackFinishedStr); err == nil {
-			record.RollbackFinishedAt = t
+		t, err := time.Parse(time.RFC3339Nano, rollbackFinishedStr)
+		if err != nil {
+			return nil, fmt.Errorf("candidate-repo: parse RollbackFinishedAt for %s: %w", record.CandidateID, err)
 		}
+		record.RollbackFinishedAt = t
 	}
 	if instanceIDsStr != "" {
 		if err := json.Unmarshal([]byte(instanceIDsStr), &record.InstanceIDs); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			return nil, fmt.Errorf("candidate-repo: decode InstanceIDs for %s: %w", record.CandidateID, err)
 		}
 	}
 	if contribsStr != "" {
 		if err := json.Unmarshal([]byte(contribsStr), &record.Contribs); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			return nil, fmt.Errorf("candidate-repo: decode Contribs for %s: %w", record.CandidateID, err)
 		}
 	}
 	if scheduleIDsStr != "" {
 		if err := json.Unmarshal([]byte(scheduleIDsStr), &record.ScheduleIDs); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			return nil, fmt.Errorf("candidate-repo: decode ScheduleIDs for %s: %w", record.CandidateID, err)
 		}
 	}
 	return &record, nil

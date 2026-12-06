@@ -117,12 +117,13 @@ func ValidEvolutionTransitions(from EvolutionState) []EvolutionState {
 }
 
 type EvolutionStore struct {
-	mu         sync.RWMutex
-	db         *gorm.DB
-	candidates map[string]EvolutionCandidate
-	goals      map[string]EvolutionGoal
-	goalByReq  map[string]string
-	trials     []EvolutionTrialTrace
+	mu           sync.RWMutex
+	db           *gorm.DB
+	candidates   map[string]EvolutionCandidate
+	goals        map[string]EvolutionGoal
+	goalByReq    map[string]string
+	trials       []EvolutionTrialTrace
+	searchTraces *EvolutionSearchTraceStore
 }
 
 func NewEvolutionStore() *EvolutionStore {
@@ -175,6 +176,21 @@ func (s *EvolutionStore) Get(id string) (EvolutionCandidate, error) {
 		return EvolutionCandidate{}, fmt.Errorf("%w: 候选 %s 不存在", ErrEvolutionDomain, id)
 	}
 	return candidate, nil
+}
+
+func (s *EvolutionStore) CountForSpace(spaceID string) int {
+	if s == nil || spaceID == "" {
+		return 0
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	count := 0
+	for _, candidate := range s.candidates {
+		if goal, ok := s.goals[candidate.GoalID]; ok && goal.SpaceID == spaceID {
+			count++
+		}
+	}
+	return count
 }
 
 func (s *EvolutionStore) TransitionCAS(id string, expectedRevision int64, target EvolutionState, actor EvolutionActor) (EvolutionCandidate, error) {

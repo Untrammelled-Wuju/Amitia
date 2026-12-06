@@ -1,12 +1,15 @@
 package interaction
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/u-ai/backend/internal/meta/policy"
 )
 
 type EvolutionWeightConfig struct {
@@ -186,4 +189,77 @@ func MergeDuplicateGoals(goals []EvolutionGoal, signalRefs map[string][]string) 
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+type EvolutionNextRoundPlan struct {
+	Decision              policy.NextRoundDecision
+	Candidates            []EvolutionCandidate
+	CandidateIDs          []string
+	TotalCostMicro        int64
+	PerCandidateCostMicro int64
+	MaxExpansions         int
+}
+
+func (s *EvolutionStore) PlanNextRoundCandidates(ctx context.Context, history []policy.SearchTrace, metaPolicy policy.MetaPolicy, candidates []EvolutionCandidate) (EvolutionNextRoundPlan, error) {
+	if s == nil {
+		return EvolutionNextRoundPlan{}, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
+	}
+	if err := ctx.Err(); err != nil {
+		return EvolutionNextRoundPlan{}, err
+	}
+	decision, err := policy.NewSearchNextRoundPlanner().PlanNextRound(history, metaPolicy)
+	if err != nil {
+		return EvolutionNextRoundPlan{}, err
+	}
+	return PlanEvolutionNextRound(decision, candidates)
+}
+
+func PlanEvolutionNextRound(decision policy.NextRoundDecision, candidates []EvolutionCandidate) (EvolutionNextRoundPlan, error) {
+	if strings.TrimSpace(decision.PolicyDigest) == "" {
+		return EvolutionNextRoundPlan{}, fmt.Errorf("%w: 下一轮决策缺少策略摘要", ErrEvolutionDomain)
+	}
+	if decision.Budget.TotalMicro < 0 || decision.Budget.PerCandidateMicro < 0 {
+		return EvolutionNextRoundPlan{}, fmt.Errorf("%w: 下一轮决策预算为负 total=%d perCandidate=%d", ErrEvolutionDomain, decision.Budget.TotalMicro, decision.Budget.PerCandidateMicro)
+	}
+	if decision.Budget.MaxExpansions < 0 {
+		return EvolutionNextRoundPlan{}, fmt.Errorf("%w: 下一轮决策扩展上限为负 %d", ErrEvolutionDomain, decision.Budget.MaxExpansions)
+	}
+	if decision.CandidateCount < 0 || len(decision.CandidateIDs) != decision.CandidateCount {
+		return EvolutionNextRoundPlan{}, fmt.Errorf("%w: 下一轮决策候选数量 %d 与列表长度 %d 不一致", ErrEvolutionDomain, decision.CandidateCount, len(decision.CandidateIDs))
+	}
+
+	index := make(map[string]EvolutionCandidate, len(candidates))
+	for _, candidate := range candidates {
+		id := strings.TrimSpace(candidate.ID)
+		if id == "" {
+			continue
+		}
+		index[id] = candidate
+	}
+	seen := make(map[string]bool, len(candidates))
+	ordered := make([]EvolutionCandidate, 0, len(decision.CandidateIDs))
+	for _, rawID := range decision.CandidateIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" || id != rawID || seen[id] {
+			return EvolutionNextRoundPlan{}, fmt.Errorf("%w: 下一轮决策候选标识非法或重复 %q", ErrEvolutionDomain, rawID)
+		}
+		candidate, ok := index[id]
+		if !ok {
+			return EvolutionNextRoundPlan{}, fmt.Errorf("%w: 下一轮决策候选 %s 不在候选池内", ErrEvolutionDomain, id)
+		}
+		seen[id] = true
+		ordered = append(ordered, candidate)
+	}
+	ids := make([]string, 0, len(ordered))
+	for _, candidate := range ordered {
+		ids = append(ids, candidate.ID)
+	}
+	return EvolutionNextRoundPlan{
+		Decision:              decision,
+		Candidates:            ordered,
+		CandidateIDs:          ids,
+		TotalCostMicro:        decision.Budget.TotalMicro,
+		PerCandidateCostMicro: decision.Budget.PerCandidateMicro,
+		MaxExpansions:         decision.Budget.MaxExpansions,
+	}, nil
 }

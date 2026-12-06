@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	amitialog "log"
 	"sort"
 	"sync"
 	"time"
@@ -20,6 +19,7 @@ const (
 	GenerationStateDraining     GenerationState = "draining"
 	GenerationStateStopped      GenerationState = "stopped"
 	GenerationStateFailed       GenerationState = "failed"
+	GenerationStateRemoved      GenerationState = "removed"
 )
 
 type Generation struct {
@@ -41,6 +41,7 @@ type GenerationManager struct {
 	mu          sync.RWMutex
 	generations map[string][]Generation
 	active      map[string]string
+	highwater   map[string]int
 	repo        *GenerationStateRepository
 }
 
@@ -48,6 +49,7 @@ func NewGenerationManager() *GenerationManager {
 	return &GenerationManager{
 		generations: make(map[string][]Generation),
 		active:      make(map[string]string),
+		highwater:   make(map[string]int),
 	}
 }
 
@@ -55,15 +57,16 @@ func NewGenerationManagerWithRepo(repo *GenerationStateRepository) *GenerationMa
 	return &GenerationManager{
 		generations: make(map[string][]Generation),
 		active:      make(map[string]string),
+		highwater:   make(map[string]int),
 		repo:        repo,
 	}
 }
 
-func (m *GenerationManager) Prepare(ctx context.Context, extensionID, version, definitionHash string) Generation {
+func (m *GenerationManager) Prepare(ctx context.Context, extensionID, version, definitionHash string) (Generation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	gens := m.generations[extensionID]
-	genNum := len(gens) + 1
+	genNum := m.highwater[extensionID] + 1
 	gen := Generation{
 		GenerationID:   fmt.Sprintf("gen-%s-%d", extensionID, genNum),
 		ExtensionID:    extensionID,
@@ -73,13 +76,14 @@ func (m *GenerationManager) Prepare(ctx context.Context, extensionID, version, d
 		DefinitionHash: definitionHash,
 		CreatedAt:      time.Now().UTC(),
 	}
-	m.generations[extensionID] = append(gens, gen)
 	if m.repo != nil {
 		if err := m.repo.SaveGeneration(ctx, &gen); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			return Generation{}, fmt.Errorf("update: persist prepared generation: %w", err)
 		}
 	}
-	return gen
+	m.generations[extensionID] = append(gens, gen)
+	m.highwater[extensionID] = genNum
+	return gen, nil
 }
 
 func (m *GenerationManager) Transition(ctx context.Context, extensionID, generationID string, target GenerationState) error {
@@ -90,6 +94,15 @@ func (m *GenerationManager) Transition(ctx context.Context, extensionID, generat
 		if gens[i].GenerationID == generationID {
 			if !isValidTransition(gens[i].State, target) {
 				return fmt.Errorf("update: invalid transition %s -> %s", gens[i].State, target)
+			}
+			if m.repo != nil {
+				if target == GenerationStateActive {
+					if err := m.repo.SetActiveGeneration(ctx, extensionID, generationID); err != nil {
+						return fmt.Errorf("update: persist active generation: %w", err)
+					}
+				} else if err := m.repo.UpdateGenerationState(ctx, generationID, string(target)); err != nil {
+					return fmt.Errorf("update: persist generation state: %w", err)
+				}
 			}
 			gens[i].State = target
 			if target == GenerationStateActive {
@@ -107,17 +120,6 @@ func (m *GenerationManager) Transition(ctx context.Context, extensionID, generat
 				gens[i].StoppedAt = &now
 			}
 			m.generations[extensionID] = gens
-			if m.repo != nil {
-				if target == GenerationStateActive {
-					if err := m.repo.SetActiveGeneration(ctx, extensionID, generationID); err != nil {
-						amitialog.Printf("[original-error] %v", err)
-					}
-				} else {
-					if err := m.repo.UpdateGenerationState(ctx, generationID, string(target)); err != nil {
-						amitialog.Printf("[original-error] %v", err)
-					}
-				}
-			}
 			return nil
 		}
 	}
@@ -212,26 +214,27 @@ func (m *GenerationManager) Drain(ctx context.Context, extensionID string) error
 	return m.Transition(ctx, extensionID, active.GenerationID, GenerationStateDraining)
 }
 
-func (m *GenerationManager) IncrementInvocation(ctx context.Context, extensionID string) {
+func (m *GenerationManager) IncrementInvocation(ctx context.Context, extensionID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	activeID, ok := m.active[extensionID]
 	if !ok {
-		return
+		return nil
 	}
 	gens := m.generations[extensionID]
 	for i := range gens {
 		if gens[i].GenerationID == activeID {
-			gens[i].Invocations++
-			m.generations[extensionID] = gens
 			if m.repo != nil {
-				if err := m.repo.UpdateInvocations(ctx, activeID, gens[i].Invocations); err != nil {
-					amitialog.Printf("[original-error] %v", err)
+				if err := m.repo.UpdateInvocations(ctx, activeID, gens[i].Invocations+1); err != nil {
+					return fmt.Errorf("update: persist invocation: %w", err)
 				}
 			}
-			return
+			gens[i].Invocations++
+			m.generations[extensionID] = gens
+			return nil
 		}
 	}
+	return fmt.Errorf("update: active generation %s not found", activeID)
 }
 
 func (m *GenerationManager) CanRollback(ctx context.Context, extensionID string) bool {
@@ -279,14 +282,14 @@ func (m *GenerationManager) RemoveGeneration(ctx context.Context, extensionID, g
 			if g.State == GenerationStateActive {
 				return errors.New("update: cannot remove active generation")
 			}
+			if m.repo != nil {
+				if err := m.repo.UpdateGenerationState(ctx, generationID, string(GenerationStateRemoved)); err != nil {
+					return fmt.Errorf("update: remove generation: %w", err)
+				}
+			}
 			m.generations[extensionID] = append(gens[:i], gens[i+1:]...)
 			if m.active[extensionID] == generationID {
 				delete(m.active, extensionID)
-			}
-			if m.repo != nil {
-				if err := m.repo.DeleteGeneration(ctx, generationID); err != nil {
-					amitialog.Printf("[original-error] %v", err)
-				}
 			}
 			return nil
 		}
@@ -305,6 +308,11 @@ func (m *GenerationManager) DrainGeneration(ctx context.Context, extensionID, ge
 			}
 			if !isValidTransition(gens[i].State, GenerationStateDraining) {
 				return fmt.Errorf("update: cannot drain generation %s in state %s", generationID, gens[i].State)
+			}
+			if m.repo != nil {
+				if err := m.repo.UpdateGenerationState(ctx, generationID, string(GenerationStateDraining)); err != nil {
+					return fmt.Errorf("update: persist draining generation: %w", err)
+				}
 			}
 			gens[i].State = GenerationStateDraining
 			m.generations[extensionID] = gens
@@ -326,6 +334,11 @@ func (m *GenerationManager) StopGeneration(ctx context.Context, extensionID, gen
 			if !isValidTransition(gens[i].State, GenerationStateStopped) {
 				return fmt.Errorf("update: cannot stop generation %s in state %s", generationID, gens[i].State)
 			}
+			if m.repo != nil {
+				if err := m.repo.UpdateGenerationState(ctx, generationID, string(GenerationStateStopped)); err != nil {
+					return fmt.Errorf("update: persist stopped generation: %w", err)
+				}
+			}
 			gens[i].State = GenerationStateStopped
 			now := time.Now().UTC()
 			gens[i].StoppedAt = &now
@@ -333,11 +346,6 @@ func (m *GenerationManager) StopGeneration(ctx context.Context, extensionID, gen
 				delete(m.active, extensionID)
 			}
 			m.generations[extensionID] = gens
-			if m.repo != nil {
-				if err := m.repo.UpdateGenerationState(ctx, generationID, string(GenerationStateStopped)); err != nil {
-					amitialog.Printf("[original-error] %v", err)
-				}
-			}
 			return nil
 		}
 	}
@@ -366,17 +374,37 @@ func (m *GenerationManager) LoadFromStore(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("update: load from store: %w", err)
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.generations = make(map[string][]Generation)
-	m.active = make(map[string]string)
+	generations := make(map[string][]Generation)
+	active := make(map[string]string)
+	highwater := make(map[string]int)
 	for _, gen := range all {
 		extID := gen.ExtensionID
-		m.generations[extID] = append(m.generations[extID], gen)
+		if gen.Generation <= 0 || gen.GenerationID != fmt.Sprintf("gen-%s-%d", extID, gen.Generation) {
+			return fmt.Errorf("update: invalid persisted generation %s for extension %s number %d", gen.GenerationID, extID, gen.Generation)
+		}
+		if gen.Generation > highwater[extID] {
+			highwater[extID] = gen.Generation
+		}
+		switch gen.State {
+		case GenerationStateRemoved:
+			continue
+		case GenerationStatePreparing, GenerationStateValidated, GenerationStateRuntimeReady, GenerationStateActive, GenerationStateDraining, GenerationStateStopped, GenerationStateFailed:
+		default:
+			return fmt.Errorf("update: generation %s has unknown state %q", gen.GenerationID, gen.State)
+		}
+		generations[extID] = append(generations[extID], gen)
 		if gen.State == GenerationStateActive {
-			m.active[extID] = gen.GenerationID
+			if active[extID] != "" {
+				return fmt.Errorf("update: multiple active generations for %s: %s and %s", extID, active[extID], gen.GenerationID)
+			}
+			active[extID] = gen.GenerationID
 		}
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.generations = generations
+	m.active = active
+	m.highwater = highwater
 	return nil
 }
 
@@ -385,6 +413,9 @@ func (m *GenerationManager) CASActive(ctx context.Context, extensionID, generati
 	defer m.mu.Unlock()
 	if expectedGeneration > 0 {
 		activeID, ok := m.active[extensionID]
+		if !ok {
+			return fmt.Errorf("update: CAS failed for %s: expected generation %d, no active generation", extensionID, expectedGeneration)
+		}
 		if ok {
 			gens := m.generations[extensionID]
 			for _, g := range gens {
@@ -403,6 +434,11 @@ func (m *GenerationManager) CASActive(ctx context.Context, extensionID, generati
 			if !isValidTransition(gens[i].State, GenerationStateActive) {
 				return fmt.Errorf("update: CAS invalid transition %s -> %s", gens[i].State, GenerationStateActive)
 			}
+			if m.repo != nil {
+				if err := m.repo.SetActiveGenerationCAS(ctx, extensionID, generationID, expectedGeneration); err != nil {
+					return fmt.Errorf("update: persist active generation: %w", err)
+				}
+			}
 			gens[i].State = GenerationStateActive
 			now := time.Now().UTC()
 			gens[i].ActivatedAt = &now
@@ -413,11 +449,6 @@ func (m *GenerationManager) CASActive(ctx context.Context, extensionID, generati
 				}
 			}
 			m.generations[extensionID] = gens
-			if m.repo != nil {
-				if err := m.repo.SetActiveGeneration(ctx, extensionID, generationID); err != nil {
-					amitialog.Printf("[original-error] %v", err)
-				}
-			}
 			return nil
 		}
 	}

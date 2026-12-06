@@ -68,6 +68,36 @@ type RepairReport struct {
 	Revision uint64
 }
 
+func (i *DescriptorIndex) RefreshEntry(ctx context.Context, store *SchemaStore, tool ToolDefinition) (DescriptorEntry, error) {
+	if i == nil || store == nil {
+		return DescriptorEntry{}, fmt.Errorf("%w: index and schema store are required", ErrDescriptorInvalid)
+	}
+	if err := ctx.Err(); err != nil {
+		return DescriptorEntry{}, err
+	}
+	if strings.TrimSpace(tool.ID) == "" {
+		return DescriptorEntry{}, fmt.Errorf("%w: tool id is empty", ErrDescriptorInvalid)
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	entry, err := descriptorEntryFor(store, tool)
+	if err != nil {
+		return DescriptorEntry{}, err
+	}
+	if position, ok := i.byID[entry.ToolID]; ok {
+		if i.entries[position] == entry {
+			return entry, nil
+		}
+		i.entries[position] = entry
+	} else {
+		i.entries = append(i.entries, entry)
+		i.reindex()
+	}
+	i.revision++
+	i.mutations++
+	return entry, nil
+}
+
 func (i *DescriptorIndex) Apply(ctx context.Context, store *SchemaStore, events []DescriptorEvent) (ApplyReport, error) {
 	report := ApplyReport{}
 	if i == nil {
@@ -135,6 +165,7 @@ func (i *DescriptorIndex) applyEvent(store *SchemaStore, event DescriptorEvent) 
 			return false, false, false, false, fmt.Errorf("%w: unregister without tool id", ErrDescriptorEventInvalid)
 		}
 		position, ok := i.byID[toolID]
+		i.removeSearchLocked(toolID)
 		if !ok {
 			i.skipped++
 			return false, false, false, false, nil
@@ -150,8 +181,9 @@ func (i *DescriptorIndex) applyEvent(store *SchemaStore, event DescriptorEvent) 
 	if err != nil {
 		return false, false, false, false, err
 	}
+	searchChanged := i.updateSearchLocked(event.Tool)
 	if position, ok := i.byID[entry.ToolID]; ok {
-		if i.entries[position] == entry {
+		if i.entries[position] == entry && !searchChanged {
 			i.skipped++
 			return false, false, false, false, nil
 		}
@@ -219,8 +251,17 @@ func (i *DescriptorIndex) Repair(ctx context.Context, store *SchemaStore, snapsh
 		}
 	}
 	i.mu.Lock()
+	if revision <= i.revision {
+		i.mu.Unlock()
+		return RepairReport{}, fmt.Errorf("%w: snapshot=%d current=%d", ErrDescriptorRevisionStale, revision, i.Revision())
+	}
 	i.entries = entries
 	i.byID = byID
+	i.postings = make(map[string]map[string]struct{})
+	i.searchByID = make(map[string][]string)
+	for _, tool := range snapshot {
+		i.updateSearchLocked(tool)
+	}
 	i.revision = revision
 	i.rebuilds++
 	i.mu.Unlock()

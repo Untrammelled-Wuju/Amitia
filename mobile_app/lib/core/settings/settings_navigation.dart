@@ -31,6 +31,11 @@ List<SettingsCategory> buildSettingsCategories({
           value: modelSummary,
           route: AppRoutes.settingsModels,
         ),
+        SettingItem(
+          title: '进化中心',
+          icon: Icons.auto_awesome_outlined,
+          route: AppRoutes.settingsRsiEvolution,
+        ),
       ],
     ),
   ),

@@ -121,6 +121,20 @@ func TestInvoke(t *testing.T) {
 	}
 }
 
+func TestReconcilePreservesFactoryValidationError(t *testing.T) {
+	supervisor := NewDefaultSupervisor()
+	factory := NewFakeFactory(domain.RuntimeTypeBuiltin, NewFakeRuntime())
+	original := errors.New("factory validation detail")
+	factory.SetValidateErr(original)
+	if err := supervisor.RegisterFactory(factory); err != nil {
+		t.Fatal(err)
+	}
+	result := supervisor.Reconcile(context.Background(), ReconcileRequest{DefinitionID: "candidate", Desired: DesiredRunning, Spec: makeSpec(domain.RuntimeTypeBuiltin, 1)})
+	if !errors.Is(result.Error, ErrInvalidSpec) || !errors.Is(result.Error, original) {
+		t.Fatalf("validation error chain lost: %v", result.Error)
+	}
+}
+
 func TestInvokeNotFound(t *testing.T) {
 	s := NewDefaultSupervisor()
 	res := s.Invoke(context.Background(), InvocationRequest{

@@ -118,6 +118,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`[build-amitiacore] FAILED: ${error instanceof Error ? error.message : String(error)}`);
+  console.error("[build-amitiacore] FAILED:", error);
   process.exit(1);
 });

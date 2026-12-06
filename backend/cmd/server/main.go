@@ -462,6 +462,10 @@ func startCoreWorkers(appCtx context.Context, services *AppServices, r *http.Ser
 	startAttentionNotificationWorker(appCtx, services)
 	go runRolePurgeWorker(appCtx, services)
 	if services.OwnedBusiness != nil {
+		if services.RSIRuntime != nil {
+			scheduler := NewRSIEvolutionScheduler(services.RSIRuntime)
+			services.OwnedBusiness.SetContinuityWork(scheduler.Tick)
+		}
 		go services.OwnedBusiness.RunMemoryWorker(appCtx)
 		go services.OwnedBusiness.RunContinuityWorker(appCtx)
 		if services.LocalSpaceID != "" && services.LocalDeviceID != "" {

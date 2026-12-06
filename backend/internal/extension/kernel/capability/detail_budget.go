@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 )
 
@@ -115,9 +116,23 @@ type detailCursor struct {
 	Digest  string `json:"digest"`
 }
 
-func detailDigest(query string, snapshot StrategySnapshot) string {
-	sum := sha256.Sum256([]byte(query + "\x00" + snapshot.Version + "\x00" + snapshot.Digest))
-	return "sha256:" + hex.EncodeToString(sum[:])
+func detailDigest(query string, snapshot StrategySnapshot, candidateBudget int, selected []SelectedTool) (string, error) {
+	items := make([]struct {
+		ID   string  `json:"id"`
+		Rank float64 `json:"rank"`
+	}, 0, len(selected))
+	for _, item := range selected {
+		items = append(items, struct {
+			ID   string  `json:"id"`
+			Rank float64 `json:"rank"`
+		}{ID: item.Tool.ID, Rank: item.Rank})
+	}
+	data, err := json.Marshal(items)
+	if err != nil {
+		return "", fmt.Errorf("encode selected tools for detail cursor: %w", err)
+	}
+	sum := sha256.Sum256(append([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00", query, snapshot.Version, snapshot.Digest, candidateBudget)), data...))
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
 func encodeDetailCursor(offset int, digest string) (string, error) {
@@ -150,15 +165,17 @@ func decodeDetailCursor(cursor string, digest string) (int, error) {
 }
 
 type DetailRequest struct {
-	Query  string
-	Limit  int
-	Budget int
-	Cursor string
+	Query           string
+	Limit           int
+	Budget          int
+	Cursor          string
+	CandidateBudget int
 }
 
 type DetailPage struct {
 	Views       []ModelToolView
 	Selected    []string
+	Definitions []ToolDefinition
 	UsedTokens  int
 	Budget      int
 	Trimmed     int
@@ -180,6 +197,11 @@ func (p DetailPage) Names() []string {
 func (m *ToolExposureManager) WithSchemaSource(index *DescriptorIndex, store *SchemaStore) *ToolExposureManager {
 	m.schemaIndex = index
 	m.schemaStore = store
+	return m
+}
+
+func (m *ToolExposureManager) WithLiveSchema() *ToolExposureManager {
+	m.liveSchema = true
 	return m
 }
 
@@ -210,12 +232,15 @@ func (m *ToolExposureManager) GetModelToolDetails(ctx context.Context, sessionCt
 	}
 	page.Budget = budget
 
-	report, err := m.taskSelector.Select(ctx, sessionCtx, request.Query, 0)
+	report, err := m.taskSelector.SelectWithCandidateBudget(ctx, sessionCtx, request.Query, 0, request.CandidateBudget)
 	if err != nil {
 		return page, fmt.Errorf("select tools for detail: %w", err)
 	}
 	page.Strategy = report.Strategy
-	digest := detailDigest(request.Query, report.Strategy)
+	digest, err := detailDigest(request.Query, report.Strategy, request.CandidateBudget, report.Selected)
+	if err != nil {
+		return page, err
+	}
 
 	offset := 0
 	if request.Cursor != "" {
@@ -250,7 +275,7 @@ func (m *ToolExposureManager) GetModelToolDetails(ctx context.Context, sessionCt
 		if remaining <= 0 {
 			break
 		}
-		schema, err := m.detailSchema(selected.Tool)
+		schema, err := m.detailSchema(ctx, selected.Tool)
 		if err != nil {
 			return page, err
 		}
@@ -270,6 +295,7 @@ func (m *ToolExposureManager) GetModelToolDetails(ctx context.Context, sessionCt
 		view.InputSchema = schema
 		page.Views = append(page.Views, view)
 		page.Selected = append(page.Selected, selected.Tool.ID)
+		page.Definitions = append(page.Definitions, selected.Tool)
 		used += estimateViewTokens(view)
 	}
 	page.UsedTokens = used
@@ -291,9 +317,29 @@ func (m *ToolExposureManager) GetModelToolDetails(ctx context.Context, sessionCt
 	return page, nil
 }
 
-func (m *ToolExposureManager) detailSchema(tool ToolDefinition) (json.RawMessage, error) {
+func (m *ToolExposureManager) detailSchema(ctx context.Context, tool ToolDefinition) (json.RawMessage, error) {
 	if m.schemaIndex == nil || m.schemaStore == nil {
 		return tool.InputSchema, nil
+	}
+	if m.liveSchema {
+		if m.registry == nil {
+			return nil, fmt.Errorf("%w: registry is required for live schema", ErrDescriptorInvalid)
+		}
+		m.registry.mu.RLock()
+		defer m.registry.mu.RUnlock()
+		current, ok := m.registry.items[tool.ID]
+		if !ok || !reflect.DeepEqual(current, tool) {
+			return nil, fmt.Errorf("%w: tool %s changed during selection", ErrDescriptorInvalid, tool.ID)
+		}
+		entry, err := m.schemaIndex.RefreshEntry(ctx, m.schemaStore, current)
+		if err != nil {
+			return nil, fmt.Errorf("refresh tool %s schema: %w", tool.ID, err)
+		}
+		schema, err := m.schemaStore.Load(entry.SchemaRef, false)
+		if err != nil {
+			return nil, fmt.Errorf("tool %s: %w", tool.ID, err)
+		}
+		return schema, nil
 	}
 	entry, ok := m.schemaIndex.Entry(tool.ID)
 	if !ok {

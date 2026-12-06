@@ -10,6 +10,22 @@ import (
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 )
 
+func TestContinuityWorkerRunsRegisteredWorkAndPropagatesErrors(t *testing.T) {
+	engine, _, _, _ := engineHarness(t)
+	original := errors.New("registered work original error")
+	calls := 0
+	engine.SetContinuityWork(func(ctx context.Context, busy func() bool) error {
+		calls++
+		if busy() {
+			t.Error("empty engine must not report foreground work")
+		}
+		return original
+	})
+	if err := engine.TickContinuity(t.Context()); !errors.Is(err, original) || calls != 1 {
+		t.Fatalf("registered work error was not propagated: calls=%d err=%v", calls, err)
+	}
+}
+
 func TestContinuityOwnerLeaseAndNoReplay(t *testing.T) {
 	engine, db, _, model := engineHarness(t)
 	request := Request{SpaceID: "core", DeviceID: "a", CoreID: "core", RequestID: "create"}

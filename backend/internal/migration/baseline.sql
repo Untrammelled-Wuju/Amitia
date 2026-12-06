@@ -4556,3 +4556,29 @@ CREATE TABLE IF NOT EXISTS role_data_purge_jobs (
     updated_at DATETIME NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_role_purge_due ON role_data_purge_jobs(state, next_attempt_at);
+
+CREATE TABLE IF NOT EXISTS `rsi_approvals` (`id` text,`space_id` text NOT NULL,`action` text NOT NULL,`target` text NOT NULL,`arguments_hash` text NOT NULL,`summary` text,`requested_by` text NOT NULL,`status` text NOT NULL,`resolved_by` text,`resolved_by_type` text,`session_id` text,`consumed` numeric NOT NULL DEFAULT false,`expires_at` datetime NOT NULL,`created_at` datetime NOT NULL,`updated_at` datetime NOT NULL, `promotion_json` text, `promotion_state` text, `promotion_error` text,PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `rsi_campaigns` (`id` text,`goal_id` text NOT NULL,`space_id` text NOT NULL,`target_kind` text NOT NULL,`target_id` text NOT NULL,`objective` text NOT NULL,`signal_key` text,`composite_score` real NOT NULL,`phase` text NOT NULL,`status` text NOT NULL,`attempt` integer NOT NULL,`max_attempts` integer NOT NULL,`consecutive_failures` integer NOT NULL,`lease_id` text,`lease_owner` text,`lease_expires_at` datetime,`checkpoint_json` text,`last_candidate_id` text,`last_cycle_id` text,`last_error` text,`revision` integer NOT NULL,`created_at` datetime NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `rsi_evolution_artifacts` (`path` text,`digest` text NOT NULL,`data` blob NOT NULL,PRIMARY KEY (`path`));
+CREATE TABLE IF NOT EXISTS `rsi_evolution_candidates` (`id` text,`proposal_id` text NOT NULL,`goal_id` text,`target_kind` text,`target_id` text,`snapshot_hash` text NOT NULL,`artifact_ref` text,`artifact_digest` text,`contract_version` text,`entry_point` text,`parent_ids_json` text NOT NULL,`depends_on_json` text NOT NULL,`conflicts_json` text NOT NULL,`target_revision` text,`state` text NOT NULL,`revision` integer NOT NULL,`created_at` datetime NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `rsi_evolution_goals` (`id` text,`opportunity_id` text NOT NULL,`origin_type` text NOT NULL,`space_id` text NOT NULL,`character_id` text,`conversation_id` text,`source_request_id` text,`source_turn_id` text,`user_message_id` text,`target_kind` text,`target_id` text,`objective` text NOT NULL,`scope` text NOT NULL,`evidence_refs_json` text NOT NULL,`budget_ref` text,`status` text NOT NULL,`revision` integer NOT NULL,`created_at` datetime NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `rsi_evolution_trials` (`id` text,`goal_id` text,`cycle_id` text,`proposal_id` text,`candidate_id` text,`parent_ids_json` text NOT NULL,`target_kind` text,`target_id` text,`artifact_ref` text,`evaluation_digest` text,`hidden_hit_rate` real,`hidden_mrr` real,`promoted` numeric,`approved` numeric,`error` text,`cost_micro_usd` integer,`duration_ms` integer,`created_at` datetime NOT NULL,PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `rsi_meta_states` (`id` text,`active_policy_json` text NOT NULL,`baseline_policy_json` text NOT NULL,`search_trace_json` text NOT NULL,`last_adjudication_json` text NOT NULL,`rollbacks_count` integer NOT NULL,`revision` integer NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
+CREATE INDEX IF NOT EXISTS `idx_rsi_approvals_space_id` ON `rsi_approvals`(`space_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_campaigns_goal_id` ON `rsi_campaigns`(`goal_id`);
+CREATE UNIQUE INDEX IF NOT EXISTS `idx_rsi_campaigns_signal_key` ON `rsi_campaigns`(`signal_key`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_campaigns_space_id` ON `rsi_campaigns`(`space_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_candidates_goal_id` ON `rsi_evolution_candidates`(`goal_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_candidates_proposal_id` ON `rsi_evolution_candidates`(`proposal_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_goals_character_id` ON `rsi_evolution_goals`(`character_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_goals_conversation_id` ON `rsi_evolution_goals`(`conversation_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_goals_source_request_id` ON `rsi_evolution_goals`(`source_request_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_goals_space_id` ON `rsi_evolution_goals`(`space_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_trials_candidate_id` ON `rsi_evolution_trials`(`candidate_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_trials_created_at` ON `rsi_evolution_trials`(`created_at`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_trials_cycle_id` ON `rsi_evolution_trials`(`cycle_id`);
+CREATE INDEX IF NOT EXISTS `idx_rsi_evolution_trials_goal_id` ON `rsi_evolution_trials`(`goal_id`);
+CREATE TABLE IF NOT EXISTS rsi_evolution_search_traces (seq INTEGER PRIMARY KEY AUTOINCREMENT, root_id TEXT NOT NULL, goal_id TEXT, candidate_policy_id TEXT, trace_json TEXT NOT NULL, created_at DATETIME NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_rsi_evolution_search_traces_root_id ON rsi_evolution_search_traces(root_id);
+CREATE INDEX IF NOT EXISTS idx_rsi_evolution_search_traces_goal_id ON rsi_evolution_search_traces(goal_id);
+CREATE INDEX IF NOT EXISTS idx_rsi_evolution_search_traces_created_at ON rsi_evolution_search_traces(created_at);

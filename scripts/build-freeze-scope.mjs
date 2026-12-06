@@ -40,6 +40,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`[freeze-scope] FAILED: ${error instanceof Error ? error.message : String(error)}`);
+  console.error("[freeze-scope] FAILED:", error);
   process.exit(1);
 });

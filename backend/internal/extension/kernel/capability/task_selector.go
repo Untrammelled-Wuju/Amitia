@@ -130,10 +130,16 @@ type TaskSelector struct {
 	platform     string
 	ranking      *RankingPolicy
 	exact        *ExactRouteIndex
+	descriptors  *DescriptorIndex
 }
 
 func NewTaskSelector(registry *ToolRegistry, availability AvailabilityEvaluator) *TaskSelector {
 	return &TaskSelector{registry: registry, availability: availability}
+}
+
+func (s *TaskSelector) WithDescriptorIndex(index *DescriptorIndex) *TaskSelector {
+	s.descriptors = index
+	return s
 }
 
 func (s *TaskSelector) WithGrantResolver(resolver GrantResolver) *TaskSelector {
@@ -173,10 +179,12 @@ type RejectedTool struct {
 }
 
 type SelectionReport struct {
-	Profile  TaskProfile
-	Strategy StrategySnapshot
-	Selected []SelectedTool
-	Rejected []RejectedTool
+	Profile             TaskProfile
+	Strategy            StrategySnapshot
+	Selected            []SelectedTool
+	Rejected            []RejectedTool
+	IndexedCandidates   int
+	UsedDescriptorIndex bool
 }
 
 func (r SelectionReport) SelectedIDs() []string {
@@ -214,6 +222,40 @@ func (r SelectionReport) Claimed(toolID string) bool {
 }
 
 func (s *TaskSelector) Select(ctx context.Context, invocation ToolInvocationContext, query string, limit int) (SelectionReport, error) {
+	return s.SelectWithCandidateBudget(ctx, invocation, query, limit, 0)
+}
+
+func (s *TaskSelector) EvaluateCandidate(ctx context.Context, invocation ToolInvocationContext, query, version string, limit int) (SelectionReport, error) {
+	if s == nil || s.ranking == nil {
+		return SelectionReport{}, fmt.Errorf("%w: ranking policy is required", ErrTaskSelectorInvalid)
+	}
+	if strings.TrimSpace(query) == "" || strings.TrimSpace(version) == "" || limit < 0 {
+		return SelectionReport{}, fmt.Errorf("%w: candidate evaluation requires a query, version and non-negative limit", ErrTaskSelectorInvalid)
+	}
+	return s.selectWithCandidateBudget(ctx, invocation, query, limit, 0, &version)
+}
+
+func (s *TaskSelector) EvaluateCandidateWeights(ctx context.Context, invocation ToolInvocationContext, query, version string, weights RankingWeights, usage UsageProvider, limit int) (SelectionReport, error) {
+	if s == nil {
+		return SelectionReport{}, fmt.Errorf("%w: selector is required", ErrTaskSelectorInvalid)
+	}
+	if weights.Usage > 0 && usage == nil {
+		return SelectionReport{}, fmt.Errorf("%w: usage provider is required for nonzero usage weight", ErrRankingStrategyMissing)
+	}
+	policy := NewLexicalRankingPolicy()
+	if err := policy.RegisterCandidate(ctx, version, weights, usage); err != nil {
+		return SelectionReport{}, err
+	}
+	isolated := *s
+	isolated.ranking = policy
+	return isolated.EvaluateCandidate(ctx, invocation, query, version, limit)
+}
+
+func (s *TaskSelector) SelectWithCandidateBudget(ctx context.Context, invocation ToolInvocationContext, query string, limit, candidateBudget int) (SelectionReport, error) {
+	return s.selectWithCandidateBudget(ctx, invocation, query, limit, candidateBudget, nil)
+}
+
+func (s *TaskSelector) selectWithCandidateBudget(ctx context.Context, invocation ToolInvocationContext, query string, limit, candidateBudget int, candidateVersion *string) (SelectionReport, error) {
 	report := SelectionReport{Profile: ClassifyTask(query), Selected: []SelectedTool{}, Rejected: []RejectedTool{}}
 	if s == nil || s.registry == nil {
 		return report, fmt.Errorf("%w: registry is required", ErrTaskSelectorInvalid)
@@ -221,17 +263,23 @@ func (s *TaskSelector) Select(ctx context.Context, invocation ToolInvocationCont
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
+	if candidateBudget != 0 && (candidateBudget < 64 || candidateBudget > 1024) {
+		return report, fmt.Errorf("%w: candidate budget=%d must be between 64 and 1024", ErrTaskSelectorInvalid, candidateBudget)
+	}
 	if ids, ok, err := s.exactLookup(ctx, query); err != nil {
 		return SelectionReport{Profile: report.Profile}, err
 	} else if ok {
+		if candidateVersion != nil {
+			return report, fmt.Errorf("%w: exact routes cannot be reranked", ErrTaskSelectorInvalid)
+		}
 		return s.selectExact(ctx, report.Profile, invocation, ids, limit)
 	}
 	lowered := strings.ToLower(query)
 	candidates := make([]RankCandidate, 0, 8)
-	for _, tool := range s.registry.List(ctx, ToolFilter{}) {
+	addTool := func(tool ToolDefinition) (bool, error) {
 		reasons, cause, err := s.hardFilter(ctx, tool, invocation)
 		if err != nil {
-			return SelectionReport{Profile: report.Profile}, err
+			return false, err
 		}
 		if len(reasons) > 0 {
 			report.Rejected = append(report.Rejected, RejectedTool{
@@ -240,7 +288,7 @@ func (s *TaskSelector) Select(ctx context.Context, invocation ToolInvocationCont
 				Reasons:   reasons,
 				Cause:     cause,
 			})
-			continue
+			return false, nil
 		}
 		score, matched, domains := scoreTool(tool, lowered)
 		candidates = append(candidates, RankCandidate{
@@ -249,9 +297,74 @@ func (s *TaskSelector) Select(ctx context.Context, invocation ToolInvocationCont
 			Matched: matched,
 			Domains: domains,
 		})
+		return score > 0, nil
+	}
+	if s.descriptors != nil {
+		seen := make(map[string]bool)
+		budgets := []int{64, 256, 1024}
+		if candidateBudget > 0 {
+			budgets = []int{candidateBudget}
+		}
+		for _, budget := range budgets {
+			ids := s.descriptors.SearchCandidates(query, budget)
+			if len(ids) == 0 {
+				break
+			}
+			report.UsedDescriptorIndex = true
+			relevant := false
+			for _, id := range ids {
+				if err := ctx.Err(); err != nil {
+					return SelectionReport{Profile: report.Profile}, err
+				}
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				report.IndexedCandidates++
+				if tool, ok := s.registry.Get(ctx, id); ok && !tool.Internal {
+					matched, err := addTool(tool)
+					if err != nil {
+						return SelectionReport{Profile: report.Profile}, err
+					}
+					relevant = relevant || matched
+				}
+			}
+			if relevant || len(ids) < budget {
+				break
+			}
+		}
+	}
+	if !report.UsedDescriptorIndex {
+		for _, tool := range s.registry.List(ctx, ToolFilter{}) {
+			if _, err := addTool(tool); err != nil {
+				return SelectionReport{Profile: report.Profile}, err
+			}
+		}
 	}
 	if s.ranking != nil {
-		ranked, snapshot, err := s.ranking.Rank(ctx, report.Profile, query, candidates)
+		var ranked []RankedTool
+		var snapshot StrategySnapshot
+		var err error
+		if candidateVersion != nil {
+			for i, item := range candidates {
+				current, ok := s.registry.Get(ctx, item.Tool.ID)
+				if !ok || current.Internal {
+					return SelectionReport{}, fmt.Errorf("%w: tool %s changed during evaluation", ErrTaskSelectorInvalid, item.Tool.ID)
+				}
+				reasons, _, filterErr := s.hardFilter(ctx, current, invocation)
+				if filterErr != nil {
+					return SelectionReport{}, filterErr
+				}
+				if len(reasons) != 0 {
+					return SelectionReport{}, fmt.Errorf("%w: tool %s is no longer eligible: %v", ErrTaskSelectorInvalid, item.Tool.ID, reasons)
+				}
+				score, matched, domains := scoreTool(current, lowered)
+				candidates[i] = RankCandidate{Tool: current, Lexical: score, Matched: matched, Domains: domains}
+			}
+			ranked, snapshot, err = s.ranking.RankCandidate(ctx, *candidateVersion, report.Profile, query, candidates)
+		} else {
+			ranked, snapshot, err = s.ranking.Rank(ctx, report.Profile, query, candidates)
+		}
 		if err != nil {
 			return SelectionReport{Profile: report.Profile, Rejected: report.Rejected}, err
 		}
