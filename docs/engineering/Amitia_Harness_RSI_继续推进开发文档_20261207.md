@@ -3038,3 +3038,11 @@ fixture 与缓存 id 命名空间是否统一到 manifest id
 - 同时追加「产品口径决策记录」小节（10 条）：R01-02 放开无 continuity 目标的目标级控制（推荐，可覆盖）；R04-06 不新增一键默认 API、strategyVersion 仅作审计字段不在召回解释渲染；R01-01 不做后台再解析 worker、R01-03 scope 恒为 space:、R09-06 接受 revision=0、R06-02 反递归与 failure_budget 分类确认为有意设计、B07 死码保留、id 命名空间以 Web perf 统一口径为准。
 - 残余：①激活发生在权限校验之前（未授权打开页也会启动宿主，属资源副作用非安全放行）；②无可运行模块的扩展打开会以 spawn 失败 → 500→failed，是否按 EntryKind 特判待决；③任务触发缝（SupervisorRuntimeBridge.InstanceResolver=nil）、ReclaimIdleInstances 生产接线、常驻白名单持久化等仍未接。
 ```
+
+```text
+R10-03 残余收口：macOS 打包与包装级校验通过（2026-12-10，用户授权「打包签名随便做或跳过」）
+- 流程复刻 build-release.mjs 的关键链：renderer 重建（此前已完成）→ prepare-release-runtime-assets.mjs（macos-arm64 staged 41 runtime files，source gate 32d0600c…）→ build-amitiacore.mjs（darwin arm64 Core，SHA=fc032b5c3af69a97eafc610734744b23475715148be333f1a399537b82f6c364）→ electron-builder --mac --arm64 --dir。
+- 排障两点：①AmitiaData npm 包装器损坏导致 electron-builder 的 npm 任务「No JSON content found」，改用项目本地 node 直接执行 npm-cli.js（临时 shim 在 .rsi_tmp_evidence/bin/npm，仅 PATH 前置）；②verify-packaged-core 的 unpackedDir 需指向 `Amitia.app/Contents`（而非 mac-arm64 根），修正后 **PASS**（Core SHA 一致、SourceGate 32d0600c…）。
+- 结果：产出未签名 Amitia.app（CSC_IDENTITY_AUTO_DISCOVERY=false，跳过签名），包装级完整性校验 PASS——这是「当前源码构建的 Core 与 stamp 一致且可被包装校验」的完整证据；正式 Developer ID 签名与公证仍需签名机构（按用户口径记录，不在本机伪造）。
+- 说明：打包产物在 desktop/.rsi_tmp_evidence/mac-dir/（临时证据区，未入库）。
+```
