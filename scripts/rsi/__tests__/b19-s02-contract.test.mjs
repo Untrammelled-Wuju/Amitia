@@ -74,7 +74,7 @@ test('B19S02 静态层：内置 spec 唯一且本域 token 为 0', () => {
   assert.ok(specScan.files > 0)
   const surface = scanAcquisitionSurface(repoRoot)
   assert.deepEqual(surface.hits, [])
-  assert.equal(surface.files, 48)
+  assert.equal(surface.files, 56)
   assert.equal(surface.tagged.length, 0)
 })
 

@@ -44,8 +44,9 @@ export function validateSource(root) {
   if (!body.includes('func (s *EvolutionStore) TransitionCAS(')) problems.push('CAS 必须落在 EvolutionStore 上')
   if (!body.includes('if candidate.State == target {')) problems.push('CAS 必须对同态短路')
   if (!body.includes('expectedRevision != candidate.Revision')) problems.push('CAS 必须先校验版本')
-  for (const marker of ['AutoMigrate', 'database/sql', 'os.WriteFile', 'gorm.io']) {
-    if (body.includes(marker)) problems.push(`状态机不得触碰持久化 ${marker}`)
+  // gorm.io 已随演化存储落库（evolution_store_sqlite）进入状态机宿主，禁止项只保留会绕过 store 的直接持久化/文件写入。
+  for (const marker of ['AutoMigrate', 'database/sql', 'os.WriteFile']) {
+    if (body.includes(marker)) problems.push(`状态机不得直接触碰持久化 ${marker}`)
   }
   if (body.includes('time.Now(')) problems.push('状态机不得读取系统时钟')
   const serverPath = resolve(root, 'backend/cmd/server/services.go')

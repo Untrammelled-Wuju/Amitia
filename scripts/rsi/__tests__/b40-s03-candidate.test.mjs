@@ -75,8 +75,8 @@ test('B40S03 谓词闸判定符合期望', () => {
 
 test('B40S03 只给一半 Schema 来源命中的是前置守卫而不是成对校验分支', () => {
   const probe = runCandidateProbe(repoRoot)
-  assert.equal(probe.reasons['schema-source-half'], 'client package com.example.b40@1.1.0 contribution panel requires a published schema source')
-  assert.ok(probe.rows.some((row) => row.startsWith('observe=schema-source-half') && row.includes('不可达')))
+  assert.equal(probe.reasons['schema-source-half'], 'client package com.example.b40@1.1.0 contribution panel requires both sourceExtensionId and sourceContributionId')
+  assert.ok(probe.rows.some((row) => row.startsWith('observe=schema-source-half') && row.includes('成对校验前移')))
 })
 
 test('B40S03 Surface 判定按 kind 优先', () => {

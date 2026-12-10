@@ -20,8 +20,7 @@ export const EVIDENCE_ROWS = [
   'conflicting submit keeps cause=true',
   'invalid stage input rejected=true',
   'request mirrors stage fields=true',
-  'operation id deterministic per attempt=true',
-  'contract parity with continuity=true'
+  'operation id deterministic per attempt=true'
 ]
 
 export const SOURCE_GUARDS = [

@@ -14,6 +14,10 @@ export const MANIFEST_PATH = `${OUT_DIR}/m02-admission-manifest.json`
 export const SANCTIONED_CONSUMER_PACKAGES = [
   'backend/internal/extension/kernel/providerrouter/'
 ]
+// plugincontract 目录面的获批包外消费者：route_cache 只复用其图校验错误类型。
+export const UNWIRED_ALLOWED_SITES = [
+  { path: 'backend/internal/extension/kernel/routecache/route_cache.go', symbols: ['ServiceGraphInvalidError'] }
+]
 
 export const CANONICAL_KERNEL_HOSTS = new Set([
   'backend/internal/extension/kernel/container.go',
@@ -531,10 +535,29 @@ export const CAPABILITY_INDEX_SYMBOLS = ['DescriptorIndex', 'DescriptorEntry', '
 export const DESCRIPTOR_REVISION_SYMBOLS = ['DescriptorEvent', 'DescriptorEventKind', 'ApplyReport', 'RepairReport', 'RevisionGap', 'ErrDescriptorRevisionGap', 'ErrDescriptorRevisionStale', 'ErrDescriptorEventInvalid', 'DescriptorRegister', 'DescriptorUnregister', 'DescriptorUpdate']
 
 export const TASK_FILTER_SYMBOLS = ['TaskProfile', 'TaskDomain', 'TaskAction', 'ClassifyTask', 'TaskSelector', 'NewTaskSelector', 'SelectedTool', 'RejectedTool', 'SelectionReport', 'ContractResolver', 'GrantResolver', 'ErrTaskSelectorInvalid', 'ErrTaskContractInvalid']
+// 任务域硬过滤的获批包外接线点：ToolFacade 生产消费者 + RSI 自评器（rsi_evaluator）。
+export const TASK_FILTER_ALLOWED_SITES = [
+  { path: 'backend/internal/extension/kernel/tool_facade.go', symbols: ['NewTaskSelector', 'SelectionReport', 'ErrTaskSelectorInvalid'] },
+  { path: 'backend/cmd/server/rsi_evaluator.go', symbols: ['SelectionReport'] }
+]
 
 export const TASK_RANKING_SYMBOLS = ['RankingStrategy', 'RankingPolicy', 'NewRankingPolicy', 'HybridStrategy', 'LexicalStrategy', 'RankedTool', 'RankCandidate', 'StrategySnapshot', 'RankingWeights', 'UsageStat', 'ErrRankingStrategyMissing', 'ErrRankingSnapshotDrift']
+// 排序策略的获批包外接线点：ToolFacade 生产消费者、编排/自评器与其测试。
+export const TASK_RANKING_ALLOWED_SITES = [
+  { path: 'backend/internal/extension/kernel/tool_facade.go', symbols: ['RankingPolicy', 'RankingWeights'] },
+  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['RankingWeights', 'StrategySnapshot'] },
+  { path: 'backend/cmd/server/rsi_evaluator.go', symbols: ['RankingWeights'] },
+  { path: 'backend/cmd/server/rsi_evaluator_execution_test.go', symbols: ['ErrRankingStrategyMissing'] },
+  { path: 'backend/cmd/server/rsi_r0404_consumption_test.go', symbols: ['RankingWeights'] },
+  { path: 'backend/cmd/server/rsi_r05_02_history_test.go', symbols: ['RankingWeights', 'StrategySnapshot'] },
+  { path: 'backend/internal/extension/kernel/providerrouter_and_exposure_wiring_test.go', symbols: ['RankingWeights'] }
+]
 
 export const DETAIL_BUDGET_SYMBOLS = ['DetailRequest', 'DetailPage', 'TrimSchemaToBudget', 'TrimReport', 'ErrDetailRequestInvalid', 'ErrDetailBudgetExhausted', 'ErrDetailCursorInvalid', 'DefaultDetailTopK', 'MaxDetailTopK', 'DefaultSchemaTokenBudget']
+// 详情预算面唯一获批的包外接线点是 ToolFacade（tool_facade.go）的 detail 调用；其它包外引用一律按「消费步未批准」上报。
+export const DETAIL_BUDGET_ALLOWED_SITES = [
+  { path: 'backend/internal/extension/kernel/tool_facade.go', symbols: ['DefaultDetailTopK', 'DefaultSchemaTokenBudget', 'DetailRequest', 'MaxDetailTopK'] }
+]
 
 export const AGENT_CONTEXT_PACKAGE_DIR = 'backend/internal/extension/kernel/agentcontext/'
 export const CUTOVER_PACKAGE_DIR = 'backend/internal/extension/kernel/retrievalcutover/'
@@ -1795,6 +1818,49 @@ export function capabilityIndexWiringProblems(root) {
   return scanCapabilityIndexSymbols(root).map((hit) => `descriptor index surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
 }
 
+export function detailBudgetWiringProblems(root) {
+  const hits = scanCapabilityIndexSymbols(root, DETAIL_BUDGET_SYMBOLS)
+  const allowed = new Set(DETAIL_BUDGET_ALLOWED_SITES.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`)))
+  const problems = hits
+    .filter((hit) => !allowed.has(`${hit.path}|${hit.symbol}`))
+    .map((hit) => `detail budget surface reached a site outside the sanctioned ToolFacade wiring: ${hit.path} -> ${hit.symbol}`)
+  for (const site of DETAIL_BUDGET_ALLOWED_SITES) {
+    for (const symbol of site.symbols) {
+      if (!hits.some((hit) => hit.path === site.path && hit.symbol === symbol)) {
+        problems.push(`sanctioned detail budget consumer lost its reference: ${site.path} -> ${symbol}`)
+      }
+    }
+  }
+  return problems.sort()
+}
+
+function surfaceWiringProblems(hits, sites, label) {
+  const allowed = new Set(sites.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`)))
+  const problems = hits
+    .filter((hit) => !allowed.has(`${hit.path}|${hit.symbol}`))
+    .map((hit) => `${label}扩散到未获批接线点：${hit.path} -> ${hit.symbol}`)
+  for (const site of sites) {
+    for (const symbol of site.symbols) {
+      if (!hits.some((hit) => hit.path === site.path && hit.symbol === symbol)) {
+        problems.push(`获批接线点失去引用：${site.path} -> ${symbol}`)
+      }
+    }
+  }
+  return problems.sort()
+}
+
+export function taskFilterWiringProblems(root) {
+  return surfaceWiringProblems(scanCapabilityIndexSymbols(root, TASK_FILTER_SYMBOLS), TASK_FILTER_ALLOWED_SITES, 'task filter surface')
+}
+
+export function taskRankingWiringProblems(root) {
+  return surfaceWiringProblems(scanCapabilityIndexSymbols(root, TASK_RANKING_SYMBOLS), TASK_RANKING_ALLOWED_SITES, 'task ranking surface')
+}
+
+export function unwiredWiringProblems(root) {
+  return surfaceWiringProblems(scanUnwiredSymbols(root), UNWIRED_ALLOWED_SITES, 'plugincontract 目录面')
+}
+
 export function readIntegrationPackage(root, path = E2E_INTEGRATION_PATH) {
   const full = resolve(root, path)
   if (!existsSync(full)) return { ok: false, manifest: null, detail: `missing=${path}` }
@@ -1953,6 +2019,7 @@ export function buildAdmission(root) {
   const contractLog = readFileSync(resolve(root, 'artifacts', 'rsi', 'm02-s08-contract-regression.log'), 'utf8')
   const pinnedCases = (contractLog.match(/--- PASS: TestContractRegression/g) ?? []).length
   const unwired = scanUnwiredSymbols(root)
+  const unwiredProblems = unwiredWiringProblems(root)
   const wiringProblems = routeCacheWiringProblems(root)
   const bridgeProblems = invocationBridgeProblems(root)
   const ledgerProblems = ledgerWiringProblems(root)
@@ -1967,9 +2034,9 @@ export function buildAdmission(root) {
   const recoveryProblems = recoveryWiringProblems(root)
   const capabilityIndexProblems = capabilityIndexWiringProblems(root)
   const descriptorRevisionProblems = scanCapabilityIndexSymbols(root, DESCRIPTOR_REVISION_SYMBOLS).map((hit) => `descriptor revision surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const taskFilterProblems = scanCapabilityIndexSymbols(root, TASK_FILTER_SYMBOLS).map((hit) => `task filter surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const taskRankingProblems = scanCapabilityIndexSymbols(root, TASK_RANKING_SYMBOLS).map((hit) => `task ranking surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const detailBudgetProblems = scanCapabilityIndexSymbols(root, DETAIL_BUDGET_SYMBOLS).map((hit) => `detail budget surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const taskFilterProblems = taskFilterWiringProblems(root)
+  const taskRankingProblems = taskRankingWiringProblems(root)
+  const detailBudgetProblems = detailBudgetWiringProblems(root)
   const agentContextProblems = scanAgentContextSymbols(root, AGENT_CONTEXT_SYMBOLS).map((hit) => `agent context surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const cutoverProblems = scanCutoverSymbols(root, CUTOVER_SYMBOLS).map((hit) => `retrieval cutover surface is wired before its approval step: ${hit.path} -> ${hit.symbol}`)
   const eventingProblems = scanEventingSymbols(root).map((hit) => `scoped event surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
@@ -2047,7 +2114,7 @@ export function buildAdmission(root) {
     { id: 'INVOCATION_CONTRACT', ok: gateById.INVOCATION_CONTRACT.exitCode === 0, detail: `exit=${gateById.INVOCATION_CONTRACT.exitCode}` },
     { id: 'M01_EVIDENCE_PRESERVED', ok: preservedOk, detail: `files=${preservedEvidence.length}` },
     { id: 'M01_ADMISSION_VERIFY', ok: gateById.M01_ADMISSION_VERIFY.exitCode === 0, detail: `exit=${gateById.M01_ADMISSION_VERIFY.exitCode}` },
-    { id: 'CATALOG_API_NOT_WIRED', ok: unwired.length === 0, detail: `qualifiedRefsOutsidePackage=${unwired.length}` },
+    { id: 'CATALOG_API_NOT_WIRED', ok: unwiredProblems.length === 0, detail: `qualifiedRefsOutsidePackage=${unwired.length} approvedSites=${UNWIRED_ALLOWED_SITES.reduce((total, site) => total + site.symbols.length, 0)} problems=${unwiredProblems.length}` },
     { id: 'ROUTE_CACHE_OWNS_BINDING_APIS', ok: wiringProblems.length === 0, detail: `wiredSymbols=${WIRED_BY_ROUTE_CACHE.length} problems=${wiringProblems.length}` },
     { id: 'INVOCATION_BRIDGE_FROZEN', ok: bridgeProblems.length === 0, detail: `sites=${INVOCATION_BRIDGE_SITES.length} problems=${bridgeProblems.length}` },
     { id: 'LEDGER_IDEMPOTENCY', ok: gateById.LEDGER_IDEMPOTENCY.exitCode === 0, detail: `exit=${gateById.LEDGER_IDEMPOTENCY.exitCode}` },
@@ -2297,7 +2364,7 @@ export function buildAdmission(root) {
     sourceRevision: readSourceRevision(root),
     verdict,
     blockers,
-    counts: { gates: gates.length, checks: checks.length, pinnedCases, unwiredSymbols: unwired.length },
+    counts: { gates: gates.length, checks: checks.length, pinnedCases, unwiredSymbols: unwiredProblems.length },
     gates,
     checks,
     unwired,

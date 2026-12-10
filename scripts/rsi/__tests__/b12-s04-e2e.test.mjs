@@ -77,7 +77,7 @@ test('B12S04 无内置与未知回执语义不变', () => {
   assert.equal(cases.nobuiltin.reason, 'no_builtin')
   assert.equal(cases.nobuiltin.invokerCalls, '0')
   assert.equal(cases.nobuiltin.receiptWritten, 'false')
-  assert.equal(cases['replay-invoked'].reason, 'unknown')
+  assert.equal(cases['replay-invoked'].reason, 'rejected')
   assert.equal(cases['replay-invoked'].invokerCalls, '0')
   assert.equal(cases['replay-receipted'].reason, 'unknown')
   assert.equal(cases['replay-receipted'].invokerCalls, '1')

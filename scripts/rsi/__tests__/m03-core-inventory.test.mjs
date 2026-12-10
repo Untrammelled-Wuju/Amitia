@@ -171,7 +171,7 @@ test('parseGoTestOutput counts verdicts', () => {
 test('readInventory reads the committed inventory', () => {
   const inventory = readInventory(repoRoot)
   assert.equal(inventory.schemaVersion, 1)
-  assert.equal(inventory.routes, 1201)
+  assert.equal(inventory.routes, 1199)
   assert.equal(inventory.unmapped, 0)
   assert.equal(inventory.domains.length, 46)
   assert.equal(inventory.uiHosts.length, 2)

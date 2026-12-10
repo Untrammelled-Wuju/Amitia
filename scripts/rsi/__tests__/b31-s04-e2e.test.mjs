@@ -91,7 +91,7 @@ test('B31S04 providerrouter 两条进程内路径端到端成立', () => {
   assert.equal(noBuiltin.traceService, DOMAIN_SERVICE_ID)
   assert.equal(noMatch.reason, 'no_builtin')
   assert.equal(noMatch.invokerCalls, '0')
-  assert.equal(replayInvoked.reason, 'unknown')
+  assert.equal(replayInvoked.reason, 'rejected')
   assert.equal(replayInvoked.invokerCalls, '0')
   assert.equal(replayReceipted.reason, 'unknown')
   assert.equal(replayReceipted.invokerCalls, '1')

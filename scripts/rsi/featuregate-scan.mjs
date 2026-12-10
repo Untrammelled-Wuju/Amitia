@@ -9,6 +9,8 @@ const importerAllowlist = [
   'backend/cmd/server/main.go',
   'backend/cmd/server/feature_canary.go',
   'backend/cmd/server/feature_gate_routes.go',
+  // RSI 管控目录只消费 gate 权威发布的只读快照（featuregate.Snapshot），不读取配置、不判开关。
+  'backend/cmd/server/rsi_capability_catalog.go',
   'backend/cmd/server/all_subsystems_wired_test.go',
   'backend/internal/extension/kernel/featuregate/gate_test.go'
 ]

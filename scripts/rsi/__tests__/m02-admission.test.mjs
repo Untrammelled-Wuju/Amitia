@@ -46,7 +46,15 @@ import {
   TASK_FILTER_SYMBOLS,
   TASK_RANKING_SYMBOLS,
   DETAIL_BUDGET_SYMBOLS,
+  DETAIL_BUDGET_ALLOWED_SITES,
+  detailBudgetWiringProblems,
   DETAIL_BUDGET_CONSUMED_SYMBOLS,
+  TASK_FILTER_ALLOWED_SITES,
+  taskFilterWiringProblems,
+  TASK_RANKING_ALLOWED_SITES,
+  taskRankingWiringProblems,
+  UNWIRED_ALLOWED_SITES,
+  unwiredWiringProblems,
   AGENT_CONTEXT_SYMBOLS,
   scanAgentContextConsumers,
   scanAgentContextSymbols,
@@ -93,8 +101,12 @@ test('packageSources 按路径排序且每个源文件都是 64 位摘要', () =
   assert.ok(paths.some((path) => path.endsWith('/testdata/id-stability.json')), 'golden snapshot must be hashed')
 })
 
-test('真实仓库里目录 API 在包外零引用', () => {
-  assert.deepEqual(scanUnwiredSymbols(repoRoot), [])
+test('真实仓库里目录 API 仅经获批消费者接线', () => {
+  const rawHits = scanUnwiredSymbols(repoRoot)
+  assert.deepEqual(rawHits.map((hit) => `${hit.path}|${hit.symbol}`).sort(), [
+    ...UNWIRED_ALLOWED_SITES.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`))
+  ].sort())
+  assert.deepEqual(unwiredWiringProblems(repoRoot), [])
 })
 
 test('包外引用能被扫描抓出而包内引用被忽略', () => {
@@ -699,7 +711,7 @@ test('限定引用按标识符边界匹配而不是裸子串', () => {
   assert.deepEqual(hits.map((hit) => hit.symbol), [])
 })
 
-test('S03 的任务域硬过滤门禁已登记且过滤面仍冻结在包内', () => {
+test('S03 的任务域硬过滤门禁已登记且过滤面仅经获批接线点', () => {
   assert.equal(TASK_FILTER_SYMBOLS.length, 13)
   for (const symbol of ['ClassifyTask', 'TaskSelector', 'SelectionReport', 'ContractResolver', 'GrantResolver', 'ErrTaskContractInvalid']) {
     assert.ok(TASK_FILTER_SYMBOLS.includes(symbol), `missing ${symbol}`)
@@ -709,7 +721,11 @@ test('S03 的任务域硬过滤门禁已登记且过滤面仍冻结在包内', (
   assert.deepEqual(gate.args, ['scripts/rsi/m05-s03-task-filter.mjs'])
   assert.equal(gate.command, 'node')
   assert.equal(gate.file, 'm05-s03-task-filter.log')
-  assert.deepEqual(scanCapabilityIndexSymbols(repoRoot, TASK_FILTER_SYMBOLS), [])
+  const rawHits = scanCapabilityIndexSymbols(repoRoot, TASK_FILTER_SYMBOLS)
+  assert.deepEqual(rawHits.map((hit) => `${hit.path}|${hit.symbol}`).sort(), [
+    ...TASK_FILTER_ALLOWED_SITES.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`))
+  ].sort())
+  assert.deepEqual(taskFilterWiringProblems(repoRoot), [])
 })
 
 test('S03 的过滤 API 一旦被包外引用就会被扫描抓出', () => {
@@ -722,7 +738,7 @@ test('S03 的过滤 API 一旦被包外引用就会被扫描抓出', () => {
   assert.equal(hits[0].symbol, 'ClassifyTask')
 })
 
-test('S04 的排序策略门禁已登记且排序面仍冻结在包内', () => {
+test('S04 的排序策略门禁已登记且排序面仅经获批接线点', () => {
   assert.equal(TASK_RANKING_SYMBOLS.length, 12)
   for (const symbol of ['RankingStrategy', 'RankingPolicy', 'HybridStrategy', 'StrategySnapshot', 'ErrRankingSnapshotDrift']) {
     assert.ok(TASK_RANKING_SYMBOLS.includes(symbol), `missing ${symbol}`)
@@ -732,7 +748,11 @@ test('S04 的排序策略门禁已登记且排序面仍冻结在包内', () => {
   assert.deepEqual(gate.args, ['scripts/rsi/m05-s04-ranking.mjs'])
   assert.equal(gate.command, 'node')
   assert.equal(gate.file, 'm05-s04-ranking.log')
-  assert.deepEqual(scanCapabilityIndexSymbols(repoRoot, TASK_RANKING_SYMBOLS), [])
+  const rawHits = scanCapabilityIndexSymbols(repoRoot, TASK_RANKING_SYMBOLS)
+  assert.deepEqual(rawHits.map((hit) => `${hit.path}|${hit.symbol}`).sort(), [
+    ...TASK_RANKING_ALLOWED_SITES.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`))
+  ].sort())
+  assert.deepEqual(taskRankingWiringProblems(repoRoot), [])
 })
 
 test('S04 的排序 API 一旦被包外引用就会被扫描抓出', () => {
@@ -745,7 +765,7 @@ test('S04 的排序 API 一旦被包外引用就会被扫描抓出', () => {
   assert.equal(hits[0].symbol, 'RankingPolicy')
 })
 
-test('S05 的详情预算门禁已登记且详情面仍冻结在包内', () => {
+test('S05 的详情预算门禁已登记且详情面仅经 ToolFacade 受控接线', () => {
   assert.equal(DETAIL_BUDGET_SYMBOLS.length, 10)
   for (const symbol of ['DetailRequest', 'DetailPage', 'TrimSchemaToBudget', 'ErrDetailBudgetExhausted', 'ErrDetailCursorInvalid']) {
     assert.ok(DETAIL_BUDGET_SYMBOLS.includes(symbol), `missing ${symbol}`)
@@ -755,7 +775,13 @@ test('S05 的详情预算门禁已登记且详情面仍冻结在包内', () => {
   assert.deepEqual(gate.args, ['scripts/rsi/m05-s05-detail-budget.mjs'])
   assert.equal(gate.command, 'node')
   assert.equal(gate.file, 'm05-s05-detail-budget.log')
-  assert.deepEqual(scanCapabilityIndexSymbols(repoRoot, DETAIL_BUDGET_SYMBOLS), [])
+  assert.equal(DETAIL_BUDGET_ALLOWED_SITES.length, 1)
+  assert.equal(DETAIL_BUDGET_ALLOWED_SITES[0].path, 'backend/internal/extension/kernel/tool_facade.go')
+  const rawHits = scanCapabilityIndexSymbols(repoRoot, DETAIL_BUDGET_SYMBOLS)
+  assert.deepEqual(rawHits.map((hit) => `${hit.path}|${hit.symbol}`).sort(), [
+    ...DETAIL_BUDGET_ALLOWED_SITES.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`))
+  ].sort())
+  assert.deepEqual(detailBudgetWiringProblems(repoRoot), [])
 })
 
 test('S05 的详情预算 API 一旦被包外引用就会被扫描抓出', () => {

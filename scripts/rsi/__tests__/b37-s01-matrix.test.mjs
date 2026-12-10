@@ -57,7 +57,7 @@ test('B37S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
   const scan = scanEntries(repoRoot, card.anchors)
   const coverage = coverageOf(scan)
   const reasons = enrichUnmappedReasons(repoRoot, scan, coverage)
-  assert.equal(coverage.entries, 32)
+  assert.equal(coverage.entries, 33)
   assert.equal(reasons.length, coverage.unmapped)
   for (const reason of reasons) assert.ok(reason.length > 0)
   assert.equal(scan.skipped.length, 0)
@@ -66,8 +66,9 @@ test('B37S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
 test('B37S01 同名基名审计与重复扫描稳定', () => {
   const audit = sameBasenameAudit(repoRoot)
   assert.deepEqual(audit.problems, [])
-  assert.ok(audit.orchCount >= 2)
-  assert.ok(audit.execCount >= 2)
+  // intent.go 同名样本在重构后收敛为 1（internal/uiagent/intent.go），executor.go 仍多目录同名，按目录收敛能力由后者继续守护。
+  assert.ok(audit.orchCount >= 1)
+  assert.ok(audit.execCount >= 5)
   const first = scanEntries(repoRoot, card.anchors)
   const second = scanEntries(repoRoot, [...card.anchors].reverse())
   assert.equal(JSON.stringify(first.entries), JSON.stringify(second.entries))

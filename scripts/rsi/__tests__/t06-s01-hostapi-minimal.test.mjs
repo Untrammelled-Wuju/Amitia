@@ -34,10 +34,10 @@ test('T06S01 源码守卫在真实仓库全部命中', () => {
 
 test('T06S01 已注册方法必然有权限映射', () => {
   const audit = mappingAudit(repoRoot)
-  assert.equal(audit.registered, 95)
+  assert.equal(audit.registered, 97)
   assert.deepEqual(audit.missing, [])
   assert.deepEqual(audit.empty, [...EXPECTED_EMPTY_MAPPINGS].sort())
-  assert.equal(audit.mappingOnly.length, 14)
+  assert.equal(audit.mappingOnly.length, 13)
 })
 
 test('T06S01 Call 校验次序为白名单→审计→权限→Scope→执行→审计', () => {

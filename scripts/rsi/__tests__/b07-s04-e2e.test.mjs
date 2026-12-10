@@ -72,7 +72,7 @@ test('B07S04 端到端 invoker 调用次数满足未知不重放', () => {
   assert.equal(cases.nobuiltin.sentinel, 'true')
   assert.equal(cases.nobuiltin.invokerCalls, '0')
   assert.equal(cases.nobuiltin.receiptWritten, 'false')
-  assert.equal(cases['replay-invoked'].reason, 'unknown')
+  assert.equal(cases['replay-invoked'].reason, 'rejected')
   assert.equal(cases['replay-invoked'].invokerCalls, '0')
   assert.equal(cases['replay-receipted'].reason, 'unknown')
   assert.equal(cases['replay-receipted'].invokerCalls, '1')

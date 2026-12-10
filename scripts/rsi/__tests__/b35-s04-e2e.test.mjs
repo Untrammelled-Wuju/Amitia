@@ -88,9 +88,9 @@ test('B35S04 无设备能力与会话 provider 时零调用 invoker', () => {
 
 test('B35S04 派发顺序：守卫在调用前、invoked 回执在调用前、receipted 在返回后', () => {
   const order = dispatchOrder(repoRoot)
-  assert.equal(order.guardBeforePending, true)
-  assert.equal(order.pendingBeforeInvoke, true)
-  assert.equal(order.invokeBeforeReceipted, true)
+  assert.equal(order.replayBeforeInvoke, true)
+  assert.equal(order.receiptBeforeInvoke, true)
+  assert.equal(order.advanceAfterInvoke, true)
 })
 
 test('B35S04 探针输出行解析不混入其他卡', () => {

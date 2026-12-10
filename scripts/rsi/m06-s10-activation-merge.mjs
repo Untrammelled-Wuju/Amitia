@@ -13,7 +13,7 @@ export const CONFIG = Object.freeze({
   guards: [
     { file: 'install.go', value: 'type activationFlight struct' },
     { file: 'execute.go', value: 'func waitActivation(' },
-    { file: 'execute.go', value: 'i.activations[pluginID] = flight' },
+    { file: 'activation.go', value: 'i.activations[pluginID] = flight' },
     { file: 'execute_test.go', value: 'func TestPluginExecuteConcurrentActivationMerged(t *testing.T) {' }
   ]
 })

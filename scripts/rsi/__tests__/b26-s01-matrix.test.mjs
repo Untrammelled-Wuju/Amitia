@@ -81,7 +81,7 @@ test('B26S01 目录型锚点递归取 Go 文件且跳过测试', () => {
 test('B26S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
   const scan = scanEntries(repoRoot, card.anchors)
   const coverage = coverageOf(scan)
-  assert.equal(coverage.entries, 196)
+  assert.equal(coverage.entries, 197)
   assert.equal(coverage.unmapped, 61)
   assert.equal(coverage.unmapped, coverage.unmappedReasons.length)
   for (const reason of coverage.unmappedReasons) assert.ok(reason.length > 0)
@@ -136,7 +136,7 @@ test('B26S01 已落盘报告通过 schema 校验', () => {
   assert.equal(report.status, 'PASSED')
   assert.equal(report.evidence.exitCode, 240)
   assert.equal(report.coverage.builtinDeclaration, 'NoBuiltin')
-  assert.equal(report.coverage.entries, 196)
+  assert.equal(report.coverage.entries, 197)
   assert.equal(report.coverage.unmapped, 61)
   assert.equal(report.coverage.inventoryDomainRoutes, 6)
   assert.equal(report.coverage.networkRequests, 0)

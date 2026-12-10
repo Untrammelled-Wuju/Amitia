@@ -73,7 +73,7 @@ test('B14S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
 
 test('B14S01 装配入口真实调用点位于扫描根之外的服务端装配处', () => {
   const callers = externalCallers(repoRoot)
-  assert.deepEqual(callers, [717])
+  assert.deepEqual(callers, [720])
 })
 
 test('B14S01 agent 三域路由级盘点对账自洽', () => {
