@@ -773,6 +773,7 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 		}
 		if services.WorkspaceGitHandler != nil {
 			services.WorkspaceGitHandler.RegisterRoutes(apiGroup)
+			registerCodingWorktreeCheckpointQueryRoutes(apiGroup, services)
 		}
 		extension.RegisterExtensionCenterRoutes(apiGroup, services.Extension)
 		if services.KernelContainer != nil && services.KernelContainer.WASMRuntimeFactory != nil {

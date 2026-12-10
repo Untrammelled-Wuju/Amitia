@@ -3062,3 +3062,38 @@ R10-03 残余收口：macOS 打包与包装级校验通过（2026-12-10，用户
 - 健康回填：信号链 Reconcile 成功 → ActivationObserver.RuntimeActivated → kernelActivationHealthBackfill → DefaultSupervisor.Probe(defID)（真实 Health）→ kernelProviderHealthObserver → ExtensionProviderReconciler.ReconcileRuntimeHealth → UpdateInstanceHealth/Availability。仅 Actual∈{ready,degraded} 且 Desired∈{running,connected} 且无 error 时通知；探测 unhealthy→unhealthy+unavailable，绝不写 healthy。实测：enabled_health=unknown → activated_health=ready availability=available；degraded/unhealthy/unknown 三态如实回填。
   残余：复用已激活句柄（installer 直接返回 handle 不 Reconcile）不触发强刷，展示依赖下次真实启动或路由 Probe；startInstance 的 ReconcileResult.Health 仍为 HealthHealthy 未经探测（未扩大爆炸半径）；每次成功激活多一次 Health()（2s 超时、失败仅记日志）。
 ```
+
+```text
+B 域附条件卡逐卡结论（2026-12-10，只读复核 + 仅追加台账；子代理复核，主线确认）
+范围：R10-02 总表 §5 所列 11 张附条件卡（B01/B02/B03/B05/B08/B21/B26/B28/B45/B50/B51）。方法：逐卡比对总表限制说明与 artifacts/rsi/b-series/w{1..6}/Bxx-S0y.json（四门禁逐份 status=PASSED）、§7.3 既有条目及当前源码行号。结论三选一：正式入账／附条件入账／转后续项。行号为 2026-12-10 复核时点工作树。
+前置事实校正：总表 §6.1 所记「VERIFY.json/MATRIX.json 滞后」已消除——VERIFY.json passed=204/failed=0/pending=0（generatedAt 2026-12-10T07:25:46Z），MATRIX.json builtinDeclaration={Builtin:1,NoBuiltin:50,Partial:0,Pending:0}（见本台账 2026-12-10「聚合台账更新」「b-series-matrix builtinDeclaration 语义修正」条）。总表 §5 判定分布（可直接完成 40／附条件 11／阻塞 0）不变，本节只把 11 卡的口头注记转为逐卡正式结论。
+
+| 卡 | 结论 | 保留项／后续项 |
+|---|---|---|
+| B01 记忆检索与排序 | 正式入账 | 注记两条（均已闭环/已决策，无新工作） |
+| B02 记忆写入与形成 | 正式入账 | 注记：无专属进化目标，域内直接控制承担 |
+| B03 记忆合并与冲突 | 正式入账 | 注记：同上（无 memory.consolidation 专属目标） |
+| B05 记忆图谱与时间线 | 附条件入账 | 只读 Provider 契约未接线；graph/timeline 进化不适用 |
+| B08 Prompt 拼装与记忆注入 | 附条件入账 | context.prompt 无消费者，分段策略不可进化（与 B07 同源） |
+| B21 扩展贡献与插槽 | 正式入账 | 注记：DispatchSingle 共享单占为设计边界，冲突原文拒绝 |
+| B26 渠道消息发送 | 附条件入账 | ②限管理员（SharedCoreAdminOnly） |
+| B28 语音识别 ASR | 附条件入账 | §4 卡面「有条件Core保底」措辞未改写（一行文案） |
+| B45 聊天导入与个人数据 | 附条件入账 | serviceID 生产零登记、真实调用方不经 providerrouter；已有真实入口 |
+| B50 工作区与代码操作 | 附条件入账 | 只读检查点查询路由已存在但无界面调用；serviceID 零登记边界 |
+| B51 整体性能/可观测 | 附条件入账 | ②消费面粗粒度（指标/审计为管理员面），严格口径仅满足其一 |
+
+逐卡依据：
+- B01：四门禁 PASSED（w1/B01-S01..04）。①memory.search 为全仓唯一 CoreCapabilitySpec（plugincontract/core_descriptors_builtin.go:7，ContractHash 454b8e6b…1f0be87），Provider 可替换 + Core Owner 保底（business/memory_adaptive.go、coreadapter/memory_search_adapter.go）。②用户侧入口已回链（本台账 2026-12-10 条）：Web CoreMemoryHubView.vue:33-40（路由 builtinRoutes.ts:42）、DeviceOwnedMemoryManagement.vue:6-50、DeviceOwnedMemoryPanel.vue:107-116、TemporalSettingsView.vue:130-132；Flutter memory_hub_page.dart:37-64、owned_memory_page.dart（巩固报告 :394、冲突弹窗 :545-568、参与上下文 :716、召回反馈 :898、筛选排序 :1791-1820）、temporal_settings_page.dart:609-613；聊天内 MemoryInjectPanel（ChatHeaderBar.vue:87）。保留注记：strategyVersion 不在召回解释渲染（产品口径已决策「不做」，仅审计字段）；memory.ranker 生产写侧+消费探针已于 2026-12-10 收口（cmd/server/rsi_memory_ranker.go，services.go:1424-1431 注入），原「仅测试级」注记作废。无后续项。
+- B02：四门禁 PASSED（w1/B02-S01..04）。②同 B01 条目：候选生成/确认/拒绝/新增（DeviceOwnedMemoryManagement.vue:17-50）、巩固报告（owned_memory_page.dart:394）、参与上下文/主动提及开关（DeviceOwnedMemoryPanel.vue:111-112）；写入所有权 business/memory_management.go（SearchOwnedMemories 排名装配 :187/:211）。保留注记：注册表无 memory.extraction 专属策略目标（strategy_target_schema.go 仅 7 目标），B02 进化由域内直接控制承担。
+- B03：四门禁 PASSED（w1/B03-S01..04）。②冲突处置入口 DeviceOwnedMemoryManagement.vue:46-49（冲突弹窗、按原版本处理）、owned_memory_page.dart:545-568；合并优先级显式策略覆盖学习档案，R04-03 实测 strategyVersion 回执（business/memory_consolidation.go、memory_lifecycle.go）。保留注记：无 memory.consolidation 专属目标，进化由域内直接控制承担。
+- B05：四门禁 PASSED（w1/B05-S01..04）。①图谱/时间线只读检索与呈现 Provider 可替换（business/memory_relations.go、memory_temporal.go；入口 CoreMemoryHubView.vue:37-39「记忆图谱/时间线」、memory_hub_page.dart:49-57）。保留限制：只读 Provider 契约未接线（w1/B05-S04 为共享 ProviderRouter 面 + Mock candidate 可接管 + no_builtin 兜底）；graph/timeline 无策略目标，进化不适用（N/A）。无新工作。
+- B08：四门禁 PASSED（w2/B08-S01..04）。生产 prompt 链完整、记忆注入分层上限与护栏真实生效（w2/B08-S04：7 条同类仅输出 5 条、guardrailOnly）。保留限制：context.prompt 无消费者，分段策略不可进化——与 B07 同源；B07 已定「死码保留 + N/A」，context.prompt 继续 fail-closed（本台账「B 域缺项收口」条）。附带登记 S04 溯源缺口：memory_inject_raw 段 SourceFile 硬编码 builder.go，实际由 builder_context.go 注入（w2/B08-S04 末行）。
+- B21：四门禁 PASSED（w4/B21-S01..04 逐份核验；原 S04 假阴性脚本已修，dispatchOrder 改作用域切片版）。FilterProviderBindings 四闸、契约哈希闸、AdapterRegistry 三闸全部原样拒绝（w4/B21-S03）。保留注记（设计边界，非缺陷）：共享 DispatchSingle 插槽同一时刻单占，重复 ContributionID 或已占用插槽按原文拒绝覆盖（ui_contribution/host.go:214-218；守卫用例 ui_contribution_test.go:287-306）。无新工作。
+- B26：四门禁 PASSED（w4/B26-S01..04）。真实投递链去重、租约化、未注册渠道与 provider 不可用均不误发（w4/B26-S04）。保留限制：②限管理员——唯一提交入口 POST /api/delivery/submit 经 security.SharedCoreAdminOnly()（delivery/submit_handler.go:64；router.go:754 挂载），普通用户不能发起渠道投递；作为授权边界保留。口径提示：总表称「已在卡面注明」，实际注记在 §7.3 B18–B33 批次结论（行 2352），§4 B26 卡面未含 admin-only 字样，建议收口时一并补注。
+- B28：四门禁 PASSED（w5/B28-S01..04）。实测口径为 NO_BUILTIN + 配置门控（b28-s02 断言内置目录仅 memory.search 一条 spec；asr/runtime_recognizer.go:12-25 无 active 配置即显式不可用），候选 provider 可接管（w5/B28-S04）。保留项（纯文案，尚未落盘）：§4 B28 卡面边界行仍为「有条件Core保底」（行 1057），与实测不符；总表与 §7.3（行 2353）建议改写为「无 Core 内置；配置门控，无可用配置时显式不可用」。该改写为一行文案、不涉代码/接线；落盘后本卡可转正式入账。
+- B45：四门禁 PASSED（w5/B45-S01..04）。真实入口齐备：设备侧 HTTP system.RegisterDeviceChatImportRoutes（device_agent_router.go:175）、内核主机 API 桥 ChatImportBridge（chat_import_bridge.go:34；router.go:235-236 SetProvider）、晋升直调 importbatch.Repository（mesh_local_chat_management.go:309/:589）；用户侧 Web /import（builtinRoutes.ts:26）与 Flutter ChatImportPage。保留限制：serviceID「chat.import」全仓生产零登记（全仓仅 memory.search 一条 CoreCapabilitySpec），真实调用方不经 host.provider.invoke→BusinessCallerAdapter；不得写成「已切换 Provider」。建议：附条件入账 + 卡面标注边界，不转后续（接线到 ProviderRouter 属新架构工作，功能上无必要）；若产品要求统一走 ProviderRouter，另立新卡。
+- B50：四门禁 PASSED（w2/B50-S01..04）。①隔离工作树 + 审批 + 受限测试证据成立；用户侧入口齐备：移动端 toolbox_workspace_page.dart（review :280、prepare :353、test :434、approve :478、merge preview :528）与 Web WorkbenchResourceView.vue（review :351、prepare :401、test/approve/merge :56-59）。限制说明更正（有据）：总表/§7.3 所称「无独立 HTTP 入口」与当前代码不符——只读检查点查询路由已存在：POST /api/workspaces/git/worktrees/checkpoints/read（router.go:775 与 device_agent_router.go:208 挂载 workspacegit RegisterRoutes；handler.go:136 handleCheckpointRead → worktree_checkpoint.go:52 WorktreeCheckpointRead → gitworktree/checkpoint.go:252 ReadCheckpoint）；但该路由当前无界面动作调用（仅 mobile workspace_service.dart:272-275 封装 readGitWorktreeCheckpoint，其自身亦无调用者），用户读检查点实际经 review/prepare 返回值。保留项：①只读查询路由无消费者（能力就绪、调用点待接；或按规范删除未用封装）；②serviceID「coding.worktree.checkpoint」生产零登记、真实调用方不经 providerrouter。建议：附条件入账（无需新接线即成立）；若要求独立查询动作，补 UI 调用或清理未用封装，属可选小卡。
+- B51：四门禁 PASSED（w5/B51-S01..04）。①原生只读保底成立：runtimeobservability.Snapshot 聚合交互/投递/工具/对账快照（snapshot.go:51），高风险审计强落盘 + 脱敏 + 只读时间线（extension/kernel/observability），内核主机只读快照 MethodRuntimeSnapshot（host_api_routes.go:4947-4953）。保留限制：②消费面粗粒度——普通用户可见面仅 attention 时间线（attention_control_api.go:37/:162，Web AttentionCenterView、Flutter attention_service），指标/审计/调试快照均为管理员面：GET /api/runtime/debug/snapshot（router.go:102，sharedCoreAdminOnly）、/api/audit/*（router.go:115-120）；严格口径下 ② 仅满足其一，与总表一致。建议：附条件入账并保留该限制；若产品要求普通用户级性能指标面，本卡转后续（动作：用户级只读指标/审计摘要接口 + 两端界面接入；归属 B51 后续卡）。
+
+汇总：正式入账 4（B01/B02/B03/B21）；附条件入账 7（B05/B08/B26/B28/B45/B50/B51）；转后续项 0。11 张卡的口头注记已全部落为正式结论：B01–B03 的②证据补齐、B21 的假阴性修复与单占边界、B26 的 admin-only 边界、B28 的措辞待改写、B45/B50/B51 的原生保底+边界声明。阻塞 0；本节仅追加，未改动代码/脚本/其它 docs/artifacts。
+```
