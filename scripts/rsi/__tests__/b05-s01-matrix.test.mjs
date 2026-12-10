@@ -36,7 +36,7 @@ test('B05S01 退出码等于失败面 MATRIX 登记值', () => {
 
 test('B05S01 证据行与守卫数量固定', () => {
   assert.equal(EVIDENCE_ROWS.length, 11)
-  assert.equal(SOURCE_GUARDS.length, 10)
+  assert.equal(SOURCE_GUARDS.length, 11)
   assert.equal(ABSENT_GUARDS.length, 4)
   assert.equal(GRAPH_MUTATION_MARKERS.length, 3)
   assert.equal(TRAVERSAL_MARKERS.length, 3)
@@ -86,7 +86,11 @@ test('B05S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
 test('B05S01 图谱入口调用方在装配层，时间线重排在扫描根内', () => {
   const scan = scanEntries(repoRoot, card.anchors)
   const rerank = scan.entries.find((entry) => entry.symbol === 'RerankMemoryScores')
-  assert.ok(rerank.callers.some((caller) => caller.file === 'backend/internal/devicemesh/business/memory_management.go'))
+  assert.ok(rerank.callers.some((caller) => caller.file === 'backend/internal/devicemesh/business/memory_provider.go'))
+  const management = readFileSync(resolve(repoRoot, 'backend/internal/devicemesh/business/memory_management.go'), 'utf8')
+  assert.ok(management.includes('e.rerankOwnedMemoryScores(ctx, scope, input.Query, candidates, metadata, now)'))
+  const provider = readFileSync(resolve(repoRoot, 'backend/internal/devicemesh/business/memory_provider.go'), 'utf8')
+  assert.ok(provider.includes('return RerankMemoryScores(ctx, query, candidates, metadata, now)'))
   const link = scan.entries.find((entry) => entry.symbol === '(*Engine).LinkOwnedMemories')
   assert.equal(link.callers.length, 0)
   const external = crossRootCallers(repoRoot, 'LinkOwnedMemories')

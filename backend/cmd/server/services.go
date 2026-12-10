@@ -69,6 +69,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	kernelexecution "github.com/u-ai/backend/internal/extension/kernel/execution"
 	extensionmcp "github.com/u-ai/backend/internal/extension/kernel/mcp"
+	"github.com/u-ai/backend/internal/extension/kernel/providerrouter"
 	"github.com/u-ai/backend/internal/extension/kernel/script_host"
 	"github.com/u-ai/backend/internal/extension/kernel/skill"
 	"github.com/u-ai/backend/internal/extension/kernel/task_runtime"
@@ -1353,6 +1354,13 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 			return nil, fmt.Errorf("Core 缺少设备归属计算端口")
 		}
 		services.OwnedBusiness = business.NewEngine(deviceMeshRuntime.Coordination, deviceMeshRuntime, ownedModel)
+		// B05：把共享 ProviderRouter 的可替换 Provider 派发口接到记忆图谱/时间线只读接缝；
+		// 无候选时 dispatcher 返回 unavailable，Engine 逐字回退 Core Owner 默认实现。
+		memoryOwnerDispatcher, err := providerrouter.NewMemoryOwnerDispatcher(kernelContainer.ProviderRouter)
+		if err != nil {
+			return nil, fmt.Errorf("wire memory owner dispatcher: %w", err)
+		}
+		services.OwnedBusiness.SetMemoryProviderDispatcher(memoryOwnerDispatcher)
 		services.ContinuityOwner = newOwnedContinuityRuntime(services.OwnedBusiness, chatSvc, embedding.NewService(ctx.DB), localSpace.SpaceID(), deviceMeshRuntime.LocalDeviceID, localSpace.SpaceID())
 		multiAgentCoordinator.SetDurableProgressObserver(func(current context.Context, parentID string, ref interaction.MultiAgentRecoveryRef) error {
 			if services.AgentRuns != nil {

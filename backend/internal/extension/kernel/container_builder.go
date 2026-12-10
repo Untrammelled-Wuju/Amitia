@@ -808,6 +808,12 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		return nil, fmt.Errorf("kernel: register plugin adapters: %w", err)
 	}
 	pluginServices := plugincontract.NewServiceCatalog()
+	// B05：登记 memory.graph / memory.timeline 的 Core 占位，使共享路由面与
+	// host.provider.invoke→BusinessCallerAdapter 能识别这两个只读目标；
+	// 插件 Provider 以更高优先级覆盖同名 serviceId，未接管时业务侧回退 Core Owner。
+	if err := providerrouter.RegisterMemoryCoreServices(pluginServices); err != nil {
+		return nil, fmt.Errorf("kernel: register memory read-only core services: %w", err)
+	}
 	pluginRoutes := plugincontract.NewContributionRouter(pluginAdapters)
 	adapterProviderHandler := adapterprovider.NewSupervisorHandler(pluginAdapters, pluginRoutes)
 	if err := trustedSupervisor.RegisterStdioProtocolHandler("adapter-provider", adapterProviderHandler); err != nil {

@@ -57,6 +57,16 @@ func (e *Engine) OwnedMemoryLinks(ctx context.Context, request Request, id strin
 		return nil, err
 	}
 	defer finish()
+	if resources, handled, err := e.dispatchOwnedMemoryGraph(ctx, scope, id, depth); err != nil {
+		return nil, err
+	} else if handled {
+		return resources, e.coordination.Validate(ctx, scope)
+	}
+	return e.ownedMemoryLinksCore(ctx, scope, id, depth)
+}
+
+// ownedMemoryLinksCore 是 Core Owner 的图谱读取默认实现，语义与接线前逐字一致。
+func (e *Engine) ownedMemoryLinksCore(ctx context.Context, scope coordination.ExecutionScope, id string, depth int) ([]coordination.Resource, error) {
 	memories, err := e.memoryManagementSnapshot(ctx, scope, "memory", "")
 	if err != nil {
 		return nil, err

@@ -283,6 +283,9 @@ type Engine struct {
 	active          map[string]context.CancelCauseFunc
 	continuitySlots chan struct{}
 	continuityWork  func(context.Context, func() bool) error
+	// memoryProviderDispatcher 是记忆图谱/时间线只读 Provider 的可选派发口。
+	// 为 nil 时（默认）逐字走 Core Owner 内部实现。
+	memoryProviderDispatcher MemoryProviderDispatcher
 }
 
 func (e *Engine) SetContinuityWork(work func(context.Context, func() bool) error) {

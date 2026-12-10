@@ -14,6 +14,7 @@ export const INVENTORY_FILE = 'backend/internal/extension/kernel/plugincontract/
 export const RELATIONS_FILE = 'backend/internal/devicemesh/business/memory_relations.go'
 export const TEMPORAL_FILE = 'backend/internal/devicemesh/business/memory_temporal.go'
 export const MANAGEMENT_FILE = 'backend/internal/devicemesh/business/memory_management.go'
+export const PROVIDER_FILE = 'backend/internal/devicemesh/business/memory_provider.go'
 export const POLICY_IMPL_FILE = 'backend/internal/chat/owned_compute.go'
 export const CANONICAL_MEMORY_FILE = 'backend/cmd/server/canonical_chat_memory.go'
 export const EXTRA_CALLER_ROOTS = ['backend/cmd']
@@ -124,9 +125,21 @@ export const SOURCE_GUARDS = [
     patterns: [
       'if policy, ok := e.model.(MemoryTemporalPolicy); ok {',
       'enabled, err = policy.OwnedMemoryTemporalEnabled(ctx, scope.SpaceID)',
-      'reranked, err := RerankMemoryScores(ctx, input.Query, candidates, metadata, now)'
+      'reranked, err := e.rerankOwnedMemoryScores(ctx, scope, input.Query, candidates, metadata, now)'
     ],
-    why: '检索主链必须按开关决定是否调用重排，关闭时不得偷偷改写分数'
+    why: '检索主链必须按开关决定是否调用重排，关闭时不得偷偷改写分数；开启后统一经记忆只读 Provider 接缝（B05）'
+  },
+  {
+    file: PROVIDER_FILE,
+    patterns: [
+      'func (e *Engine) rerankOwnedMemoryScores(',
+      'return RerankMemoryScores(ctx, query, candidates, metadata, now)',
+      'func (e *Engine) dispatchOwnedMemoryGraph(',
+      'func filterOwnedGraphResources(',
+      'func filterOwnedTimelineScores(',
+      'ErrMemoryProviderUnavailable'
+    ],
+    why: '只读 Provider 接缝必须无候选时逐字回退 Core Owner 默认实现，并对图谱记录做归属过滤、对时间线分数做候选集过滤'
   },
   {
     file: INVENTORY_FILE,

@@ -349,7 +349,7 @@ func (e *Engine) SearchOwnedMemories(ctx context.Context, request Request, input
 				metadata[resource.ID] = item
 				candidates = append(candidates, MemoryScoreCandidate{MemoryID: resource.ID, BaseScore: result.Scores[resource.ID], MemoryType: kind})
 			}
-			reranked, err := RerankMemoryScores(ctx, input.Query, candidates, metadata, now)
+			reranked, err := e.rerankOwnedMemoryScores(ctx, scope, input.Query, candidates, metadata, now)
 			if err != nil {
 				return MemoryManagementResponse{}, err
 			}
