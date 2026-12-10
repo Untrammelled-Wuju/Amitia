@@ -312,10 +312,8 @@ func (p PreAuthorization) Allows(targetKind, targetID, scope string, permissions
 }
 
 // RevokedCopy 返回一份已撤销的副本，保留原摘要与授权内容，仅叠加撤销状态。
+// 撤销时间必须由调用方显式传入；零值按零值保留，不在包内隐式读取系统时钟。
 func (p PreAuthorization) RevokedCopy(reason string, at time.Time) PreAuthorization {
-	if at.IsZero() {
-		at = time.Now().UTC()
-	}
 	p.Revoked = true
 	p.RevokedAt = at
 	p.RevokeReason = strings.TrimSpace(reason)

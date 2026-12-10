@@ -130,6 +130,10 @@ func TestPreAuthorizationAllowsRevoked(t *testing.T) {
 	if err := revoked.Allows("strategy", "core.strategy", "strategy", nil, 1, early); !errors.Is(err, ErrPreAuthorizationRevoked) {
 		t.Fatalf("撤销优先于其他判定: %v", err)
 	}
+	zeroed := base.RevokedCopy("零时间", time.Time{})
+	if !zeroed.RevokedAt.IsZero() {
+		t.Fatal("撤销副本不得隐式读取系统时钟")
+	}
 }
 
 func TestPreAuthorizationAllowsTargetKindAndScopeMismatch(t *testing.T) {
