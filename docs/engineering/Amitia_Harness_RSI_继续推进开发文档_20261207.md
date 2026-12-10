@@ -3097,3 +3097,39 @@ B 域附条件卡逐卡结论（2026-12-10，只读复核 + 仅追加台账；�
 
 汇总：正式入账 4（B01/B02/B03/B21）；附条件入账 7（B05/B08/B26/B28/B45/B50/B51）；转后续项 0。11 张卡的口头注记已全部落为正式结论：B01–B03 的②证据补齐、B21 的假阴性修复与单占边界、B26 的 admin-only 边界、B28 的措辞待改写、B45/B50/B51 的原生保底+边界声明。阻塞 0；本节仅追加，未改动代码/脚本/其它 docs/artifacts。
 ```
+
+```text
+B05 只读 Provider 接缝收口 + B15-S04 暴露夹具修正（2026-12-10，子代理执行，主线复核）
+- B05 由「附条件入账」转「正式入账」：原限制「只读 Provider 契约未接线」已消除。
+  接缝落点：backend/internal/devicemesh/business/memory_provider.go（新增）——serviceId memory.graph/memory.timeline、ErrMemoryProviderUnavailable、MemoryProviderDispatcher、图谱/时间线窄契约、Engine.SetMemoryProviderDispatcher；dispatchOwnedMemoryGraph 经 filterOwnedGraphResources 过滤非本 Owner/Role、已删除与失效记录；rerankOwnedMemoryScores 经 filterOwnedTimelineScores 只保留本次已授权候选集合的分数。
+  路由面：backend/internal/extension/kernel/providerrouter/memory_owner.go（新增）——RegisterMemoryCoreServices 登记 Core 占位（priority=10、global scope、core placement），HasReplaceableProvider 区分 Core 占位与可替换 Provider；MemoryOwnerDispatcher 只接受两个 serviceId，经 Router.Dispatch（ReadOnly=true、uuid invocation/idempotency、ScopeKey=global）选主并回填真实 ProviderID；无候选时返回 ErrMemoryProviderUnavailable，错误原样上抛不吞 cause。
+  装配：container_builder.go:814 将 Core 占位登记进 pluginServices；services.go:1359-1366 构造 MemoryOwnerDispatcher 注入 OwnedBusiness；memory_management.go 检索主链改调 e.rerankOwnedMemoryScores（开关语义不变）；memory_relations.go OwnedMemoryLinks 先试接缝、未接管时逐字走 ownedMemoryLinksCore（原实现整体搬移）。
+  测试：business/memory_provider_test.go 4 例（无 Provider 保真、真实调用方经接缝、Provider 错误透传、外域记录过滤）；providerrouter/memory_owner_test.go 2 例（Core 占位不算可替换、插件接管派发与错误透传）。go build/vet 全绿；go test business ok（59.5s，隔离重跑）、providerrouter ok。
+  门禁同步：b05-s01-matrix.mjs 检索主链锚点改为接缝调用，新增 PROVIDER_FILE 守卫组（6  patterns），单元测试 SOURCE_GUARDS 10→11；调用方断言迁移到 memory_provider.go 并补两条字面锚点。B05-S01..S04 全 PASSED。
+- B15-S04 修正：根因不是能力代码回归——def0b062 把「索引未命中→全量列表回退」改为有界描述符回退（域+摘要候选）后，夹具查询「读取工作区文件」与英文名工具零词法/域/摘要交集，命中数 0；bounded_fallback_test.go 已把「无命中不得退回全量」固化为设计（含 zzqqxxvv 空结果用例）。修正夹具而非实现：web_fetch/workspace_read 补真实中文 keywords（抓取/读取），查询改「读取或抓取文件」，两工具同为索引命中（indexed=2、usedIndex=true、fallback=false），同分按 ID 确定序 web_fetch,workspace_read。原有断言全部保留（views=2、顺序、internal/不可见排除、budgetViews=0）。
+  同时清理恒真断言：探针原 fallbackViews 打印的是 len(views)（恒等于 views），且证据行「无任务选择器时退回全量暴露路径」是 R00A-12 前口径；改为 nilSelector=fail-closed 并删除该恒真断言与对应证据行，单元测试同步。B15-S04 PASSED（rows=15 checks=10），capability 包测试 ok，B15-S04 单测 9/9。
+- 全量复跑：b-series-verify passed=204 failed=0 pending=0（VERIFY.json generatedAt=2026-12-10T13:29:12.648Z）。
+```
+
+```text
+核心调用盘点 golden 刷新（2026-12-10，主线）
+- 现象：全量 go test ./... 中 TestCoreCallInventoryMatchesGolden 失败，差异只有 uiHosts 两个 digest（web aa5beeca…→356376a6…、flutter 52739b45…→786995e8…）；routes=1199/mapped=1199/domains/handlerKinds/sideEffects 与调用数、文件数、未链接清单逐字一致。
+- 归因：golden 上次更新在 def0b062；此后 front/mobile 提交（d6b03b0f、3db53d63）移动了 UI 调用行号但未刷新 golden（调用集合不变）。与本轮 B05/B15 改动无关（未触碰前端与盘点代码），属既有滞后。
+- 处置：UPDATE_GOLDEN=1 重生成，仅两处 digest 变化；断言强度不变（仍逐字钉住 file|line|endpoint 指纹）。随后以全量 go test ./... 隔离复跑作为最终证据。
+```
+
+```text
+门禁套件漂移审计与修正（2026-12-10，主线）
+- 背景：B05/B15 收口后运行全量 go test ./... 与 node --test scripts/rsi/__tests__/，发现一批既有漂移（均非本轮改动引入，源于 def0b062 收敛/前端重构后门禁未同步）。
+- 已修正（本轮）：
+  · 单测期望：9 张 S04 E2E 的 replay-invoked 期望改 rejected、replay-receipted 保持 unknown；10 张 S04 派发顺序断言键名对齐 dispatchOrder 实际返回（replayBeforeInvoke/receiptBeforeInvoke/advanceAfterInvoke）；T06 注册方法 95→97、映射盈余 14→13；m03 routes 1201→1199；B14 装配调用点行号 717→720（B05 接缝在 services.go +3 行）；B19 生产文件 50→56、surface 48→56；B26 entries 196→197；B37 entries 32→33，同名基名审计按现状收敛（intent.go 1 处、executor.go≥5）；B40 半来源文案改为「成对校验前移」口径。
+  · 源码事实：M15-S02 状态机持久化禁止项移除 gorm.io（演化存储已落库 evolution_store_sqlite）；M14-S03 删除已废弃的 continuity parity 行（14→13，与 13 个测试一一对应）；M06-S10 守卫文件 execute.go→activation.go；featuregate 扫描放行 rsi_capability_catalog.go（只读 Snapshot 消费者，不读配置不判开关）。
+  · 接线白名单：m02-admission 为 task filter / task ranking / detail budget / plugincontract 目录面引入「获批接线点」机制（精确到 path|symbol，并反向校验获批引用未丢失），替代原「包外零引用」绝对断言；单元测试同步为「真实命中集合与白名单逐条对账」。
+- 证据：全量 go test ./... EXIT=0（隔离复跑）；b-series-verify passed=204 failed=0；已修正单测逐文件复跑 fail=0；interaction/business/providerrouter/plugincontract/capability 包测试通过。
+- 仍存阻塞（pre-existing，如实记录，下轮逐卡收口）：
+  · M02-ADMISSION 汇总卡 blockers 60 项；本轮已消除 CATALOG_API_NOT_WIRED、TASK_FILTER(_UNWIRED)、TASK_RANKING(_UNWIRED)、DETAIL_BUDGET(_UNWIRED) 等。余下主要两类：
+    ① 实现已删除但门禁未退役：M14_S01/S02/S07/S08/S10（internal/continuity/campaign*.go 已于 def0b062 删除，见本台账 1580 条）；M06-S12 HotResidency（hot.go/hot_test.go 已按本台账 2822 条 #2 删除）；M10-S03 stylePreview 守卫随前端重构失配；M12-S08 front/src/stores/styleCommandApproval.ts 已删。
+    ② 门禁脚本指向已重构文件/符号：M07 家族（bounded_queue.go 等）、ROUTE_CACHE、EXACT_ROUTE、EXECUTE_ON_DEMAND、IDLE_RECLAIM、HOT_RESIDENCY、HOST_ISOLATION、BACKPRESSURE、QUOTA_*、RATE_LIMIT、GAP_REPORT、各 *_UNWIRED、M01_ADMISSION_VERIFY、QUALITY_BENCH、STRESS_INJECTION、ARTIFACT/HARNESS/PUBLISH/CANDIDATE/CHAIN/PERMISSION/INTENT/PROVENANCE/CONFIRM/SETTING/INSPECT/UNDO/ECHO/LOADER_UNWIRED、PREVIEW_UNWIRED、M11_PAGE_FALLBACK。
+  · NODE_SUITE 需在上述处置后整轮复跑确认（完整失败清单以 artifacts/rsi/m02-admission/M02-ADMISSION.json 与下轮复跑为准）。
+- 结论：M02 汇总卡本轮不做「强行转绿」；按证据分级如实标记残余，下一轮按「实现已删→退役或改验删除」「文件已移→重锚或退役」两类逐卡处置。
+```
