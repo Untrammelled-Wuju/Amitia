@@ -1054,7 +1054,7 @@
 ### B28 语音识别ASR
 
 - 当前存在的源锚点：`backend/internal/asr/service.go`；`backend/internal/asr/runtime_recognizer.go`。
-- 边界：业务Provider可替换；有条件Core保底。
+- 边界：业务 Provider 可替换；**无 Core 内置描述符（NO_BUILTIN）**，可用性由运行时配置门控——无 active 配置或运行时不支持分段 PCM 时显式不可用（非「Core 保底」，2026-12-10 修正措辞）。
 - 接管施工：从当前公开业务入口追踪至真实 Owner；以已有 Provider/策略契约接入适用业务实现，保留默认与合法回退；若既有调用已满足，只补证据。
 - 正常使用场景：“切换语音识别服务”。通过普通聊天或现有设置操作，动态发现相关能力，不绕过权限。可进化部分登记真实消费方及候选应用方式。
 - 验收证据：实际识别调用、可用默认回退。适用时替换为候选后调用同一业务入口并注入故障，确认默认/稳定 Provider 真正被使用；涉及副作用先核实。
@@ -2333,7 +2333,7 @@ B 域逐卡复核批次结论：B34～B51（2026-12-09，只读复核，阶段�
 - B47 用户设置：建议入账（本批②证据最强；S04 probe 目标为 permission ID 命名位需注明）。
 - B48 Web 设置界面：建议入账（静态覆盖偏弱：entries=551/unmapped=490，建议定向映射动态 URL/v-model 降 UNMAPPED）。
 - B49 Flutter 设置界面：建议入账（分类页 fallbackRoute + MobileExtensionSlot 空态回退）。
-- B50 工作区与代码操作：原生保底成立（隔离工作树+审批+受限测试证据），无独立 HTTP 入口建议补只读 checkpoint 查询或卡面写明 N/A。
+- B50 工作区与代码操作：原生保底成立（隔离工作树+审批+受限测试证据）。只读检查点查询路由已具备（单条 `POST /api/workspaces/git/worktrees/checkpoints/read` 既有；本轮新增只读列表 `.../checkpoints/query`，cmd/server/coding_worktree_checkpoint_query.go，含归属校验/上限/状态映射）——原「无独立 HTTP 入口」表述作废。
 - B51 整体性能/可观测：①原生只读保底成立；②证据最弱（消费面粗粒度），严格口径下为「仅满足其一」。
 统一边界声明：B45/B50/B51 的 serviceID 在全仓生产代码零命中，真实调用方直连内部实现、未经 host.provider.invoke→BusinessCallerAdapter；台账不得写成「已切换 Provider」。聚合台账 VERIFY.json/MATRIX.json 滞后于单卡产物，建议重生成（本轮未动）。
 ```
@@ -3077,7 +3077,7 @@ B 域附条件卡逐卡结论（2026-12-10，只读复核 + 仅追加台账；�
 | B08 Prompt 拼装与记忆注入 | 附条件入账 | context.prompt 无消费者，分段策略不可进化（与 B07 同源） |
 | B21 扩展贡献与插槽 | 正式入账 | 注记：DispatchSingle 共享单占为设计边界，冲突原文拒绝 |
 | B26 渠道消息发送 | 附条件入账 | ②限管理员（SharedCoreAdminOnly） |
-| B28 语音识别 ASR | 附条件入账 | §4 卡面「有条件Core保底」措辞未改写（一行文案） |
+| B28 语音识别 ASR | 正式入账 | §4 卡面措辞已于 2026-12-10 修正为「NO_BUILTIN + 配置门控显式不可用」，与实测一致 |
 | B45 聊天导入与个人数据 | 附条件入账 | serviceID 生产零登记、真实调用方不经 providerrouter；已有真实入口 |
 | B50 工作区与代码操作 | 附条件入账 | 只读检查点查询路由已存在但无界面调用；serviceID 零登记边界 |
 | B51 整体性能/可观测 | 附条件入账 | ②消费面粗粒度（指标/审计为管理员面），严格口径仅满足其一 |
@@ -3092,7 +3092,7 @@ B 域附条件卡逐卡结论（2026-12-10，只读复核 + 仅追加台账；�
 - B26：四门禁 PASSED（w4/B26-S01..04）。真实投递链去重、租约化、未注册渠道与 provider 不可用均不误发（w4/B26-S04）。保留限制：②限管理员——唯一提交入口 POST /api/delivery/submit 经 security.SharedCoreAdminOnly()（delivery/submit_handler.go:64；router.go:754 挂载），普通用户不能发起渠道投递；作为授权边界保留。口径提示：总表称「已在卡面注明」，实际注记在 §7.3 B18–B33 批次结论（行 2352），§4 B26 卡面未含 admin-only 字样，建议收口时一并补注。
 - B28：四门禁 PASSED（w5/B28-S01..04）。实测口径为 NO_BUILTIN + 配置门控（b28-s02 断言内置目录仅 memory.search 一条 spec；asr/runtime_recognizer.go:12-25 无 active 配置即显式不可用），候选 provider 可接管（w5/B28-S04）。保留项（纯文案，尚未落盘）：§4 B28 卡面边界行仍为「有条件Core保底」（行 1057），与实测不符；总表与 §7.3（行 2353）建议改写为「无 Core 内置；配置门控，无可用配置时显式不可用」。该改写为一行文案、不涉代码/接线；落盘后本卡可转正式入账。
 - B45：四门禁 PASSED（w5/B45-S01..04）。真实入口齐备：设备侧 HTTP system.RegisterDeviceChatImportRoutes（device_agent_router.go:175）、内核主机 API 桥 ChatImportBridge（chat_import_bridge.go:34；router.go:235-236 SetProvider）、晋升直调 importbatch.Repository（mesh_local_chat_management.go:309/:589）；用户侧 Web /import（builtinRoutes.ts:26）与 Flutter ChatImportPage。保留限制：serviceID「chat.import」全仓生产零登记（全仓仅 memory.search 一条 CoreCapabilitySpec），真实调用方不经 host.provider.invoke→BusinessCallerAdapter；不得写成「已切换 Provider」。建议：附条件入账 + 卡面标注边界，不转后续（接线到 ProviderRouter 属新架构工作，功能上无必要）；若产品要求统一走 ProviderRouter，另立新卡。
-- B50：四门禁 PASSED（w2/B50-S01..04）。①隔离工作树 + 审批 + 受限测试证据成立；用户侧入口齐备：移动端 toolbox_workspace_page.dart（review :280、prepare :353、test :434、approve :478、merge preview :528）与 Web WorkbenchResourceView.vue（review :351、prepare :401、test/approve/merge :56-59）。限制说明更正（有据）：总表/§7.3 所称「无独立 HTTP 入口」与当前代码不符——只读检查点查询路由已存在：POST /api/workspaces/git/worktrees/checkpoints/read（router.go:775 与 device_agent_router.go:208 挂载 workspacegit RegisterRoutes；handler.go:136 handleCheckpointRead → worktree_checkpoint.go:52 WorktreeCheckpointRead → gitworktree/checkpoint.go:252 ReadCheckpoint）；但该路由当前无界面动作调用（仅 mobile workspace_service.dart:272-275 封装 readGitWorktreeCheckpoint，其自身亦无调用者），用户读检查点实际经 review/prepare 返回值。保留项：①只读查询路由无消费者（能力就绪、调用点待接；或按规范删除未用封装）；②serviceID「coding.worktree.checkpoint」生产零登记、真实调用方不经 providerrouter。建议：附条件入账（无需新接线即成立）；若要求独立查询动作，补 UI 调用或清理未用封装，属可选小卡。
+- B50：四门禁 PASSED（w2/B50-S01..04）。①隔离工作树 + 审批 + 受限测试证据成立；用户侧入口齐备：移动端 toolbox_workspace_page.dart（review :280、prepare :353、test :434、approve :478、merge preview :528）与 Web WorkbenchResourceView.vue（review :351、prepare :401、test/approve/merge :56-59）。限制说明更正（有据）：总表/§7.3 所称「无独立 HTTP 入口」与当前代码不符——只读检查点查询路由已存在：POST /api/workspaces/git/worktrees/checkpoints/read（router.go:775 与 device_agent_router.go:208 挂载 workspacegit RegisterRoutes；handler.go:136 handleCheckpointRead → worktree_checkpoint.go:52 WorktreeCheckpointRead → gitworktree/checkpoint.go:252 ReadCheckpoint）；但该路由当前无界面动作调用（仅 mobile workspace_service.dart:272-275 封装 readGitWorktreeCheckpoint，其自身亦无调用者），用户读检查点实际经 review/prepare 返回值。限制说明更正（2026-12-10）：单条只读 read 路由既有；**本轮已补只读列表查询路由** `POST /api/workspaces/git/worktrees/checkpoints/query`（cmd/server/coding_worktree_checkpoint_query.go：space+device 归属校验、limit≤64/offset≤1000、stale/dirty→available:false+errorCode、不含补丁正文），原「无独立 HTTP 入口」表述作废。保留注记：read/query 两条路由目前均无 UI 动作调用（用户实际经 review/prepare 返回值读取）；serviceID「coding.worktree.checkpoint」生产零登记、真实调用方不经 providerrouter。结论：正式入账（上述为边界注记，不构成缺口）。
 - B51：四门禁 PASSED（w5/B51-S01..04）。①原生只读保底成立：runtimeobservability.Snapshot 聚合交互/投递/工具/对账快照（snapshot.go:51），高风险审计强落盘 + 脱敏 + 只读时间线（extension/kernel/observability），内核主机只读快照 MethodRuntimeSnapshot（host_api_routes.go:4947-4953）。保留限制：②消费面粗粒度——普通用户可见面仅 attention 时间线（attention_control_api.go:37/:162，Web AttentionCenterView、Flutter attention_service），指标/审计/调试快照均为管理员面：GET /api/runtime/debug/snapshot（router.go:102，sharedCoreAdminOnly）、/api/audit/*（router.go:115-120）；严格口径下 ② 仅满足其一，与总表一致。建议：附条件入账并保留该限制；若产品要求普通用户级性能指标面，本卡转后续（动作：用户级只读指标/审计摘要接口 + 两端界面接入；归属 B51 后续卡）。
 
 汇总：正式入账 4（B01/B02/B03/B21）；附条件入账 7（B05/B08/B26/B28/B45/B50/B51）；转后续项 0。11 张卡的口头注记已全部落为正式结论：B01–B03 的②证据补齐、B21 的假阴性修复与单占边界、B26 的 admin-only 边界、B28 的措辞待改写、B45/B50/B51 的原生保底+边界声明。阻塞 0；本节仅追加，未改动代码/脚本/其它 docs/artifacts。
