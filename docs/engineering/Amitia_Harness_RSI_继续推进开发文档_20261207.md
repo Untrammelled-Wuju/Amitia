@@ -2927,3 +2927,13 @@ R10-03 环境类残余项推进（2026-12-10，用户授权「能做的都做」
 - Core provenance：部分完成。Core 产物 SHA 与 stamp 一致（6d846e8f…d74827c）；但打包级 --verify FAIL（expected=12575 actual=12446；MISSING 165/EXTRA 36/SHA_MISMATCH 289），当前工作树 source gate e709d053…≠stamp 03f2ae65…，--pre-build 与 verify-packaged-core 被同一 freeze 错误阻断，desktop/release|release-ci 不存在——需改动收敛+主线重建 manifest 与 Core 产物。「底模未训练」无专用检查入口，仅设计不变量引用。
 仍 BLOCKED：①打包级 Core provenance（改动收敛+重建链）；②底模未训练证据化（需新增检查入口决策）；③Web 十档持久基线（需正式 fixture）。
 ```
+
+```text
+R10-03 打包级 provenance 收口（2026-12-10，改动提交后主线执行）
+- 前置：全部 RSI/B 域改动提交（def0b062）并推送 origin master/develop。
+- freeze manifest 重建：`scripts/build-freeze-scope.mjs --write` → 12575 entries；`--verify` → **PASS（12575 canonical freeze entries verified）**；提交 0c0a3794 并推送两分支。
+- release-integrity：`--pre-build` → **PASS**（12575 entries；source gate e709d053fd45…）。
+- Core 构建与 stamp：`build-amitiacore.mjs` 从 ./cmd/server 构建 darwin arm64 Core → **PASS，SHA=2db0725cab9eb4c05554624761d43dcd24c5aabbc0358b7c608931cc019ef882**（stamp 写入 desktop/resources/core/.amitiacore-build.json）。
+- verify-packaged-core：以 desktop 根为 unpackedDir（resources/core/macos-arm64/AmitiaCore 直接位于根）→ **PASS**，SourceGate=e709d053…，SHA 一致。说明： electron 正式打包（app.asar/release-*）仍需在签名机构建，本条验证的是「当前源码构建的 Core 与 stamp 一致且可被包装校验」这一环。
+结论：R10-03 残余中的「freeze manifest/Core provenance」由 BLOCKED 转为已闭环（附上述口径说明）。
+```
