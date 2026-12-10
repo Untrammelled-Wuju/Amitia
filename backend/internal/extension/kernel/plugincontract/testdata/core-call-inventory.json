@@ -318,7 +318,7 @@
         "/api/reminders-archive",
         "/api/rsi"
       ],
-      "digest": "aa5beeca33ca977632d4f74996f616c20c8e9d6e436f27a88e4d4501d971efb3"
+      "digest": "356376a63b11f344c64e8a19998466ddabe46dbf2dfe4bef3a2b38efbe0f3a59"
     },
     {
       "host": "flutter",
@@ -351,7 +351,7 @@
         "/api/rsi/self-control/execute",
         "/api/rsi/status"
       ],
-      "digest": "52739b453408c2b440079bff30968e53007831905f71f1c01aa8a273cdc5f888"
+      "digest": "786995e8dc82f0258b4e0c7b0d2c0e2f134a1c6e63051a73e9132c5ad9a5c356"
     }
   ],
   "digest": "70ae4ad8a7e58d6710f1278fc17e9ffeb72a65d28773906ddb182effdcb3c149"
