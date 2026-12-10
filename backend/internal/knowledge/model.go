@@ -335,6 +335,7 @@ type SearchResponse struct {
 	TraceSLOTargetMs           int64  `json:"-"`
 	TracePolicyMode            string `json:"-"`
 	TraceRouteReason           string `json:"-"`
+	TraceStrategyVersion       string `json:"-"`
 }
 
 // RetrievalTraceSummary is a privacy-safe developer view of a retrieval run.

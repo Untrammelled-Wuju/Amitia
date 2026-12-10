@@ -41,6 +41,7 @@ import (
 	petpluginboundary "github.com/u-ai/backend/internal/desktoppet/plugin_boundary"
 	"github.com/u-ai/backend/internal/reminder"
 	"github.com/u-ai/backend/internal/runtimeidentity"
+	coresystem "github.com/u-ai/backend/internal/system"
 	"github.com/u-ai/backend/pkg/platform"
 
 	channelsandbox "github.com/u-ai/backend/internal/channel/sandbox"
@@ -158,7 +159,6 @@ type AppServices struct {
 	DesktopPetBehaviorMesh       *desktopPetBehaviorMeshPublisher
 	DesktopPetOwnerMapper        *desktopPetOwnerMapper
 	Reconciliation               *mindruntime.ReconciliationEngine
-	CircuitBreakers              *mindruntime.CircuitBreakerRegistry
 	VoiceEntry                   *interaction.VoiceEntry
 	Extension                    *extension.Runtime
 	KernelContainer              *kernel.Container
@@ -206,6 +206,7 @@ type AppServices struct {
 	BreakerTable                 *promotionlifecycle.BreakerTable
 	MutationJournal              *chat.MutationJournal
 	RSIRuntime                   *rsiOrchestrator
+	SettingsCatalog              *coresystem.SettingsCatalog
 }
 
 type trackerTaskExperienceSource struct {
@@ -561,6 +562,11 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 
 	kernelBuilder.WithMCPAcquisitionPersistence(mcpAcquisitionPersistence)
 	kernelBuilder.WithMCPExistingConnector(&mcpExistingConnector{repository: mcpRepository, runtime: func() *mcpservice.Runtime { return mcpRuntime }})
+	releaseSigningKeys, releaseKeyErr := kernel.LoadReleaseSigningKeysFromEnv()
+	if releaseKeyErr != nil {
+		return nil, fmt.Errorf("load release signing keys: %w", releaseKeyErr)
+	}
+	kernelBuilder.WithReleaseSigningKeys(releaseSigningKeys).WithReleasePersistencePath(filepath.Join(kernelRoot, "releases.json"))
 	kernelContainer, err := kernelBuilder.Build(context.Background())
 	if err != nil {
 		log.Error("failed to initialize kernel container:", err)
@@ -774,19 +780,20 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	runtimePipeline.SetGoalRegistry(goalRegistry)
 	runtimePipeline.SetDecisionLayer(decision.DefaultCandidateRegistry(), decision.DefaultArbitrationLayer())
 	orch.SetRuntimePipeline(runtimePipeline)
-	chatSvc.SetReplanner(runtimePipeline)
 
 	reflectionOutboxAdapter := &reflectionOutboxServiceAdapter{store: newOutboxStore}
+	reflectionRunConfig := mindruntime.DefaultReflectionRunConfig()
+	reflectionRunConfig.EnableImprovementProposals = true
 	reflectionService := interaction.NewReflectionService(
 		interaction.WithReflectionTriggerConfig(mindruntime.DefaultReflectionTriggerConfig()),
-		interaction.WithReflectionRunConfig(mindruntime.DefaultReflectionRunConfig()),
+		interaction.WithReflectionRunConfig(reflectionRunConfig),
 		interaction.WithReflectionApprovalConfig(mindruntime.DefaultReflectionApprovalConfig()),
 		interaction.WithReflectionSupervisorConfig(mindruntime.DefaultSupervisorConfig()),
 		interaction.WithReflectionOutbox(reflectionOutboxAdapter),
 		interaction.WithReflectionEvidenceReader(interaction.NewTaskExperienceEvidenceReader(&trackerTaskExperienceSource{tracker: tracker})),
 	)
 	chatSvc.SetReflectionProcessor(reflectionService)
-	if err := migration.ValidateModels(ctx.DB, &RSIApprovalRecord{}, &RSICampaignRecord{}, &RSIMetaStateRecord{}, &interaction.EvolutionGoalRecord{}, &interaction.EvolutionCandidateRecord{}, &interaction.EvolutionTrialRecord{}, &interaction.EvolutionSearchTraceRecord{}); err != nil {
+	if err := migration.ValidateModels(ctx.DB, &RSICampaignRecord{}, &RSIMetaStateRecord{}, &interaction.EvolutionGoalRecord{}, &interaction.EvolutionCandidateRecord{}, &interaction.EvolutionTrialRecord{}, &interaction.EvolutionSearchTraceRecord{}); err != nil {
 		return nil, fmt.Errorf("initialize rsi database schema: %w", err)
 	}
 	evolutionStore := interaction.NewEvolutionStore()
@@ -797,7 +804,9 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	championTable := promotionlifecycle.NewChampionTable()
 	breakerTable := promotionlifecycle.NewBreakerTable()
 	mutationJournal := chat.NewMutationJournal()
+	settingsCatalog := coresystem.NewSettingsCatalog()
 	rsiRuntime := newRSIOrchestrator(ctx.DB, reflectionService, evolutionStore, evolutionWorkspace, championTable, breakerTable, mutationJournal, nil, workspaceService, kernelContainer)
+	rsiRuntime.SetSettingsCatalog(settingsCatalog)
 	if rsiRuntime.initializationError != nil {
 		return nil, fmt.Errorf("initialize rsi orchestrator: %w", rsiRuntime.initializationError)
 	}
@@ -813,8 +822,12 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	if err := rsiRuntime.WireProductionEvaluatorWithDeps(knowledgeSvc, rsiNodeBin); err != nil {
 		return nil, fmt.Errorf("wire rsi production evaluator: %w", err)
 	}
+	// 知识检索与 RSI 共享同一个 StrategyCandidateLoader：晋升绑定写入的 active
+	// 策略立即成为知识检索稳定快照来源，不再各自持有互不相干的 loader。
+	knowledgeSvc.SetKnowledgeSearchStrategySource(rsiRuntime.StrategyLoader())
 	rsiRuntime.SetResearchGateway(newModelGatewayAdapter(chatSvc))
 	rsiRuntime.SetReflectionSubmitter(reflectionMemoryAdapter.SubmitReflectionCandidate)
+	reflectionService.SetImprovementProposalEnqueuer(&reflectionOpportunityBridge{runner: rsiRuntime.CampaignRunner()})
 
 	defaultCharProvider := &defaultCharacterProvider{repo: charRepo}
 	resolver := interaction.NewScopeResolverWithDefaultChar(interaction.NewConversationScopeBindingLookup(ctx.DB), defaultCharProvider)
@@ -874,10 +887,6 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	nativeMultiAgent.worktreeReviewer = codingReviewer
 	nativeMultiAgent.terminalReader = newCodingTaskTerminalReader()
 	registerAgentReconciliation(reconciliationEngine, goalRegistry, kernelContainer, recoveryDescriptor)
-	cbRegistry := mindruntime.NewCircuitBreakerRegistry()
-	cbRegistry.Register("qdrant", mindruntime.DefaultCircuitBreakerConfig())
-	cbRegistry.Register("surrealdb", mindruntime.DefaultCircuitBreakerConfig())
-	cbRegistry.Register("model_api", mindruntime.DefaultCircuitBreakerConfig())
 	voiceEntry := interaction.NewVoiceEntry(entry)
 	if err := deliveryStore.InitSchema(); err != nil {
 		log.Error("failed to init delivery store schema:", err)
@@ -1208,7 +1217,6 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		DesktopPetBehaviorMesh:       behaviorMeshPublisher,
 		DesktopPetOwnerMapper:        desktopPetOwnerMapper,
 		Reconciliation:               reconciliationEngine,
-		CircuitBreakers:              cbRegistry,
 		VoiceEntry:                   voiceEntry,
 		Extension:                    extensionRuntime,
 		KernelContainer:              kernelContainer,
@@ -1254,6 +1262,7 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		BreakerTable:                 breakerTable,
 		MutationJournal:              mutationJournal,
 		RSIRuntime:                   rsiRuntime,
+		SettingsCatalog:              settingsCatalog,
 		GameMode:                     gameModeService,
 	}
 	if services.AgentPlatform != nil && services.KernelContainer != nil {
@@ -1331,6 +1340,7 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		}
 		deviceMeshRuntime.LocalDeviceID = physicalIdentity.DeviceID.String()
 		deviceMeshRuntime.CoreDeviceID = physicalIdentity.DeviceID.String()
+		deviceMeshRuntime.LocalSpaceID = localSpace.SpaceID()
 		if err := artifactRuntime.Service.SetStorageDeviceID(deviceMeshRuntime.LocalDeviceID); err != nil {
 			return nil, err
 		}
@@ -1408,6 +1418,17 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 		}
 		memoryRuntime := &canonicalChatMemoryRuntime{engine: services.OwnedBusiness, spaceID: localSpace.SpaceID(), deviceID: deviceMeshRuntime.LocalDeviceID, begin: inferenceAuthority}
 		services.LocalSpaceID, services.LocalDeviceID = localSpace.SpaceID(), deviceMeshRuntime.LocalDeviceID
+		// memory.ranker 写侧与消费探针共用同一套 Owner/角色作用域语义：写侧在晋升绑定
+		// 成功后落 active-strategy/memory.ranker，探针用真实 SearchOwnedMemories 回执
+		// 证明该 checkpoint 已被生产召回消费。未接线时该目标 fail-closed。
+		rsiRuntime.SetStrategyCheckpointWriter(&rsiMemoryRankerStrategyWriter{
+			engine: services.OwnedBusiness,
+			base:   business.Request{SpaceID: localSpace.SpaceID(), DeviceID: deviceMeshRuntime.LocalDeviceID, CoreID: deviceMeshRuntime.CoreDeviceID},
+		})
+		rsiRuntime.SetStrategyBusinessConsumer(business.MemoryRankerStrategyTarget, rsiMemoryRankerConsumer{
+			engine: services.OwnedBusiness,
+			base:   business.Request{SpaceID: localSpace.SpaceID(), DeviceID: deviceMeshRuntime.LocalDeviceID, CoreID: deviceMeshRuntime.CoreDeviceID},
+		})
 		memoryConsumers.runtime, reflectionMemoryAdapter.runtime = memoryRuntime, memoryRuntime
 		memoryConsumers.storage = services.KernelContainer.DeviceRegistry.Database()
 		if setter, ok := services.Chat.(interface{ SetOwnedToolRuntime(chat.OwnedToolRuntime) }); ok {

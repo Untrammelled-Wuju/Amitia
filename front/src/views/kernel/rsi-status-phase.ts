@@ -44,6 +44,10 @@ const PHASE_MAP: Record<string, RSIPhasePresentation> = {
   promoted: { status: "verified", label: "已晋升生效", tagType: "success", isTerminalSuccess: true, canRetry: false, canCancel: false },
   rejected: { status: "failed", label: "已拒绝", tagType: "danger", isTerminalSuccess: false, canRetry: true, canCancel: false },
   abandoned: { status: "cancelled", label: "已取消", tagType: "info", isTerminalSuccess: false, canRetry: false, canCancel: false },
+  accepted: { status: "queued", label: "已入队", tagType: "info", isTerminalSuccess: false, canRetry: false, canCancel: true },
+  auto_evolve_disabled: { status: "paused", label: "自动进化已关闭（排队中）", tagType: "warning", isTerminalSuccess: false, canRetry: false, canCancel: true },
+  pending_target: { status: "waiting_device", label: "待解析目标", tagType: "warning", isTerminalSuccess: false, canRetry: false, canCancel: true },
+  capability_reused: { status: "evaluated", label: "已复用现有能力", tagType: "info", isTerminalSuccess: false, canRetry: false, canCancel: true },
 };
 
 export function presentRSIPhase(rawStatus: string | undefined | null): RSIPhasePresentation {

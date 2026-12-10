@@ -36,8 +36,8 @@ export const SOURCE_GUARDS = [
       'candidates, err := r.candidatesFor(ctx, serviceID, strings.TrimSpace(req.ContractHash))',
       'survivors, rejections := r.applyPlacementGate(candidates, strings.TrimSpace(req.Placement))',
       'trace = traceWithSelection(trace, ordered)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '派发必须按 候选解析 → 落地位闸 → 选择集 → 幂等守卫 → invoked 回执 → invoker → receipted 的顺序推进'
   },
@@ -348,7 +348,7 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }

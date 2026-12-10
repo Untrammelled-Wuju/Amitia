@@ -562,6 +562,15 @@ func (h *PageHost) RegisterPage(ctx context.Context, def *ExtensionPageDefinitio
 	return h.registry.Register(ctx, def)
 }
 
+// ListNavigation exposes the read-only navigation registry to authorized
+// discovery callers; it does not change page state or sessions.
+func (h *PageHost) ListNavigation(ctx context.Context, query PageNavigationQuery) ([]PageNavigationItem, error) {
+	if h == nil || h.registry == nil {
+		return nil, errors.New("page_host: page registry unavailable")
+	}
+	return h.registry.ListNavigation(ctx, query)
+}
+
 func (h *PageHost) EnsurePage(ctx context.Context, def *ExtensionPageDefinition) error {
 	if def == nil {
 		return ErrInvalidPageDefinition

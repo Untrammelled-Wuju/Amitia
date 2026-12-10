@@ -78,6 +78,19 @@ func (r *InstallerRegistry) Resolve(method InstallMethod) (Installer, error) {
 	return installer, nil
 }
 
+// NewMinimalInstallerRegistry creates an InstallerRegistry that only carries
+// the delegated provisioning installer. It is used when a host assembles the
+// acquisition authority without the full package/MCP/skill install stack.
+func NewMinimalInstallerRegistry(provisioned Installer) *InstallerRegistry {
+	r := &InstallerRegistry{
+		installers: make(map[InstallMethod]Installer),
+	}
+	if provisioned != nil {
+		r.installers[InstallProvisioned] = provisioned
+	}
+	return r
+}
+
 // Methods 返回所有已注册的 InstallMethod 列表。
 func (r *InstallerRegistry) Methods() []InstallMethod {
 	r.mu.RLock()

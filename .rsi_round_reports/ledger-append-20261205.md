@@ -39,7 +39,7 @@
 
 ### 证据完整性修复｜P00-03 / P03-01 命令修正；P05-05/P05-08/P08-02 证据恢复
 
-- §9 去重 23 条 `-run` 命令逐条实跑：17 条可入账；P00-03 锚定含不存在的 `TestRSIUndoConflictAndVerification`（定义数 0，被静默丢弃），应删除或替换为真实的 `TestRSIUndoRejectsInterveningUserChange` / `TestRSIUndoRestoresPresentEmptyAndRejectsABA`（ok 1.502s）；P03-01 kernel 分支 `TestWorkflowExecutionRouter` 前缀 0 命中，应改指真实 workflow 路由测试。
+- §9 去重 23 条 `-run` 命令逐条实跑：17 条可入账；P00-03 锚定含不存在的 `TestRSIUndoConflictAndVerification`（定义数 0，被静默丢弃），应删除或替换为真实的 `TestRSIUndoRejectsInterveningUserChange` / `TestRSIUndoRestoresPresentEmptyAndRejectsABA`（ok 1.502s）；P03-01 kernel 分支 `TestWorkflowExecutionRouter` 前缀 0 命中，应改指真实 workflow 路由测试。（R00-02 复核 2026-12-07：两个名称全仓定义数均为 0；替代 undo 用例复跑 `ok ... 1.868s`，真实 workflow 测试清单与定向验收证据见 A-evidence.md 的「R00-02 复核标注」节。）
 - 精确锚定假通过机制实证：`-run '^(TestEvolution|TestStrategy|TestP03)$'` → `ok ... [no tests to run]`（exit 0）。12-04 审计所称「0 命中」仅对 `$` 变体成立，文档原样前缀命令命中 26/31/41，两种口径不可混用。
 - P05-05/P05-08/P08-02 的 sched/chat 锚定曾实跑 exit 1（`rsi_p01_p02_integration_test.go:246` 期望 `goal_status_paused`、实得 `status_unknown`）。根因为 campaign 状态机扩状态后 goal 状态闸被 `campaignSteppable` 提前拦截，已由 G 修复（前置 owning-goal 闸），复跑 ok；建议恢复其已验收口径（待 owner 确认无其他缺口）。
 - B 域对账：`VERIFY.json` 204/204 PASSED，与 w1..w6 一致（差异仅 state 大小写与 VERIFY 顶层缺 command）；主台账 B36–B51 无单卡记账，草稿见 A-evidence.md 第三节；B34-S01/02 脚本证据 PASSED 但真机跳过，两口径需并列写明。B 域 64 条 CANDIDATE/E2E 命令串不含字面 `-overlay=`，字面复现 0 命中 exit 0，需改为自包含命令。

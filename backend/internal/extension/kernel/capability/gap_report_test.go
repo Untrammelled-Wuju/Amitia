@@ -121,15 +121,28 @@ func TestGapReportRuleWithoutRequires(t *testing.T) {
 
 func TestGapReportRejectedTool(t *testing.T) {
 	registry := NewToolRegistry()
-	gapTool(t, registry, "disabled", "disabled tool", "cannot run", false)
+	definition := gapTool(t, registry, "disabled", "disabled tool", "cannot run", true)
+	definition.State = ToolState{
+		Installed:         true,
+		ModuleEnabled:     true,
+		CapabilityEnabled: true,
+		ScopeAllowed:      true,
+		PermissionGranted: true,
+		RuntimeReady:      false,
+		DependencyReady:   true,
+		Health:            HealthReady,
+	}
+	if err := registry.Replace(context.Background(), definition); err != nil {
+		t.Fatalf("replace rejected: %v", err)
+	}
 	report, err := AnalyzeCapabilityGap(context.Background(), gapSelector(registry), "disabled tool", nil)
 	if err != nil {
 		t.Fatalf("gap: %v", err)
 	}
-	if len(report.Missing) != 1 || report.Missing[0].Reasons[0] != ReasonToolDisabled {
+	if len(report.Missing) != 1 || report.Missing[0].Reasons[0] != ReasonRuntimeNotReady {
 		t.Fatalf("missing=%+v", report.Missing)
 	}
-	fmt.Printf("m08-s01 rejected reason=tool_disabled\n")
+	fmt.Printf("m08-s01 rejected reason=runtime_not_ready\n")
 }
 
 func TestGapReportOrdering(t *testing.T) {

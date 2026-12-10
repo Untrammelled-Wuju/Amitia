@@ -88,6 +88,17 @@ describe("P09-03 RSI 面板四态展示", () => {
     expect(presentRSIPhase("totally-unknown").isTerminalSuccess).toBe(false);
   });
 
+  it("正常聊天回执状态映射到既有阶段，且一律不伪造成功", () => {
+    expect(presentRSIPhase("accepted").status).toBe("queued");
+    expect(presentRSIPhase("auto_evolve_disabled").status).toBe("paused");
+    expect(presentRSIPhase("pending_target").status).toBe("waiting_device");
+    expect(presentRSIPhase("capability_reused").status).toBe("evaluated");
+    for (const status of ["accepted", "auto_evolve_disabled", "pending_target", "capability_reused"]) {
+      expect(presentRSIPhase(status).isTerminalSuccess).toBe(false);
+      expect(noticeKindForRSIStatus(status)).not.toBe("success");
+    }
+  });
+
   it("仅 verified/promoted 终局成功可显示 success", () => {
     expect(presentRSIPhase("verified").tagType).toBe("success");
     expect(presentRSIPhase("promoted").isTerminalSuccess).toBe(true);

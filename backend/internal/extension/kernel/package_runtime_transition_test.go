@@ -21,6 +21,7 @@ func TestPackageSwapRestartsRuntimeAndKeepsExtensionEnabled(t *testing.T) {
 	fakeRT := runtime_supervisor.NewFakeRuntime()
 	rt, container, _ := setupEnableTestRuntime(t, ctx, extID, fakeRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	if err := rt.Enable(ctx, extID); err != nil {
 		t.Fatalf("Enable must succeed: %v", err)

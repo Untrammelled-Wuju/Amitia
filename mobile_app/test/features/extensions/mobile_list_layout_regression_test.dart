@@ -16,6 +16,14 @@ void main() {
     expect(source, isNot(contains("label: '执行记录'")));
     expect(source, isNot(contains("label: '兼容 Skill'")));
     expect(source, isNot(contains("tooltip: '刷新'")));
+    expect(source, isNot(contains('PromotionStatusCard')));
+    expect(source, isNot(contains('promotion_status_card.dart')));
+    expect(
+      File(
+        'lib/features/extensions/presentation/widgets/promotion_status_card.dart',
+      ).existsSync(),
+      isFalse,
+    );
     expect(source, contains('Column('));
     expect(source, isNot(contains('Wrap(')));
   });

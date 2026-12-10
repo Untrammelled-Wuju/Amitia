@@ -145,9 +145,3 @@ type ResourceAwareRuntimeAdapter interface {
 		binding RuntimeBinding,
 	) (RuntimeResourceCapabilities, error)
 }
-
-type RuntimeExecutionResourcePolicy struct {
-	Limits   EffectiveResourceLimits `json:"limits"`
-	Usage    *ResourceUsage          `json:"usage,omitempty"`
-	Exceeded *ResourceDimension      `json:"exceeded,omitempty"`
-}

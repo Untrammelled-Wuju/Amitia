@@ -77,9 +77,11 @@ export const appSections: AppSectionDefinition[] = [
 
 const settingsSectionRoutes = new Set([
   "/storage",
+  "/import",
   "/runtime-debug",
   "/decision-viz",
   "/long-running",
+  "/workspaces",
 ]);
 
 export function resolveAppSection(target: string): AppSectionId | null {

@@ -379,10 +379,24 @@ export function useConversationRuntime(
       });
     }
     const previousGroupMessages = groupSending?.value ? persistedMessages.value.filter((message) => message.groupRoundId && message.deliveryId || message.role === "user" && message.status === "sending") : [];
-    const snapshotMessages = (snapshot.messages || []).map((message) => normalizeRealtimeMessage({
-      ...message,
-      messageId: message?.messageId || message?.id,
-    }));
+    const receiptsByRequest = new Map<string, any>();
+    for (const message of persistedMessages.value) {
+      const receipt = message?.evolutionReceipt;
+      const requestId = String(message?.requestId || "").trim();
+      if (receipt && requestId) receiptsByRequest.set(requestId, receipt);
+    }
+    const snapshotMessages = (snapshot.messages || []).map((message) => {
+      const normalized = normalizeRealtimeMessage({
+        ...message,
+        messageId: message?.messageId || message?.id,
+      });
+      if (normalized.role === "assistant" && !normalized.evolutionReceipt) {
+        const requestId = String(normalized.requestId || "").trim();
+        const receipt = receiptsByRequest.get(requestId);
+        if (receipt) return { ...normalized, evolutionReceipt: receipt };
+      }
+      return normalized;
+    });
     const snapshotIds = new Set(snapshotMessages.map((message) => String(message.id || "")));
     const sameDelivery = (a: any, b: any) => Boolean(a.deliveryId && b.deliveryId && a.deliveryId === b.deliveryId && a.groupRoundId && a.groupRoundId === b.groupRoundId);
     persistedMessages.value = [...snapshotMessages.map((message) => {

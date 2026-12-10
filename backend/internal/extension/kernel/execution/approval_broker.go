@@ -29,23 +29,38 @@ type ApprovalRequest struct {
 	SpaceID         string         `json:"-"`
 	ResourceOwnerID string         `json:"resourceOwnerId,omitempty"`
 	AgentID         string         `json:"agentId,omitempty"`
-	TeamID         string         `json:"teamId,omitempty"`
-	CharacterID    string         `json:"characterId,omitempty"`
-	ConversationID string         `json:"conversationId"`
-	TurnID         string         `json:"turnId,omitempty"`
-	RequestID      string         `json:"requestId,omitempty"`
-	ToolCallID     string         `json:"toolCallId,omitempty"`
-	ToolName       string         `json:"toolName"`
-	Arguments      string         `json:"arguments,omitempty"`
-	RiskLevel      string         `json:"riskLevel,omitempty"`
-	Status         ApprovalStatus `json:"status"`
-	CreatedAt      string         `json:"createdAt"`
-	ExpiresAt      string         `json:"expiresAt"`
-	ResolvedBy     string         `json:"resolvedBy,omitempty"`
-	ResolvedByType string         `json:"resolvedByType,omitempty"`
-	ResolvedAt     string         `json:"resolvedAt,omitempty"`
-	AuthMethod     string         `json:"authMethod,omitempty"`
-	SessionID      string         `json:"sessionId,omitempty"`
+	TeamID          string         `json:"teamId,omitempty"`
+	CharacterID     string         `json:"characterId,omitempty"`
+	ConversationID  string         `json:"conversationId"`
+	TurnID          string         `json:"turnId,omitempty"`
+	RequestID       string         `json:"requestId,omitempty"`
+	ToolCallID      string         `json:"toolCallId,omitempty"`
+	ToolName        string         `json:"toolName"`
+	Arguments       string         `json:"arguments,omitempty"`
+	RiskLevel       string         `json:"riskLevel,omitempty"`
+	Status          ApprovalStatus `json:"status"`
+	CreatedAt       string         `json:"createdAt"`
+	ExpiresAt       string         `json:"expiresAt"`
+	ResolvedBy      string         `json:"resolvedBy,omitempty"`
+	ResolvedByType  string         `json:"resolvedByType,omitempty"`
+	ResolvedAt      string         `json:"resolvedAt,omitempty"`
+	AuthMethod      string         `json:"authMethod,omitempty"`
+	SessionID       string         `json:"sessionId,omitempty"`
+
+	Action           string         `json:"action,omitempty"`
+	TargetKind       string         `json:"targetKind,omitempty"`
+	TargetID         string         `json:"targetId,omitempty"`
+	CandidateSummary string         `json:"candidateSummary,omitempty"`
+	ExpectedRevision string         `json:"expectedRevision,omitempty"`
+	Scope            string         `json:"scope,omitempty"`
+	Preauthorized    bool           `json:"preauthorized,omitempty"`
+	ArgumentsHash    string         `json:"argumentsHash,omitempty"`
+	RequestedBy      string         `json:"requestedBy,omitempty"`
+	PromotionState   string         `json:"promotionState,omitempty"`
+	PromotionError   string         `json:"promotionError,omitempty"`
+	RevocationReason string         `json:"revocationReason,omitempty"`
+	Payload          map[string]any `json:"payload,omitempty"`
+	Consumed         bool           `json:"consumed,omitempty"`
 }
 
 type ApprovalActor struct {
@@ -246,8 +261,23 @@ func (b *ApprovalBroker) ResolveWithActor(id string, approved bool, actor Approv
 		return fmt.Errorf("approval not found")
 	}
 	if entry.resolved {
+		current := entry.value
 		b.mu.Unlock()
-		return fmt.Errorf("approval already resolved")
+		return fmt.Errorf("approval already resolved: status=%s consumed=%t promotionState=%s promotionError=%s", current.Status, current.Consumed, current.PromotionState, current.PromotionError)
+	}
+	if expired, err := approvalExpired(entry.value); err != nil {
+		b.mu.Unlock()
+		return err
+	} else if expired {
+		b.mu.Unlock()
+		if systemErr := b.resolveSystem(id, ApprovalStatusExpired); systemErr != nil {
+			return errors.Join(fmt.Errorf("approval expired"), systemErr)
+		}
+		return fmt.Errorf("approval expired")
+	}
+	if strings.EqualFold(strings.TrimSpace(actor.PrincipalType), "candidate") {
+		b.mu.Unlock()
+		return fmt.Errorf("candidate principal cannot approve")
 	}
 	request := entry.value
 	if approved {

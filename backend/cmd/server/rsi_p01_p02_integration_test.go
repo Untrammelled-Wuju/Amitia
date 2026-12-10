@@ -178,7 +178,7 @@ func TestRSIP01ChatGoalCreationAndDeduplication(t *testing.T) {
 	evoStore := interaction.NewEvolutionStore()
 	orch := newRSIOrchestrator(db, interaction.NewReflectionService(), evoStore, interaction.NewEvolutionBuildWorkspace(), promotionlifecycle.NewChampionTable(), promotionlifecycle.NewBreakerTable(), chat.NewMutationJournal(), coreexec.NewExecutionService(), workspace.NewService(nil, nil), nil)
 	orch.WireProductionEvaluator()
-	orch.SetResearchGateway(testResearchGateway{})
+	orch.SetResearchGateway(resolutionAwareResearchGateway{})
 
 	scope := interaction.InteractionScope{SpaceID: "space-g", CharacterID: "char-g", ConversationID: "conv-g"}
 	if err := orch.ObserveChatTurn(context.Background(), scope, "req-chat-1", "turn-1", "msg-1", "exec-1", "今天天气怎么样", "今天晴朗", nil); err != nil {
@@ -190,7 +190,7 @@ func TestRSIP01ChatGoalCreationAndDeduplication(t *testing.T) {
 	if err := orch.ObserveChatTurn(context.Background(), scope, "req-failed-1", "", "", "", "以后持续自我进化", "", errors.New("turn failed")); err != nil {
 		t.Fatal(err)
 	}
-	if err := orch.observeChatTurn(context.Background(), scope, "req-internal-1", "turn-internal", "msg-internal", "exec-internal", "以后持续自我进化", "内部任务回复", nil, false); err != nil {
+	if _, err := orch.observeChatTurn(context.Background(), scope, "req-internal-1", "turn-internal", "msg-internal", "exec-internal", "以后持续自我进化", "内部任务回复", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := orch.ObserveChatTurn(context.Background(), scope, "req-goal-1", "turn-4", "msg-4", "exec-4", "以后持续研究如何提高编程能力，开启自我进化", "我已记下这个目标", nil); err != nil {
@@ -224,8 +224,8 @@ func TestRSIP01ChatGoalCreationAndDeduplication(t *testing.T) {
 	}
 	orch.autoEvolveEnabled.Store(true)
 	step, err = orch.CampaignRunner().StepCampaign(context.Background(), campaigns[0].ID, "space-g", RSICampaignStepOptions{})
-	if !errors.Is(err, ErrRSICampaignResearchUnavailable) || step.Campaign.Attempt != 1 || step.Campaign.Phase != string(CampaignPhaseResearch) || !strings.Contains(err.Error(), "target kind and target id") {
-		t.Fatalf("unresolved goal must remain in research with a visible error: %+v %v", step, err)
+	if err != nil || step.Campaign.Attempt != 1 || step.Campaign.Phase != string(CampaignPhaseBuild) {
+		t.Fatalf("resolved user goal must advance past target resolution into build: %+v %v", step, err)
 	}
 	restarted, err := interaction.NewPersistentEvolutionStore(db)
 	if err != nil {
@@ -374,9 +374,10 @@ func TestRSIP01P02ToolDiscoveryPluginAndContinuity(t *testing.T) {
 	if err != nil || enableRes["enabled"] != true || enableRes["alreadyEnabled"] != false {
 		t.Fatalf("first enable failed: res=%v err=%v", enableRes, err)
 	}
+	startsAfterFirstEnable := fakeRT.StartCount()
 	enableAgain, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ExtensionManageToolName, map[string]any{"action": "enable", "extensionId": extID})
-	if err != nil || enableAgain["alreadyEnabled"] != true || fakeRT.StartCount() != 1 {
-		t.Fatalf("repeat enable should be idempotent without duplicate instance: res=%v starts=%d err=%v", enableAgain, fakeRT.StartCount(), err)
+	if err != nil || enableAgain["alreadyEnabled"] != true || fakeRT.StartCount() != startsAfterFirstEnable {
+		t.Fatalf("repeat enable should be idempotent without duplicate instance: res=%v startsBefore=%d startsAfter=%d err=%v", enableAgain, startsAfterFirstEnable, fakeRT.StartCount(), err)
 	}
 
 	createCont, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{

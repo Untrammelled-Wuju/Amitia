@@ -17,7 +17,7 @@ export const HASH_FILE = 'backend/internal/extension/kernel/plugincontract/contr
 export const VALIDATE_FILE = 'backend/internal/extension/kernel/plugincontract/validate.go'
 export const BINDING_FILE = 'backend/internal/extension/kernel/plugincontract/provider_binding.go'
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
-export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/orchestrator.go'
+export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/intent.go'
 export const EXECUTOR_FILE = 'backend/internal/uiagent/executor.go'
 export const PROBE_PACKAGE = 'internal/extension/kernel/plugincontract'
 export const PROBE_TAG = 'rsi_b37'
@@ -93,8 +93,8 @@ export const SOURCE_GUARDS = [
   },
   {
     file: ORCHESTRATOR_FILE,
-    patterns: ['return nil, ErrExecutorNotReady', 'return nil, fmt.Errorf("%w: %s", ErrUnsupportedMode, plan.Mode)', 'return nil, fmt.Errorf("policy violation: %w", err)'],
-    why: 'UI Agent 未就绪、不支持模式与策略违例必须原样拒绝'
+    patterns: ['func (c UIConstraints) IsPathAllowed(path string) bool {', 'DeniedFiles       []string `json:"deniedFiles,omitempty"`'],
+    why: 'UI Agent 路径约束必须真实生效（原 orchestrator.go 哨兵已随无调用者编排层删除）'
   },
   {
     file: EXECUTOR_FILE,

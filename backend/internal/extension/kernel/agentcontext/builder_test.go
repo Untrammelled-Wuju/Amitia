@@ -135,7 +135,7 @@ func TestAgentContextTaskModeSelectsExplicitTool(t *testing.T) {
 	agentContextLog(t, fmt.Sprintf("task top1=%s tools=%d tokens=%d mode=%s", names[0], len(names), got.Tokens, got.Mode))
 }
 
-func TestAgentContextLegacyModeMatchesExposure(t *testing.T) {
+func TestAgentContextWithoutSelectorFailsSafeEmpty(t *testing.T) {
 	manager := agentContextManager(t, false, false)
 	builder, err := NewAgentContextBuilder(manager)
 	if err != nil {
@@ -146,14 +146,16 @@ func TestAgentContextLegacyModeMatchesExposure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	want := manager.GetModelTools(context.Background(), session, 0)
 	if got.Mode != AgentContextLegacy {
 		t.Fatalf("mode=%s want %s", got.Mode, AgentContextLegacy)
 	}
-	if !reflect.DeepEqual(got.Tools, want) {
-		t.Fatalf("legacy tools differ from exposure output: got=%d want=%d", len(got.Tools), len(want))
+	if len(got.Tools) != 0 || got.Tokens != 0 {
+		t.Fatalf("selector-free build must be an empty fail-safe, got tools=%d tokens=%d", len(got.Tools), got.Tokens)
 	}
-	agentContextLog(t, fmt.Sprintf("legacy views=%d equal=true mode=%s tokens=%d", len(got.Tools), got.Mode, got.Tokens))
+	if builder.LegacyFallbacks() != 1 {
+		t.Fatalf("legacy fallbacks=%d want 1", builder.LegacyFallbacks())
+	}
+	agentContextLog(t, fmt.Sprintf("selector_free tools=0 mode=%s fallbacks=%d", got.Mode, builder.LegacyFallbacks()))
 }
 
 func TestAgentContextDetailModeHonoursBudget(t *testing.T) {

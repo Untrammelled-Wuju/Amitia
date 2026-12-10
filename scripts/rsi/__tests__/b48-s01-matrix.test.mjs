@@ -41,7 +41,7 @@ test('B48S01 缺失锚点必须失败', () => {
 test('B48S01 设置路由与导航外链全部有组件', () => {
   const result = buildCoverage(repoRoot)
   assert.equal(result.data.routes.length, 27)
-  assert.equal(result.data.externalRoutes.length, 4)
+  assert.equal(result.data.externalRoutes.length, 6)
   assert.ok(result.data.routes.every((route) => route.exists))
   assert.ok(result.data.externalRoutes.every((route) => route.exists))
 })

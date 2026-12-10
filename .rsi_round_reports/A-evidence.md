@@ -109,3 +109,13 @@ P00-03 状态行虽为「已验收」，但其锚定命令含不存在用例名�
 限制：cmd/server 当前不可编译（并发编辑），^TestRSI 类为「证据不足」；B 域 64 条 CANDIDATE/E2E 台账命令缺 `-overlay=`，字面复现 0 命中 exit 0，需改为自包含命令；TestRevisionedSettingUpdateConcurrent 有一次 flake 失败记录；P00-03 运行时证据与 P03-01 workflow 路由测试缺口未闭合。
 状态：P00-03 维持「已验收」但标记「需修正命令（删除/替换不存在用例名）＋运行态证据待补」；P03-01 维持「已验收」但标记「需修正命令（TestWorkflowExecutionRouter 分支 0 命中）」；P05-05/P05-08/P08-02 标记「施工中（锚定命令实跑失败，待修复后复跑）」；B36–B51 标记「已验收（聚合口径，单卡对账完成）」；B 域命令缺陷标记「需修正命令」。
 ```
+
+## R00-02 复核标注（2026-12-07，后续执行环境）
+
+本节为续开发文档 R00-02「修正历史台账证据而非重做功能」的复核结论；上文原始记录（含错误命令、并发态限制与缺陷判定）保持原样，不删改。名称纠正指向如下：
+
+- `TestRSIUndoConflictAndVerification`：全仓 `grep -rh "^func TestRSIUndoConflictAndVerification(" --include="*_test.go"` 定义数 **0**（本轮复核）。真实替代用例为 `cmd/server/rsi_undo_conflict_test.go:13 TestRSIUndoRejectsInterveningUserChange`、`:42 TestRSIUndoRestoresPresentEmptyAndRejectsABA`；复跑 `go test ./cmd/server -run '^TestRSIUndoRejectsInterveningUserChange$|^TestRSIUndoRestoresPresentEmptyAndRejectsABA$' -count=1` → `ok github.com/u-ai/backend/cmd/server 1.868s`。
+- `TestWorkflowExecutionRouter`：定义数 **0**。真实 workflow/组合测试位于 `internal/extension/kernel`，可改用 `TestCompositeWorkflow*`（如 `TestCompositeWorkflowCompilesChain`、`TestCompositeWorkflowBlocksAfterFailure`），完整清单以 `go test ./internal/extension/kernel -list 'Workflow'` 输出为准。
+- 计数口径：旧 174 卡、历史 146/174 与约 65% 保留为历史，不并入新分母 116；本报告统计以续开发文档 §7.2 新口径为准。
+- 定向验收（本轮复核，均为真实命中）：`./AmitiaData/node/bin/node --test scripts/rsi/__tests__/b-series-registry.test.mjs` → 18/18 通过；`./AmitiaData/node/bin/node --test scripts/rsi/__tests__/doc-ledger-audit.test.mjs` → 1/1 通过；`go test ./cmd/server -list 'TestRSI'` → 编译通过并列出 98 个真实 `TestRSI*` 用例。
+- overlay 缺口维持本报告第三、四节判定：B 域 64 条 CANDIDATE/E2E 命令串不含字面 `-overlay=`，不得 0 命中入账，须改为自包含命令（保留完整命令与生成方式）。

@@ -20,16 +20,19 @@ import 'app_update_page.dart';
 import 'appearance_settings_page.dart';
 import 'asr_page.dart';
 import 'backup_page.dart';
+import 'decision_viz_page.dart';
 import 'deployment_page.dart';
 import 'device_add_page.dart';
 import 'device_settings_page.dart';
 import 'devices_page.dart';
+import 'long_running_page.dart';
 import 'maintenance_page.dart';
 import 'model_config_page.dart';
 import 'model_settings_page.dart';
 import 'notification_settings_page.dart';
 import 'privacy_policy_page.dart';
 import 'privacy_scan_page.dart';
+import 'rsi_evolution_page.dart';
 import 'runtime_mode_page.dart';
 import 'safety_page.dart';
 import 'settings_page.dart';
@@ -81,6 +84,15 @@ class MobileUserSpaceHost extends StatelessWidget {
     }
     if (path == AppRoutes.settingsRuntime) {
       return const RuntimePage();
+    }
+    if (path == AppRoutes.settingsLongRunning) {
+      return const LongRunningPage();
+    }
+    if (path == AppRoutes.settingsDecisionViz) {
+      return const DecisionVizPage();
+    }
+    if (path == AppRoutes.settingsRsiEvolution) {
+      return const RsiEvolutionPage();
     }
     if (path == AppRoutes.settingsPermissions) {
       return const PermissionsPage();

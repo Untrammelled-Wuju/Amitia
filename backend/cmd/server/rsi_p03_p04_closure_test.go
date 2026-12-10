@@ -81,6 +81,7 @@ func setupClosureRSIRouter(t *testing.T, dbPath string, facadeTools ...capabilit
 		ToolFacade:          facade,
 		CapabilityProviders: provReg,
 	}
+	container.ReleaseRegistry = testReleaseRegistry(t)
 	orch := newRSIOrchestrator(db, nil, nil, nil, nil, nil, nil, nil, nil, container)
 	if err := orch.WireRuntimeConsumers(); err != nil {
 		t.Fatalf("wire consumers: %v", err)
@@ -264,10 +265,8 @@ func TestRSITrustedCasesRoutesAndToolRankingPersistRestartRollback(t *testing.T)
 func TestRSIPluginPromotedBindingPersistRestartAndRollback(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "rsi_plugin_binding.db")
 	db := openTestRSIDB(t, dbPath)
-	container := &extensionkernel.Container{
-		ToolRegistry:        capability.NewToolRegistry(),
-		CapabilityProviders: capability.NewProviderRegistry(),
-	}
+	container, _, _ := newRSIPluginCandidateTestKernel(t)
+	seedPluginCandidateInstallation(t, container, "com.example/rsi-plugin-test")
 	orch := newRSIOrchestrator(db, nil, nil, nil, nil, nil, nil, nil, nil, container)
 	if err := orch.WireProductionEvaluator(); err != nil {
 		t.Fatalf("wire evaluator: %v", err)
@@ -289,24 +288,45 @@ func TestRSIPluginPromotedBindingPersistRestartAndRollback(t *testing.T) {
 		State:           interaction.EvolutionPromoted,
 		Revision:        1,
 	}
+	handle, err := startRSIPluginCandidate(ctx, container, rsiPluginCandidateSpec{
+		WorkspaceID: "ws-binding-persist",
+		ExtensionID: "com.example/rsi-plugin-test",
+		Capability:  capability.ParseCapabilityID(targetCap),
+		Manifest:    []byte(rsiPluginCandidateTestManifest),
+		EntryRef:    cand.EntryPoint,
+		EntryCode:   []byte(rsiPluginCandidateTestEntry),
+	})
+	if err != nil {
+		t.Fatalf("start plugin candidate: %v", err)
+	}
+	orch.storePluginCandidate(cand.ID, handle)
+
 	orch.mu.Lock()
 	rev := orch.championTable.CurrentRevision()
-	prev := promotioncore.Champion{ID: targetCap, Version: "0.0.0", Digest: "sha256:base", Generation: "gen-0"}
-	if err := orch.championTable.CommitChampion(rev, prev); err != nil {
+	prevChampion := promotioncore.Champion{ID: targetCap, Version: "0.0.0", Digest: "sha256:base", Generation: "gen-0"}
+	if err := orch.championTable.CommitChampion(rev, prevChampion); err != nil {
 		orch.mu.Unlock()
 		t.Fatalf("seed base champion: %v", err)
 	}
-	orch.championHistory[targetCap] = []promotioncore.Champion{prev}
+	orch.championHistory[targetCap] = []promotioncore.Champion{prevChampion}
 	if err := orch.championTable.Switch(orch.championTable.CurrentRevision(), promotioncore.Champion{
 		ID: targetCap, Version: "1.0.0", Digest: digest, Generation: "gen-1",
 	}); err != nil {
 		orch.mu.Unlock()
 		t.Fatalf("switch champion: %v", err)
 	}
+	prev := RSIPluginBindingState{HasPrevious: false, TargetID: targetCap}
+	orch.pluginActiveBindings[targetCap] = prev
+	orch.pluginBindingHistory[targetCap] = []RSIPluginBindingState{prev}
 	var rec RSICycleRecord
-	if err := orch.applyPromotedBindingLocked(cand, targetCap, &rec); err != nil {
+	if err := orch.applyPromotedBindingLocked(ctx, cand, targetCap, &rec); err != nil {
 		orch.mu.Unlock()
 		t.Fatalf("apply promoted plugin binding: %v", err)
+	}
+	active, ok := orch.pluginActiveBindings[targetCap]
+	if !ok || active.RuntimeInstanceID != handle.RuntimeInstanceID() || active.RuntimeInstanceID == cand.ID {
+		orch.mu.Unlock()
+		t.Fatalf("binding must persist host runtime identity: %+v host=%s cand=%s", active, handle.RuntimeInstanceID(), cand.ID)
 	}
 	if err := orch.persistStateLocked(); err != nil {
 		orch.mu.Unlock()
@@ -345,9 +365,17 @@ func TestRSIPluginPromotedBindingPersistRestartAndRollback(t *testing.T) {
 	if orch2.initializationError != nil {
 		t.Fatalf("restart initialization failed: %v", orch2.initializationError)
 	}
+	restoredActive, ok := orch2.pluginActiveBindings[targetCap]
+	if !ok || restoredActive.RuntimeInstanceID != active.RuntimeInstanceID {
+		t.Fatalf("restored plugin binding runtime mismatch: %+v want=%s", restoredActive, active.RuntimeInstanceID)
+	}
 	instances := container2.CapabilityProviders.ListInstancesByCapability(capability.ParseCapabilityID(targetCap))
-	if len(instances) != 1 || string(instances[0].RuntimeID) != cand.ID {
+	if len(instances) != 1 || string(instances[0].RuntimeInstanceID) != active.RuntimeInstanceID {
 		t.Fatalf("expected restored plugin provider instance after restart, got %+v", instances)
+	}
+	defs2 := container2.CapabilityProviders.ListByCapability(capability.ParseCapabilityID(targetCap))
+	if len(defs2) != 1 || defs2[0].Runtime.RuntimeID != active.RuntimeInstanceID {
+		t.Fatalf("restored plugin provider runtime binding=%+v want=%s", defs2, active.RuntimeInstanceID)
 	}
 	if _, err := orch2.RollbackChampion(ctx, RSIRollbackRequest{TargetID: targetCap, Reason: "revert"}); err != nil {
 		t.Fatalf("rollback promoted plugin failed: %v", err)
@@ -447,6 +475,7 @@ func TestRSIAcquireCapabilityProductionDevModeCandidateFlow(t *testing.T) {
 	installer.SetCandidateNamespace(candNS)
 	container.ContributionInstaller = installer
 	container.CandidateMgr = extensionkernel.NewCandidateContributionManager(installer, genMgr, supervisor, nil, candNS)
+	container.ReleaseRegistry = testReleaseRegistry(t)
 
 	db := openTestRSIDB(t, filepath.Join(t.TempDir(), "rsi_acquire_prod.db"))
 	orch := newRSIOrchestrator(db, nil, nil, nil, nil, nil, nil, nil, nil, container)

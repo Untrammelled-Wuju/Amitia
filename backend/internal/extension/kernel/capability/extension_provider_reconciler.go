@@ -2,6 +2,7 @@ package capability
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
 )
@@ -131,6 +132,60 @@ func (r *ExtensionProviderReconciler) RestoreExtension(defs []*CapabilityProvide
 		}
 	}
 	return nil
+}
+
+// ReconcileRuntimeHealth 依据真实宿主探测结果，增量刷新指定扩展/模块下所有
+// provider 实例的健康与可用性。它只触及匹配 provider 的实例，不重建定义、
+// 不重排其他扩展，也不把「存在注册记录」当作健康依据。
+func (r *ExtensionProviderReconciler) ReconcileRuntimeHealth(extensionID, moduleID string, health HealthStatus) error {
+	extensionID = strings.TrimSpace(extensionID)
+	moduleID = strings.TrimSpace(moduleID)
+	if extensionID == "" || moduleID == "" {
+		return nil
+	}
+	defs := r.registry.ListByExtension(extensionID)
+	availability := ProviderAvailabilityUnknown
+	switch health {
+	case HealthReady, HealthDegraded:
+		availability = ProviderAvailabilityAvailable
+	case HealthUnhealthy:
+		availability = ProviderAvailabilityUnavailable
+	}
+	for _, def := range defs {
+		if def == nil || def.ModuleID != moduleID {
+			continue
+		}
+		instances := r.registry.ListInstancesByProvider(def.ID)
+		for _, inst := range instances {
+			if inst == nil {
+				continue
+			}
+			if err := r.updateInstanceHealth(inst.ID, health); err != nil {
+				return fmt.Errorf("reconcile runtime health for provider %s instance %s: %w", def.ID, inst.ID, err)
+			}
+			if availability == ProviderAvailabilityUnknown {
+				continue
+			}
+			if err := r.updateInstanceAvailability(inst.ID, availability); err != nil {
+				return fmt.Errorf("reconcile runtime availability for provider %s instance %s: %w", def.ID, inst.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (r *ExtensionProviderReconciler) updateInstanceHealth(id ProviderInstanceID, health HealthStatus) error {
+	if r.lifecycle != nil {
+		return r.lifecycle.UpdateInstanceHealth(id, health)
+	}
+	return r.registry.UpdateInstanceHealth(id, health)
+}
+
+func (r *ExtensionProviderReconciler) updateInstanceAvailability(id ProviderInstanceID, availability ProviderAvailabilityState) error {
+	if r.lifecycle != nil {
+		return r.lifecycle.UpdateInstanceAvailability(id, availability)
+	}
+	return r.registry.UpdateInstanceAvailability(id, availability)
 }
 
 func findProviderDefByID(defs []*CapabilityProviderDefinition, id ProviderID) (*CapabilityProviderDefinition, bool) {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/u-ai/backend/internal/agent/tool"
+	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/internal/chat"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
@@ -21,6 +22,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/builtin"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	kernelExecution "github.com/u-ai/backend/internal/extension/kernel/execution"
+	"github.com/u-ai/backend/internal/extension/kernel/scope"
 	"github.com/u-ai/backend/internal/runtimeidentity"
 )
 
@@ -132,6 +134,11 @@ func (r *meshOwnedToolRuntime) authorizeDefinition(ctx context.Context, inferenc
 	if !definition.Enabled {
 		return capability.ToolDefinition{}, errors.New("能力未启用")
 	}
+	if definition.Source == capability.ToolSourcePlugin && strings.TrimSpace(definition.ExtensionID) != "" {
+		if err := r.authorizeExtensionTool(ctx, inference, definition); err != nil {
+			return capability.ToolDefinition{}, err
+		}
+	}
 	capabilityID := string(definition.CapabilityID)
 	if capabilityID == "" {
 		capabilityID = definition.ID
@@ -157,6 +164,53 @@ func (r *meshOwnedToolRuntime) authorizeDefinition(ctx context.Context, inferenc
 		}
 	}
 	return definition, nil
+}
+
+// authorizeExtensionTool 是普通聊天对插件贡献工具的最小授权门禁：扩展 scope
+// 必须由既有 ScopeManager 判定允许，且能力必须有已注册、可执行的提供者实例。
+// 不满足时按契约拒绝并保留原因，绝不静默降级为「已发现但不可用」。
+func (r *meshOwnedToolRuntime) authorizeExtensionTool(ctx context.Context, inference business.Inference, definition capability.ToolDefinition) error {
+	container := r.services.KernelContainer
+	if container == nil {
+		return errors.New("Core 能力调用端口未就绪")
+	}
+	if container.ScopeManager != nil {
+		decision := container.ScopeManager.Evaluate(ctx, scope.ScopeEvaluationRequest{
+			SubjectType:    scope.SubjectTool,
+			SubjectID:      definition.ID,
+			CharacterID:    inference.Scope.RoleID,
+			ConversationID: inference.ConversationID,
+			ExtensionID:    definition.ExtensionID,
+			ModuleID:       definition.ModuleID,
+		})
+		if !decision.Allowed {
+			return fmt.Errorf("能力 %s（扩展 %s）未通过 scope 授权：%s", definition.ID, definition.ExtensionID, describeScopeReasons(decision.Reasons))
+		}
+	}
+	if definition.Runtime.RuntimeType == capability.RuntimeTypeGameHost {
+		return nil
+	}
+	if container.CapabilityProviders != nil && strings.TrimSpace(string(definition.CapabilityID)) != "" {
+		if instances := container.CapabilityProviders.ListExecutableInstances(definition.CapabilityID); len(instances) == 0 {
+			return fmt.Errorf("能力 %s（扩展 %s）无已注册且可执行的提供者：扩展未安装或运行时不可用", definition.ID, definition.ExtensionID)
+		}
+	}
+	return nil
+}
+
+func describeScopeReasons(reasons []scope.ScopeReason) string {
+	if len(reasons) == 0 {
+		return "无匹配的 scope 绑定"
+	}
+	parts := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		text := reason.Code
+		if strings.TrimSpace(reason.Description) != "" {
+			text += "：" + reason.Description
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, "；")
 }
 
 func (r *meshOwnedToolRuntime) Tools(ctx context.Context, inference business.Inference) ([]tool.Tool, error) {
@@ -206,6 +260,10 @@ func (r *meshOwnedToolRuntime) Tools(ctx context.Context, inference business.Inf
 		builtin.UIAgentNavigationToolName,
 	} {
 		appendByName(pinned)
+	}
+	if !seen[RSIControlCapabilitiesToolName] {
+		allowed = append(allowed, rsiControlCapabilitiesToolDefinition())
+		seen[RSIControlCapabilitiesToolName] = true
 	}
 	for _, sessionTool := range ownedSessionActiveToolNames(inference, 12) {
 		appendByName(sessionTool)
@@ -310,6 +368,9 @@ func (r *meshOwnedToolRuntime) Execute(ctx context.Context, inference business.I
 	}()
 	if name == builtin.UIAgentNavigationToolName && !ownedNavigationAllowed(inference) {
 		return chat.ToolResult{}, errors.New("ui navigation requires a foreground user conversation")
+	}
+	if name == RSIControlCapabilitiesToolName {
+		return r.executeRSICapabilities(ctx, input)
 	}
 	if name == business.GroupInviteReplyTool {
 		return r.executeGroupInvite(inference, call, input)
@@ -561,3 +622,56 @@ func (r *meshOwnedToolRuntime) saveOwnedToolResult(ctx context.Context, scope co
 }
 
 var _ chat.OwnedToolRuntime = (*meshOwnedToolRuntime)(nil)
+
+func rsiControlCapabilitiesToolDefinition() tool.Tool {
+	return tool.Tool{Type: "function", Function: tool.Function{
+		Name:        RSIControlCapabilitiesToolName,
+		Description: "Discover the real controllable capabilities of this space: settings, pages, plugins, devices and feature contracts. Every entry names its authoritative owner, whether it is read-only browsing or has side effects, and which actions are executable now. 发现本空间可控制的设置、页面、插件、设备与功能开关；默认 dry-run，只读浏览，不产生副作用。",
+		Parameters: tool.Parameters{Type: "object", Properties: map[string]tool.Property{
+			"query":  {Type: "string", Description: "Search keywords matched against real capability names, identifiers and descriptions; empty lists all (bounded by limit)"},
+			"kinds":  {Type: "array", Description: "Optional filter: setting, page, plugin, device, feature"},
+			"dryRun": {Type: "boolean", Description: "When true (default) only read-only browse actions are returned; when false side-effect actions appear with executable/approval requirements"},
+			"limit":  {Type: "integer", Description: "Maximum entries to return (1-200, default 50)"},
+		}},
+	}}
+}
+
+func (r *meshOwnedToolRuntime) executeRSICapabilities(ctx context.Context, input json.RawMessage) (chat.ToolResult, error) {
+	if r == nil || r.services == nil {
+		return chat.ToolResult{}, errors.New("rsi capabilities runtime unavailable")
+	}
+	actor, ok := auth.FromContext(ctx)
+	if !ok || actor == nil || actor.SpaceID.String() == "" {
+		return chat.ToolResult{}, errors.New("rsi capabilities require authenticated owner context")
+	}
+	var payload struct {
+		Query  string   `json:"query"`
+		Kinds  []string `json:"kinds"`
+		DryRun *bool    `json:"dryRun"`
+		Limit  *int64   `json:"limit"`
+	}
+	if len(input) > 0 {
+		if err := json.Unmarshal(input, &payload); err != nil {
+			return chat.ToolResult{}, fmt.Errorf("decode rsi capabilities request: %w", err)
+		}
+	}
+	args := map[string]any{"query": payload.Query}
+	if len(payload.Kinds) > 0 {
+		args["kinds"] = payload.Kinds
+	}
+	if payload.DryRun != nil {
+		args["dryRun"] = *payload.DryRun
+	}
+	if payload.Limit != nil {
+		args["limit"] = *payload.Limit
+	}
+	discovery, err := newServerRSIControlToolRunner(r.services, r.services.LocalSpaceID).DiscoverRSIControlCapabilities(ctx, actor, args)
+	if err != nil {
+		return chat.ToolResult{}, err
+	}
+	encoded, err := json.Marshal(discovery)
+	if err != nil {
+		return chat.ToolResult{}, fmt.Errorf("encode rsi capabilities result: %w", err)
+	}
+	return chat.ToolResult{Status: "SUCCESS", Output: encoded}, nil
+}

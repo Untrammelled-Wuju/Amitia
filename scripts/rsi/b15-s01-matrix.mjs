@@ -51,17 +51,16 @@ export const SOURCE_GUARDS = [
     file: EXPOSURE_FILE,
     patterns: [
       'type ToolExposureManager struct {',
-      'func (m *ToolExposureManager) GetModelTools(',
-      'if tool.Internal {',
       'func (m *ToolExposureManager) GetModelToolsForTask(',
       'func (m *ToolExposureManager) SelectForTask(',
+      'func (m *ToolExposureManager) SelectDefinitionsForTask(',
       'exposure manager has no task selector'
     ],
-    why: '工具选择面的四条暴露入口必须存在，且 internal 工具排除与无选择器失败语义不得丢失'
+    why: '工具选择面的有界暴露入口必须存在；internal 工具排除语义已下沉 TaskSelector（R00A-12 删除遗留全量路径后），无选择器失败语义不得丢失'
   },
   {
     file: AGENT_CONTEXT_FILE,
-    patterns: ['exposure *capability.ToolExposureManager', 'b.exposure.GetModelTools(ctx, request.Session, budget)'],
+    patterns: ['exposure *capability.ToolExposureManager', 'b.exposure.GetModelToolsForTask(ctx, request.Session, request.Query, budget, request.Limit)'],
     why: '模型工具视图的真实调用方是 Agent 上下文构建器，缺此调用则选择面未接线'
   },
   {
@@ -76,7 +75,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: INVENTORY_FILE,
-    patterns: ['"domains"', '"routes": 1201'],
+    patterns: ['"domains"', '"routes": 1199'],
     why: '路由级盘点必须存在且可对齐，工具注册面是否经路由暴露才有依据'
   }
 ]
@@ -108,9 +107,9 @@ export const EVIDENCE_ROWS = [
   '锚点 capability/registry.go 与 capability/exposure.go 均在盘且为生产 Go 文件（完整路径，不按 basename 匹配）',
   '工具注册面四个写入口 Register/Replace/BatchRegister/Unregister 齐备，归属键决定替换权限',
   '注册表同时维护 byOwner / bySource / byCapability 三套索引，选择面可枚举',
-  '工具选择面 GetModelTools / GetModelToolsForTask / SelectForTask 三条入口齐备',
-  'internal 工具在选择时被显式排除，无选择器时按 ErrTaskSelectorInvalid 失败',
-  '真实调用方 agentcontext/builder.go 调用 GetModelTools，选择面已接线到上下文构建',
+  '工具选择面 GetModelToolsForTask / SelectDefinitionsForTask / SelectForTask 三条有界入口齐备（R00A-12 后旧 GetModelTools 已删除）',
+  'internal 工具在 TaskSelector 选择链被显式排除，无选择器时按 ErrTaskSelectorInvalid 失败（fail-closed）',
+  '真实调用方 agentcontext/builder.go 调用 GetModelToolsForTask，选择面已接线到上下文构建',
   '入口扫描覆盖调用方扫描根 backend/internal，38 条声明全部带 stateOwner 与保底说明',
   '扫描根内 15 条 UNMAPPED 已逐条记账，其中暴露管理器构造与上下文构建器构造尚无生产装配点',
   '路由级盘点无 tool / capability 专属域，工具注册面不经 HTTP 路由暴露',
@@ -220,7 +219,7 @@ export function evaluate({ root }) {
   const reasons = coverage.unmappedReasons.map((reason, index) => {
     const symbol = coverage.unmappedSymbols[index]
     if (symbol === 'NewToolExposureManager') {
-      return `${symbol} 在 ${SCAN_ROOT} 内无生产构造调用方；选择面当前仅经 ${AGENT_CONTEXT_FILE} 的字段注入被 GetModelTools 使用，按 UNMAPPED 记账`
+      return `${symbol} 在 ${SCAN_ROOT} 内无生产构造调用方；选择面当前仅经 ${AGENT_CONTEXT_FILE} 的字段注入被 GetModelToolsForTask 使用，按 UNMAPPED 记账`
     }
     if (symbol === 'NewAgentContextBuilder') {
       return `${symbol} 在 ${SCAN_ROOT} 内无生产构造调用方，模型工具视图尚未被服务端装配接入，按 UNMAPPED 记账`

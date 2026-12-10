@@ -203,15 +203,3 @@ func (d *Delivery) Elapsed() time.Duration {
 	}
 	return time.Since(*d.StartedAt)
 }
-
-type DeliveryAttempt struct {
-	AttemptID         string
-	DeliveryID        string
-	Attempt           int
-	StartedAt         time.Time
-	FinishedAt        *time.Time
-	ErrorCode         string
-	ErrorMessage      string
-	RuntimeInstanceID string
-	Duration          time.Duration
-}

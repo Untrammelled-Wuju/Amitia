@@ -54,6 +54,29 @@ func TestApproveReflectionCandidate_Approved(t *testing.T) {
 	}
 }
 
+func TestApproveReflectionCandidate_DefaultConfigReachesApproval(t *testing.T) {
+	rs := NewReflectionSupervisor("char-default", DefaultReflectionApprovalConfig(), DefaultSupervisorConfig())
+	now := time.Now().UTC()
+	candidate := ReflectionCandidate{
+		ID: "ref-default", CharacterID: "char-default",
+		Confidence: 0.9,
+		BeliefAdjustments: []BeliefAdjustment{
+			{BeliefKey: "belief/music", OldStrength: 0, NewStrength: 0.5},
+		},
+		MemoryAbstractions: []MemoryAbstraction{
+			{Topic: "音乐", SourceIDs: []string{"mem-1", "mem-2", "mem-3"}},
+		},
+		CreatedAt: now,
+	}
+	result := rs.ApproveReflectionCandidateAt(candidate, 3, now)
+	if !result.Approved || result.Escalated {
+		t.Fatalf("default assembly must reach reflection approval, got %+v reasons=%v", result, result.RejectedReasons)
+	}
+	if result.DecisionRecord.Authority != 0 || rs.SupervisorConfig.MinAuthority != 0 {
+		t.Fatalf("default authority gate must be reachable, got authority=%d min=%d", result.DecisionRecord.Authority, rs.SupervisorConfig.MinAuthority)
+	}
+}
+
 func TestApproveReflectionCandidate_InsufficientEvidence(t *testing.T) {
 	approvalConfig := DefaultReflectionApprovalConfig()
 	approvalConfig.MinEvidenceForApproval = 5

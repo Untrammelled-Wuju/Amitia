@@ -13,15 +13,20 @@ import (
 )
 
 var (
-	ErrRemoteCommandInvalid    = errors.New("跨设备命令字段不完整")
-	ErrRemoteCommandTarget     = errors.New("跨设备命令目标设备不匹配")
-	ErrRemoteCommandRevision   = errors.New("跨设备命令 revision 已过期")
-	ErrRemoteCommandDeadline   = errors.New("跨设备命令已超过截止时间")
-	ErrRemoteCommandSignature  = errors.New("跨设备命令签名校验失败")
-	ErrRemoteCommandScope      = errors.New("跨设备命令 Scope 与目标不一致")
-	ErrRemoteCommandDuplicate  = errors.New("同一命令编号不能重复派发")
-	ErrRemoteCommandCanceled   = errors.New("跨设备命令已取消")
+	ErrRemoteCommandInvalid      = errors.New("跨设备命令字段不完整")
+	ErrRemoteCommandTarget       = errors.New("跨设备命令目标设备不匹配")
+	ErrRemoteCommandRevision     = errors.New("跨设备命令 revision 已过期")
+	ErrRemoteCommandDeadline     = errors.New("跨设备命令已超过截止时间")
+	ErrRemoteCommandSignature    = errors.New("跨设备命令签名校验失败")
+	ErrRemoteCommandScope        = errors.New("跨设备命令 Scope 与目标不一致")
+	ErrRemoteCommandDuplicate    = errors.New("同一命令编号不能重复派发")
+	ErrRemoteCommandCanceled     = errors.New("跨设备命令已取消")
+	ErrRemoteCommandProtocol     = errors.New("跨设备命令协议版本不兼容")
+	ErrRemoteCommandUnauthorized = errors.New("跨设备命令未获目标端授权")
 )
+
+// CrossDeviceRuntimeType 标记一次设备网格调用来自跨设备统筹闸门，目标端据此签发执行回执。
+const CrossDeviceRuntimeType = "cross-device"
 
 type CommandSignature struct {
 	KeyID string `json:"keyId"`
@@ -29,35 +34,43 @@ type CommandSignature struct {
 }
 
 type RemoteCommand struct {
-	CommandID      string           `json:"commandId"`
-	TargetDeviceID string           `json:"targetDeviceId"`
-	Surface        string           `json:"surface"`
-	SessionID      string           `json:"sessionId"`
-	Revision       int64            `json:"revision"`
-	Deadline       time.Time        `json:"deadline"`
-	Scope          ExecutionScope   `json:"scope"`
-	Signature      CommandSignature `json:"signature"`
+	CommandID       string           `json:"commandId"`
+	TargetDeviceID  string           `json:"targetDeviceId"`
+	Surface         string           `json:"surface"`
+	SessionID       string           `json:"sessionId"`
+	ProtocolVersion string           `json:"protocolVersion"`
+	Revision        int64            `json:"revision"`
+	Deadline        time.Time        `json:"deadline"`
+	Scope           ExecutionScope   `json:"scope"`
+	Signature       CommandSignature `json:"signature"`
 }
 
 func (c RemoteCommand) canonicalPayload() ([]byte, error) {
 	document := struct {
-		CommandID      string         `json:"commandId"`
-		TargetDeviceID string         `json:"targetDeviceId"`
-		Surface        string         `json:"surface"`
-		SessionID      string         `json:"sessionId"`
-		Revision       int64          `json:"revision"`
-		Deadline       string         `json:"deadline"`
-		Scope          ExecutionScope `json:"scope"`
+		CommandID       string         `json:"commandId"`
+		TargetDeviceID  string         `json:"targetDeviceId"`
+		Surface         string         `json:"surface"`
+		SessionID       string         `json:"sessionId"`
+		ProtocolVersion string         `json:"protocolVersion"`
+		Revision        int64          `json:"revision"`
+		Deadline        string         `json:"deadline"`
+		Scope           ExecutionScope `json:"scope"`
 	}{
-		CommandID:      c.CommandID,
-		TargetDeviceID: c.TargetDeviceID,
-		Surface:        c.Surface,
-		SessionID:      c.SessionID,
-		Revision:       c.Revision,
-		Deadline:       c.Deadline.UTC().Format(time.RFC3339Nano),
-		Scope:          c.Scope,
+		CommandID:       c.CommandID,
+		TargetDeviceID:  c.TargetDeviceID,
+		Surface:         c.Surface,
+		SessionID:       c.SessionID,
+		ProtocolVersion: c.ProtocolVersion,
+		Revision:        c.Revision,
+		Deadline:        c.Deadline.UTC().Format(time.RFC3339Nano),
+		Scope:           c.Scope,
 	}
 	return json.Marshal(document)
+}
+
+// CanonicalPayload 返回命令的规范化签名载荷，供生产签名校验器复用同一口径。
+func (c RemoteCommand) CanonicalPayload() ([]byte, error) {
+	return c.canonicalPayload()
 }
 
 func (c RemoteCommand) Digest() (string, error) {
@@ -72,9 +85,13 @@ func (c RemoteCommand) Digest() (string, error) {
 type SignatureVerifier func(payload []byte, signature CommandSignature) error
 
 type RemoteCommandVerifier struct {
-	Now         func() time.Time
-	MaxDeadline time.Duration
-	Verify      SignatureVerifier
+	Now           func() time.Time
+	MaxDeadline   time.Duration
+	Verify        SignatureVerifier
+	Protocols     []string
+	Compatibility ProtocolCompatibility
+	Surfaces      *SurfaceRegistry
+	Authorize     func(RemoteCommand) error
 }
 
 func (v RemoteCommandVerifier) now() time.Time {
@@ -84,12 +101,31 @@ func (v RemoteCommandVerifier) now() time.Time {
 	return time.Now()
 }
 
+func (v RemoteCommandVerifier) protocolSupported(offered string) bool {
+	if len(v.Protocols) == 0 {
+		return true
+	}
+	compare := v.Compatibility
+	if compare == nil {
+		compare = ExactProtocolCompatibility
+	}
+	for _, supported := range v.Protocols {
+		if compare(offered, supported) {
+			return true
+		}
+	}
+	return false
+}
+
 func (v RemoteCommandVerifier) Validate(command RemoteCommand) error {
 	if strings.TrimSpace(command.CommandID) == "" ||
 		strings.TrimSpace(command.TargetDeviceID) == "" ||
 		strings.TrimSpace(command.Surface) == "" ||
 		strings.TrimSpace(command.SessionID) == "" {
 		return fmt.Errorf("%w: commandId/targetDeviceId/surface/sessionId 必填", ErrRemoteCommandInvalid)
+	}
+	if !v.protocolSupported(command.ProtocolVersion) {
+		return fmt.Errorf("%w: protocol=%q supported=%v", ErrRemoteCommandProtocol, command.ProtocolVersion, v.Protocols)
 	}
 	if strings.TrimSpace(command.Scope.CoreID) == "" ||
 		strings.TrimSpace(command.Scope.SpaceID) == "" ||
@@ -112,6 +148,20 @@ func (v RemoteCommandVerifier) Validate(command RemoteCommand) error {
 	}
 	if v.MaxDeadline > 0 && command.Deadline.Sub(now) > v.MaxDeadline {
 		return fmt.Errorf("%w: deadline too far", ErrRemoteCommandDeadline)
+	}
+	if v.Surfaces != nil {
+		kind := SurfaceKind(command.Surface)
+		if !kind.Valid() {
+			return fmt.Errorf("%w: surface=%q", ErrSurfaceInvalid, command.Surface)
+		}
+		if _, err := v.Surfaces.Resolve(TargetSelector{DeviceID: command.TargetDeviceID, Surface: kind}); err != nil {
+			return err
+		}
+	}
+	if v.Authorize != nil {
+		if err := v.Authorize(command); err != nil {
+			return fmt.Errorf("%w: %w", ErrRemoteCommandUnauthorized, err)
+		}
 	}
 	if strings.TrimSpace(command.Signature.KeyID) == "" || strings.TrimSpace(command.Signature.Value) == "" {
 		return fmt.Errorf("%w: keyId/value 必填", ErrRemoteCommandSignature)

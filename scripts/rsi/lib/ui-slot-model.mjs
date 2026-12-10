@@ -237,13 +237,14 @@ export function declarativeContributionIssues(spec) {
     const key = trimValue(item.key)
     const sourceExtensionId = trimValue(item.sourceExtensionId)
     const sourceContributionId = trimValue(item.sourceContributionId)
-    const hasSchemaSource = !!sourceExtensionId && !!sourceContributionId
-    if (!slotId || !key || !hasSchemaSource) {
-      issues.push(`client package ${id}@${version} contribution ${key || '?'} requires a published schema source`)
+    const halfSource = (sourceExtensionId && !sourceContributionId) || (!sourceExtensionId && sourceContributionId)
+    if (!slotId || !key || halfSource) {
+      issues.push(`client package ${id}@${version} contribution ${key || '?'} requires both sourceExtensionId and sourceContributionId`)
       continue
     }
-    if ((sourceExtensionId && !sourceContributionId) || (!sourceExtensionId && sourceContributionId)) {
-      issues.push(`client package ${id}@${version} contribution ${key} requires both sourceExtensionId and sourceContributionId`)
+    if (!(sourceExtensionId && sourceContributionId)) {
+      issues.push(`client package ${id}@${version} contribution ${key || '?'} requires a published schema source`)
+      continue
     }
   }
   for (const node of spec.conversationNodes ?? []) {

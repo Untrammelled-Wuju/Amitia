@@ -113,7 +113,26 @@ describe("device owned chat stream", () => {
     const result = { requestId: "request", conversationId: "conversation", executionScope: scope, saved: true, reply: "回答", memoryStatus: "saved", citationSnapshot: "invalid" };
     await expect(consumeOwnedChatStream(stream([{ type: "started", executionScope: scope }, { type: "completed", data: result }]), "request", () => undefined)).rejects.toThrow("引用快照格式无效");
   });
-	it("rejects task events from other scope, conversation and invalid task states", async () => {
+  it("透出正常聊天的进化回执，并拒绝结构不完整的回执", async () => {
+    const result = { requestId: "request", conversationId: "conversation", executionScope: scope, saved: true, reply: "已开始进化", memoryStatus: "saved" };
+    const receipt = { goalId: "goal-1", campaignId: "cmp-1", campaignStatus: "queued", status: "accepted", queued: true };
+    const response = await consumeOwnedChatStream(stream([
+      { type: "started", executionScope: scope },
+      { type: "completed", data: result, extensions: { evolutionReceipt: receipt } },
+    ]), "request", () => undefined);
+    expect(response.evolutionReceipt).toEqual(receipt);
+
+    await expect(consumeOwnedChatStream(stream([
+      { type: "started", executionScope: scope },
+      { type: "completed", data: result, extensions: { evolutionReceipt: { campaignId: "cmp-1", status: "accepted" } } },
+    ]), "request", () => undefined)).rejects.toThrow(/evolutionReceipt/);
+
+    await expect(consumeOwnedChatStream(stream([
+      { type: "started", executionScope: scope },
+      { type: "completed", data: result, extensions: { unexpected: {} } },
+    ]), "request", () => undefined)).rejects.toThrow(/unexpected/);
+  });
+  it("rejects task events from other scope, conversation and invalid task states", async () => {
 	  for (const change of [{ executionScope: { ...scope, coreId: "other" } }, { executionScope: { ...scope, roleId: "other" } }, { executionScope: { ...scope, resourceOwnerId: "other" } }, { conversationId: "other" }, { task: { coordinationId: "coordination-a", status: "invented" } }, { task: { status: "running" } }]) {
 	    const event = { type: "task", executionScope: scope, conversationId: "conversation", task: { coordinationId: "coordination-a", status: "running" }, ...change };
 	    const seen: any[] = [];

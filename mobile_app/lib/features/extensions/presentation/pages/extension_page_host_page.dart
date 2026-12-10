@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/services/extension_service.dart';
 import '../../../../core/services/providers.dart';
 import '../../../../core/ui_runtime/mobile_page_failure_boundary.dart';
 import '../../../../core/ui_runtime/mobile_style_runtime.dart';
@@ -39,6 +40,7 @@ class _ExtensionPageHostPageState extends ConsumerState<ExtensionPageHostPage> {
   Timer? _pollTimer;
   String? _registeredStyleTarget;
   String _extensionId = '';
+  ExtensionService? _extensionService;
 
   String get _pageStyleTarget {
     return 'plugin.page.${_styleTargetSegment(_extensionId)}.'
@@ -49,6 +51,7 @@ class _ExtensionPageHostPageState extends ConsumerState<ExtensionPageHostPage> {
   void initState() {
     super.initState();
     _extensionId = _resolveExtensionId();
+    _extensionService = ref.read(extensionServiceProvider);
     _registerStyleTarget();
     Future.microtask(_open);
   }
@@ -192,9 +195,11 @@ class _ExtensionPageHostPageState extends ConsumerState<ExtensionPageHostPage> {
     _pollTimer?.cancel();
     final sessionId = _sessionId;
     if (sessionId != null && sessionId.isNotEmpty) {
-      unawaited(
-        ref.read(extensionServiceProvider).closeExtensionPageSession(sessionId),
-      );
+      // dispose 阶段不得再访问 ref：先缓存服务实例，避免卸载时崩溃。
+      final extensionService = _extensionService;
+      if (extensionService != null) {
+        unawaited(extensionService.closeExtensionPageSession(sessionId));
+      }
     }
     super.dispose();
   }

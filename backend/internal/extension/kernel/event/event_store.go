@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -172,7 +171,7 @@ func (s *SQLiteDeliveryStore) ReleaseExpiredDeliveryLeases(ctx context.Context) 
 	return int(affected), nil
 }
 
-func (s *SQLiteDeliveryStore) UpdateDeliveryStatus(ctx context.Context, deliveryID string, status DeliveryStatus, errorCode, errorMessage string) error {
+func (s *SQLiteDeliveryStore) UpdateDeliveryStatus(ctx context.Context, deliveryID string, status DeliveryStatus, attempt int, errorCode, errorMessage string) error {
 	now := time.Now().UTC()
 	var finishedAt interface{}
 	if status == DeliveryStatusSucceeded || status == DeliveryStatusDeadLetter || status == DeliveryStatusCancelled || status == DeliveryStatusSkipped || status == DeliveryStatusFailed {
@@ -182,9 +181,9 @@ func (s *SQLiteDeliveryStore) UpdateDeliveryStatus(ctx context.Context, delivery
 	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE extension_event_deliveries
-		SET status = ?, error_code = ?, error_message = ?, finished_at = COALESCE(?, finished_at), lease_owner = NULL, lease_expires_at = NULL, updated_at = ?
+		SET status = ?, attempt = CASE WHEN ? > attempt THEN ? ELSE attempt END, error_code = ?, error_message = ?, finished_at = COALESCE(?, finished_at), lease_owner = NULL, lease_expires_at = NULL, updated_at = ?
 		WHERE delivery_id = ?
-	`, string(status), errorCode, errorMessage, finishedAt, now, deliveryID)
+	`, string(status), attempt, attempt, errorCode, errorMessage, finishedAt, now, deliveryID)
 	return err
 }
 
@@ -602,5 +601,3 @@ func scanDeadLetterRow(row *sql.Row) (DeadLetterRecord, error) {
 	}
 	return r, nil
 }
-
-var _ = errors.New

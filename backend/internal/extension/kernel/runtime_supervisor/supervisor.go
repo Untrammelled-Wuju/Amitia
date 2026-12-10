@@ -4,11 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
+)
+
+const (
+	foregroundAdmissionGrace        = 2 * time.Second
+	foregroundAdmissionPollInterval = 10 * time.Millisecond
 )
 
 var (
@@ -23,15 +30,20 @@ var (
 	ErrDependencyMissing   = errors.New("runtime_supervisor: dependency snapshot missing")
 	ErrMaxRestartsExceeded = errors.New("runtime_supervisor: max restarts exceeded")
 	ErrInstanceDraining    = errors.New("runtime_supervisor: instance draining")
+	ErrResourceQuota       = errors.New("runtime_supervisor: host resource quota exhausted")
 )
 
 type DefaultSupervisor struct {
-	mu            sync.RWMutex
-	factories     map[domain.RuntimeType]RuntimeFactory
-	instances     map[string]*instanceEntry
-	byDefinition  map[DefinitionID][]string
-	circuitConfig CircuitConfig
-	crashObserver CrashObserver
+	mu             sync.RWMutex
+	factories      map[domain.RuntimeType]RuntimeFactory
+	instances      map[string]*instanceEntry
+	byDefinition   map[DefinitionID][]string
+	circuitConfig  CircuitConfig
+	crashObserver  CrashObserver
+	healthObserver HealthObserver
+	admission      AdmissionConfig
+	governor       *ColdPoolManager
+	rateLimiter    *EventRateLimiter
 }
 
 type CircuitConfig struct {
@@ -41,6 +53,7 @@ type CircuitConfig struct {
 }
 
 func NewDefaultSupervisor() *DefaultSupervisor {
+	admission := DefaultAdmissionConfig()
 	return &DefaultSupervisor{
 		factories:    make(map[domain.RuntimeType]RuntimeFactory),
 		instances:    make(map[string]*instanceEntry),
@@ -50,9 +63,27 @@ func NewDefaultSupervisor() *DefaultSupervisor {
 			RecoveryAfter:    30 * time.Second,
 			HalfOpenAttempts: 1,
 		},
+		admission:   admission,
+		governor:    NewColdPoolManager(admission.coldPoolConfig()),
+		rateLimiter: NewEventRateLimiter(admission.EventsPerSecond, admission.EventBurst),
 	}
 }
 
+// SetAdmissionConfig 重设宿主/调用准入上限。仅在装配或运维变更时调用；
+// 运行中重设不会迁移已占用的池账目，随后的新激活与调用按新配置执行。
+func (s *DefaultSupervisor) SetAdmissionConfig(config AdmissionConfig) {
+	if s == nil {
+		return
+	}
+	config = config.withDefaults()
+	s.mu.Lock()
+	s.admission = config
+	s.governor = NewColdPoolManager(config.coldPoolConfig())
+	s.rateLimiter = NewEventRateLimiter(config.EventsPerSecond, config.EventBurst)
+	s.mu.Unlock()
+}
+
+// SetCircuitConfig 设置熔断阈值与恢复窗口。
 func (s *DefaultSupervisor) SetCircuitConfig(config CircuitConfig) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -140,8 +171,18 @@ func (s *DefaultSupervisor) Reconcile(ctx context.Context, request ReconcileRequ
 }
 
 func (s *DefaultSupervisor) startInstance(ctx context.Context, factory RuntimeFactory, request ReconcileRequest) ReconcileResult {
+	instanceID := newInstanceID(request.Spec)
+	if err := s.reserveHost(ctx, request.Spec.ExtensionID, instanceID, request.Foreground); err != nil {
+		return ReconcileResult{
+			DefinitionID: request.DefinitionID,
+			Desired:      request.Desired,
+			Actual:       ActualFailed,
+			Error:        fmt.Errorf("%w: extension=%s instance=%s: %w", ErrResourceQuota, request.Spec.ExtensionID, instanceID, err),
+		}
+	}
 	managed, err := factory.Create(ctx, request.Spec)
 	if err != nil {
+		s.releaseHost(request.Spec.ExtensionID, instanceID)
 		return ReconcileResult{
 			DefinitionID: request.DefinitionID,
 			Desired:      request.Desired,
@@ -150,14 +191,19 @@ func (s *DefaultSupervisor) startInstance(ctx context.Context, factory RuntimeFa
 		}
 	}
 	if err := managed.Start(ctx); err != nil {
+		cleanupErr := managed.Stop(context.WithoutCancel(ctx), StopReasonCrash)
+		s.releaseHost(request.Spec.ExtensionID, instanceID)
+		startErr := err
+		if cleanupErr != nil {
+			startErr = fmt.Errorf("%w; cleanup failed: %w", err, cleanupErr)
+		}
 		return ReconcileResult{
 			DefinitionID: request.DefinitionID,
 			Desired:      request.Desired,
 			Actual:       ActualFailed,
-			Error:        err,
+			Error:        startErr,
 		}
 	}
-	instanceID := newInstanceID(request.Spec)
 	now := time.Now().UTC()
 	identity := RuntimeIdentity{
 		InstanceID:          instanceID,
@@ -177,10 +223,12 @@ func (s *DefaultSupervisor) startInstance(ctx context.Context, factory RuntimeFa
 		health:     HealthHealthy,
 		circuit:    CircuitClosed,
 		startedAt:  &now,
+		lastActive: &now,
 		limits:     request.Spec.Limits,
 		spec:       request.Spec,
 		definition: request.DefinitionID,
 		generation: request.Spec.Generation,
+		gate:       s.callGate(request.Spec),
 	}
 	s.mu.Lock()
 	s.instances[instanceID] = entry
@@ -409,14 +457,81 @@ func (s *DefaultSupervisor) Invoke(ctx context.Context, request InvocationReques
 			Error:        fmt.Errorf("runtime_supervisor: instance not ready (state=%s)", actual),
 		}
 	}
-	entry.activeCalls++
+	foreground := request.Foreground
 	runtime := entry.runtime
 	s.mu.Unlock()
-	result := runtime.Invoke(ctx, request)
+	return s.admitAndRun(ctx, entry, request, foreground, func(callCtx context.Context) InvocationResult {
+		return runtime.Invoke(callCtx, request)
+	})
+}
+
+// admitAndRun 是统一准入链的唯一执行体：有界队列、事件速率、实例并发闸门、
+// 执行时限，并在调用后维护 activeCalls/最近活动与熔断账目。Invoke 与
+// InvokeExternal 都必须经过这里，直连宿主的外部调用因此无法绕过任一级准入。
+func (s *DefaultSupervisor) admitAndRun(
+	ctx context.Context,
+	entry *instanceEntry,
+	request InvocationRequest,
+	foreground bool,
+	run func(context.Context) InvocationResult,
+) InvocationResult {
+	if entry == nil || run == nil {
+		return InvocationResult{
+			InvocationID: request.InvocationID,
+			Status:       "failed",
+			Error:        ErrInstanceNotFound,
+		}
+	}
+	extensionID := string(entry.identity.ExtensionID)
+	gate := entry.gate
+
+	releaseQueue, err := s.acquireQueue(ctx, extensionID, foreground)
+	if err != nil {
+		status := "rejected"
+		if ctx.Err() != nil {
+			status = "queued"
+		}
+		return InvocationResult{
+			InvocationID: request.InvocationID,
+			Status:       status,
+			Error:        fmt.Errorf("%w: %w", ErrQueueFull, err),
+		}
+	}
+	if err := s.waitForRate(ctx, extensionID); err != nil {
+		releaseQueue()
+		return InvocationResult{
+			InvocationID: request.InvocationID,
+			Status:       "rejected",
+			Error:        err,
+		}
+	}
+	if gate != nil {
+		select {
+		case gate <- struct{}{}:
+		case <-ctx.Done():
+			releaseQueue()
+			return InvocationResult{
+				InvocationID: request.InvocationID,
+				Status:       "queued",
+				Error:        fmt.Errorf("%w: %w", ErrQueueFull, ctx.Err()),
+			}
+		}
+	}
+
 	s.mu.Lock()
-	entry.activeCalls--
-	if entry.activeCalls < 0 {
-		entry.activeCalls = 0
+	atomic.AddInt32(&entry.activeCalls, 1)
+	s.touchActivityLocked(entry)
+	limits := entry.limits
+	s.mu.Unlock()
+
+	callCtx, cancel := invocationContext(ctx, request.Deadline, effectiveExecutionLimit(limits, s.admissionConfig()))
+	result := run(callCtx)
+	cancel()
+
+	s.mu.Lock()
+	atomic.AddInt32(&entry.activeCalls, -1)
+	if atomic.LoadInt32(&entry.activeCalls) < 0 {
+		atomic.StoreInt32(&entry.activeCalls, 0)
 	}
 	if result.Error != nil {
 		entry.consecFails++
@@ -426,11 +541,191 @@ func (s *DefaultSupervisor) Invoke(ctx context.Context, request InvocationReques
 		entry.circuit = CircuitClosed
 	}
 	s.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		default:
+		}
+	}
+	releaseQueue()
 	return result
+}
+
+// InvokeExternal 让适配器直连运行时宿主的调用（JavaScript/PluginJS 工具主调用）
+// 复用 Invoke 的完整准入：队列、速率、闸门、熔断、代际校验与执行时限。
+// 匹配不到就绪的受管实例时按 fail-closed 返回失败，调用方不得再自行放行。
+func (s *DefaultSupervisor) InvokeExternal(ctx context.Context, request ExternalInvocationRequest, invoke ExternalInvocationFunc) InvocationResult {
+	if s == nil {
+		return InvocationResult{InvocationID: request.InvocationID, Status: "failed", Error: ErrInstanceNotFound}
+	}
+	if invoke == nil {
+		return InvocationResult{
+			InvocationID: request.InvocationID,
+			Status:       "failed",
+			Error:        fmt.Errorf("runtime_supervisor: external invocation callback is required"),
+		}
+	}
+	entry := s.matchExternalInstance(request.ExtensionID, request.ModuleID, request.DefinitionID, request.Generation)
+	if entry == nil {
+		return InvocationResult{
+			InvocationID: request.InvocationID,
+			Status:       "failed",
+			Error: fmt.Errorf(
+				"runtime_supervisor: external call has no supervised instance: extension=%s module=%s definition=%s generation=%d",
+				request.ExtensionID, request.ModuleID, request.DefinitionID, request.Generation,
+			),
+		}
+	}
+
+	s.mu.Lock()
+	if entry.circuit == CircuitOpen {
+		s.mu.Unlock()
+		return InvocationResult{InvocationID: request.InvocationID, Status: "rejected", Error: ErrCircuitOpen}
+	}
+	if entry.actual == ActualDraining {
+		s.mu.Unlock()
+		return InvocationResult{InvocationID: request.InvocationID, Status: "rejected", Error: ErrInstanceDraining}
+	}
+	if entry.desired != DesiredRunning || entry.actual != ActualReady {
+		actual := entry.actual
+		s.mu.Unlock()
+		return InvocationResult{
+			InvocationID: request.InvocationID,
+			Status:       "failed",
+			Error:        fmt.Errorf("runtime_supervisor: instance not ready (state=%s)", actual),
+		}
+	}
+	if request.Generation != 0 && entry.generation != request.Generation {
+		gen := entry.generation
+		s.mu.Unlock()
+		return InvocationResult{
+			InvocationID: request.InvocationID,
+			Status:       "failed",
+			Error:        fmt.Errorf("%w: instance=%d request=%d", ErrGenerationMismatch, gen, request.Generation),
+		}
+	}
+	foreground := request.Foreground
+	s.mu.Unlock()
+
+	invocationRequest := InvocationRequest{
+		InstanceID:   entry.identity.InstanceID,
+		InvocationID: request.InvocationID,
+		Operation:    string(request.Operation),
+		Deadline:     request.Deadline,
+		Foreground:   foreground,
+	}
+	return s.admitAndRun(ctx, entry, invocationRequest, foreground, func(callCtx context.Context) InvocationResult {
+		return invoke(callCtx)
+	})
+}
+
+// matchExternalInstance 按扩展/模块（可选定义与代际）匹配一个就绪受管实例。
+// 无匹配或存在多个同类匹配时返回先到的就绪实例，与 TrackExternalCall 既有
+// 语义一致；显式给出 definition/generation 时会优先精确命中。
+func (s *DefaultSupervisor) matchExternalInstance(extensionID string, moduleID string, definitionID DefinitionID, generation int64) *instanceEntry {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var fallback *instanceEntry
+	for _, entry := range s.instances {
+		if string(entry.identity.ExtensionID) != extensionID {
+			continue
+		}
+		if moduleID != "" && string(entry.identity.ModuleID) != moduleID {
+			continue
+		}
+		if entry.desired != DesiredRunning || entry.actual != ActualReady {
+			continue
+		}
+		if definitionID != "" && entry.definition == definitionID && (generation == 0 || entry.generation == generation) {
+			return entry
+		}
+		if fallback == nil {
+			fallback = entry
+		}
+	}
+	return fallback
 }
 
 func (s *DefaultSupervisor) Stop(ctx context.Context, instanceID string, reason StopReason) error {
 	return s.stopLocked(ctx, instanceID, reason)
+}
+
+// StopAll 停止本监督器持有的全部未终止实例，用于宿主关闭链收口。
+// 已处于 stopped/crashed/failed 的实例跳过，保证重复调用不产生二次停止。
+func (s *DefaultSupervisor) StopAll(ctx context.Context, reason StopReason) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	ids := make([]string, 0, len(s.instances))
+	for id, entry := range s.instances {
+		if entry.actual == ActualStopped || entry.actual == ActualCrashed || entry.actual == ActualFailed {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	s.mu.RUnlock()
+	sort.Strings(ids)
+	var errs []error
+	for _, id := range ids {
+		if err := s.Stop(ctx, id, reason); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// TrackExternalCall registers an in-flight call made outside Supervisor.Invoke
+// (direct JavaScript host invocations) so Drain waits for it and metering stays
+// accurate. The returned release must be called when the call finishes.
+// 该路径同样经过有界队列、实例并发闸门与事件速率上限；ctx 到期时返回
+// ok=false，由调用方自行决定是否继续（不占用准入账目）。
+func (s *DefaultSupervisor) TrackExternalCall(ctx context.Context, extensionID string, moduleID string) (func(), bool) {
+	if s == nil {
+		return nil, false
+	}
+	matched := s.matchExternalInstance(extensionID, moduleID, "", 0)
+	if matched == nil {
+		return nil, false
+	}
+	releaseQueue, err := s.acquireQueue(ctx, extensionID, false)
+	if err != nil {
+		return nil, false
+	}
+	if err := s.waitForRate(ctx, extensionID); err != nil {
+		releaseQueue()
+		return nil, false
+	}
+	if matched.gate != nil {
+		select {
+		case matched.gate <- struct{}{}:
+		case <-ctx.Done():
+			releaseQueue()
+			return nil, false
+		}
+	}
+	s.mu.Lock()
+	atomic.AddInt32(&matched.activeCalls, 1)
+	s.touchActivityLocked(matched)
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			atomic.AddInt32(&matched.activeCalls, -1)
+			s.mu.Unlock()
+			if matched.gate != nil {
+				select {
+				case <-matched.gate:
+				default:
+				}
+			}
+			releaseQueue()
+		})
+	}, true
 }
 
 func (s *DefaultSupervisor) Drain(ctx context.Context, instanceID string, timeout time.Duration) error {
@@ -476,11 +771,13 @@ func (s *DefaultSupervisor) stopLocked(ctx context.Context, instanceID string, r
 		return ErrInstanceNotFound
 	}
 	runtime := entry.runtime
+	extensionID := entry.identity.ExtensionID
 	s.mu.Unlock()
 	var stopErr error
 	if runtime != nil {
 		stopErr = runtime.Stop(ctx, reason)
 	}
+	s.releaseHost(extensionID, instanceID)
 	s.mu.Lock()
 	now := time.Now().UTC()
 	entry.stoppedAt = &now
@@ -584,6 +881,8 @@ func (s *DefaultSupervisor) SnapshotByExtension(_ context.Context, extensionID s
 			Circuit:     entry.circuit,
 			Actual:      entry.actual,
 			Quarantined: entry.actual == ActualQuarantined,
+			ActiveCalls: atomic.LoadInt32(&entry.activeCalls),
+			Limits:      entry.limits,
 		})
 	}
 	return results
@@ -618,6 +917,32 @@ func (s *DefaultSupervisor) findInstance(defID DefinitionID, strategy InstanceSt
 	return ""
 }
 
+// touchActivityLocked 记录最近一次真实使用时刻。
+func (s *DefaultSupervisor) touchActivityLocked(entry *instanceEntry) {
+	if entry == nil {
+		return
+	}
+	now := time.Now().UTC()
+	entry.lastActive = &now
+}
+
+// Stats 汇总定义数与存活宿主数，用于区分元数据规模与真实激活规模。
+func (s *DefaultSupervisor) Stats() Stats {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	stats := Stats{Definitions: len(s.byDefinition), Registered: len(s.instances)}
+	for _, entry := range s.instances {
+		if entry.actual != ActualStopped {
+			stats.Instances++
+		}
+		if entry.actual == ActualReady || entry.actual == ActualDegraded {
+			stats.Ready++
+		}
+		stats.ActiveCalls += atomic.LoadInt32(&entry.activeCalls)
+	}
+	return stats
+}
+
 func (s *DefaultSupervisor) evaluateCircuitLocked(entry *instanceEntry) {
 	cfg := s.circuitConfig
 	if entry.consecFails >= cfg.FailureThreshold {
@@ -647,6 +972,124 @@ func mustFactory(s *DefaultSupervisor, t domain.RuntimeType) RuntimeFactory {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.factories[t]
+}
+
+// reserveHost 在创建进程前占用活跃宿主配额。池满时先回收空闲宿主再重试；
+// 前台激活额外获得一段有界宽限（foregroundAdmissionGrace），仍不足则拒绝，
+// 绝不为新宿主静默挤掉已就绪的宿主。
+func (s *DefaultSupervisor) reserveHost(ctx context.Context, extensionID domain.ExtensionID, instanceID string, foreground bool) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	governor := s.governor
+	idleTimeout := s.admission.IdleTimeout
+	s.mu.RUnlock()
+	if governor == nil {
+		return nil
+	}
+	deadline := time.Time{}
+	if foreground {
+		deadline = time.Now().Add(foregroundAdmissionGrace)
+	}
+	for {
+		err := governor.ReserveActive(string(extensionID), instanceID, time.Now().UTC())
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, ErrQuotaExceeded) {
+			return err
+		}
+		s.ReclaimIdleInstances(ctx, time.Now().UTC(), idleTimeout)
+		if err = governor.ReserveActive(string(extensionID), instanceID, time.Now().UTC()); err == nil {
+			return nil
+		} else if !errors.Is(err, ErrQuotaExceeded) {
+			return err
+		}
+		if deadline.IsZero() || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(foregroundAdmissionPollInterval):
+		}
+	}
+}
+
+func (s *DefaultSupervisor) releaseHost(extensionID domain.ExtensionID, instanceID string) {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	governor := s.governor
+	s.mu.RUnlock()
+	if governor != nil {
+		governor.ReleaseInstance(string(extensionID), instanceID)
+	}
+}
+
+// callGate 返回实例级并发调用闸门：spec 未声明时回落到准入默认上限。
+func (s *DefaultSupervisor) callGate(spec InstanceSpec) chan struct{} {
+	s.mu.RLock()
+	admission := s.admission
+	s.mu.RUnlock()
+	limit := spec.Limits.MaxConcurrentCalls
+	if limit <= 0 {
+		limit = admission.DefaultMaxConcurrentCalls
+	}
+	if limit <= 0 {
+		return nil
+	}
+	return make(chan struct{}, limit)
+}
+
+func (s *DefaultSupervisor) admissionConfig() AdmissionConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.admission
+}
+
+func (s *DefaultSupervisor) acquireQueue(ctx context.Context, extensionID string, foreground bool) (func(), error) {
+	s.mu.RLock()
+	governor := s.governor
+	s.mu.RUnlock()
+	if governor == nil {
+		return func() {}, nil
+	}
+	return governor.AcquireQueueWait(ctx, extensionID, foreground)
+}
+
+func (s *DefaultSupervisor) waitForRate(ctx context.Context, key string) error {
+	s.mu.RLock()
+	limiter := s.rateLimiter
+	s.mu.RUnlock()
+	if limiter == nil {
+		return nil
+	}
+	return limiter.Wait(ctx, key)
+}
+
+func effectiveExecutionLimit(limits ResourceLimits, admission AdmissionConfig) time.Duration {
+	if limits.MaxExecutionTime > 0 {
+		return limits.MaxExecutionTime
+	}
+	return admission.MaxExecutionTime
+}
+
+// invocationContext 取请求 Deadline、实例/默认执行时限中最紧的一个作为硬上限。
+func invocationContext(ctx context.Context, deadline time.Time, limit time.Duration) (context.Context, context.CancelFunc) {
+	noop := context.CancelFunc(func() {})
+	if !deadline.IsZero() && deadline.After(time.Now()) {
+		remaining := time.Until(deadline)
+		if limit <= 0 || remaining < limit {
+			limit = remaining
+		}
+	}
+	if limit <= 0 {
+		return ctx, noop
+	}
+	return context.WithTimeout(ctx, limit)
 }
 
 var _ Supervisor = (*DefaultSupervisor)(nil)

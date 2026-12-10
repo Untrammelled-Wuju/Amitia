@@ -117,7 +117,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: INVENTORY_FILE,
-    patterns: ['"routes": 1201', '"domain": "extension"'],
+    patterns: ['"routes": 1199', '"domain": "extension"'],
     why: '路由级盘点必须存在且可对齐，工具执行面是否经 HTTP 路由暴露才有依据'
   }
 ]

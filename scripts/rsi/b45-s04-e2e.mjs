@@ -36,11 +36,11 @@ export const SOURCE_GUARDS = [
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
       'pending := Receipt{',
       'State:          ReceiptInvoked,',
       'invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '派发必须按 invoked 回执落库 → 调用 invoker → 前进 receipted 的顺序推进'
   },
@@ -314,14 +314,11 @@ export function runGoProbe(root) {
 
 export function dispatchOrder(root) {
   const text = readFileSync(resolve(root, ROUTER_FILE), 'utf8')
-  const guardIndex = text.indexOf('if replayed, ok, err := r.guardReplay(')
-  const pendingIndex = text.indexOf('State:          ReceiptInvoked,')
-  const invokeIndex = text.indexOf('invoked, invokeErr := r.invoker.Invoke(')
-  const receiptedIndex = text.indexOf('ReceiptReceipted')
+  const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
-    guardBeforePending: guardIndex >= 0 && pendingIndex > guardIndex,
-    pendingBeforeInvoke: pendingIndex >= 0 && invokeIndex > pendingIndex,
-    invokeBeforeReceipted: invokeIndex >= 0 && receiptedIndex > invokeIndex
+    replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
+    advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }
 
@@ -360,7 +357,7 @@ export function evaluate({ root }) {
   }
 
   const order = dispatchOrder(root)
-  if (!order.guardBeforePending || !order.pendingBeforeInvoke || !order.invokeBeforeReceipted) {
+  if (!order.replayBeforeInvoke || !order.receiptBeforeInvoke || !order.advanceAfterInvoke) {
     problems.push('Router.Dispatch 执行顺序违反守卫 → invoked → invoke → receipted 不变量')
   }
 
@@ -374,7 +371,7 @@ export function evaluate({ root }) {
   ]
   const checks = [
     { id: 'routed-selection', ok: routed.provider === EXPECTED_PROVIDER_ID && routed.rejectedBy === EXPECTED_REJECTED_PROVIDER_ID && routed.rejectReason === EXPECTED_REJECT_REASON, detail: `选中 ${routed.provider}，cloud 拒绝理由原样保留` },
-    { id: 'receipt-fsm', ok: routed.observedAtInvoke === 'invoked' && routed.stages === EXPECTED_STAGES && order.guardBeforePending && order.pendingBeforeInvoke && order.invokeBeforeReceipted, detail: `状态机 ${routed.stages}` },
+    { id: 'receipt-fsm', ok: routed.observedAtInvoke === 'invoked' && routed.stages === EXPECTED_STAGES && order.replayBeforeInvoke && order.receiptBeforeInvoke && order.advanceAfterInvoke, detail: `状态机 ${routed.stages}` },
     { id: 'verified-replay', ok: routed.replayInvokerCalls === '1' && routed.replayReceipt === 'verified' && routed.sameOutput === 'true', detail: `verified 重放调用次数=${routed.replayInvokerCalls}` },
     { id: 'unknown-guard', ok: unknown.reason === 'unknown' && unknown.sentinel === 'true' && unknown.invokerCallsAfter === '1', detail: '未核验回执重放返回 ErrUnknown' },
     { id: 'nobuiltin-fallback', ok: noBuiltin.reason === 'no_builtin' && noBuiltin.sentinel === 'true' && noBuiltin.invokerCalls === '0', detail: '无候选路径返回 ErrNoBuiltin，invoker 零调用' },

@@ -10,32 +10,11 @@ import (
 	"github.com/u-ai/backend/pkg/util"
 )
 
-func RegisterHealthRouter(r *gin.RouterGroup, cbRegistry *mindruntime.CircuitBreakerRegistry, reconciliation *mindruntime.ReconciliationEngine) {
-	r.GET("/health/circuit-breakers", security.SharedCoreAdminOnly(), func(c *gin.Context) {
-		reports := cbRegistry.AllHealthReports()
-		result := make([]gin.H, 0, len(reports))
-		for _, report := range reports {
-			result = append(result, gin.H{
-				"name":    report.Name,
-				"healthy": report.Healthy,
-				"state":   string(report.CircuitBreaker.Status()),
-				"message": report.CheckMessage,
-			})
-		}
-		util.SuccessResponse(c, result)
-	})
-
-	r.POST("/health/circuit-breakers/:name/reset", security.SharedCoreAdminOnly(), func(c *gin.Context) {
-		name := c.Param("name")
-		cb := cbRegistry.Get(name)
-		if cb == nil {
-			util.ErrorResponse(c, response.NotFound, "breaker not found", nil)
-			return
-		}
-		cb.Reset()
-		util.SuccessMsgResponse(c, "breaker reset", gin.H{"name": name, "state": string(cb.Status())})
-	})
-
+// RegisterHealthRouter exposes the reconciliation health surface. Dependency
+// circuit breakers are intentionally not registered here: their production
+// registry was never wired to samples, so exposing them reported a fake
+// healthy state.
+func RegisterHealthRouter(r *gin.RouterGroup, reconciliation *mindruntime.ReconciliationEngine) {
 	r.GET("/health/reconciliation", security.SharedCoreAdminOnly(), func(c *gin.Context) {
 		scans := reconciliation.AllScans()
 		util.SuccessResponse(c, gin.H{

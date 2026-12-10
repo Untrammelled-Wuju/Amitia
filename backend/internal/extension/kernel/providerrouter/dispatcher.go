@@ -79,6 +79,8 @@ func serviceIDOf(tool capability.ToolDefinition) (string, bool) {
 	return serviceID, true
 }
 
+// serviceDispatchRequest 刻意不设置 ReadOnly：工具调用方不能自行声明只读，
+// ReadOnly 必须由 RouterConfig.ReadOnlyOf 的可信装配声明与调用方声称共同成立。
 func serviceDispatchRequest(inv capability.ToolInvocationContext, input json.RawMessage, serviceID string) DispatchRequest {
 	idempotencyKey := strings.TrimSpace(inv.IdempotencyKey)
 	if idempotencyKey == "" {

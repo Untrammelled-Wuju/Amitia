@@ -173,17 +173,20 @@ type DetailRequest struct {
 }
 
 type DetailPage struct {
-	Views       []ModelToolView
-	Selected    []string
-	Definitions []ToolDefinition
-	UsedTokens  int
-	Budget      int
-	Trimmed     int
-	Dropped     []string
-	NextCursor  string
-	HasMore     bool
-	Strategy    StrategySnapshot
-	SchemaReads int64
+	Views             []ModelToolView
+	Selected          []string
+	Definitions       []ToolDefinition
+	UsedTokens        int
+	Budget            int
+	Trimmed           int
+	Dropped           []string
+	NextCursor        string
+	HasMore           bool
+	Strategy          StrategySnapshot
+	SchemaReads       int64
+	IndexRevision     uint64
+	IndexedCandidates int
+	CandidateCount    int
 }
 
 func (p DetailPage) Names() []string {
@@ -237,6 +240,11 @@ func (m *ToolExposureManager) GetModelToolDetails(ctx context.Context, sessionCt
 		return page, fmt.Errorf("select tools for detail: %w", err)
 	}
 	page.Strategy = report.Strategy
+	page.IndexedCandidates = report.IndexedCandidates
+	page.CandidateCount = len(report.Selected)
+	if m.schemaIndex != nil {
+		page.IndexRevision = m.schemaIndex.Revision()
+	}
 	digest, err := detailDigest(request.Query, report.Strategy, request.CandidateBudget, report.Selected)
 	if err != nil {
 		return page, err

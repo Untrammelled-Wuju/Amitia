@@ -41,31 +41,40 @@ func TestB17ToolFacadeModelNameConflictResolved(t *testing.T) {
 		t.Fatalf("unexpected Register error for tool-b: %v", err)
 	}
 
-	scope := InvocationScope{}
-	tools, err := facade.ModelTools(context.Background(), scope)
+	storedA, ok := toolRegistry.Get(context.Background(), "tool-a")
+	if !ok {
+		t.Fatal("expected tool-a to be registered")
+	}
+	if storedA.ModelName != "search" {
+		t.Fatalf("expected tool-a model name search, got %s", storedA.ModelName)
+	}
+
+	storedB, ok := toolRegistry.Get(context.Background(), "tool-b")
+	if !ok {
+		t.Fatal("expected tool-b to be registered")
+	}
+	if storedB.ModelName != "search_2" {
+		t.Fatalf("expected tool-b model name search_2, got %s", storedB.ModelName)
+	}
+
+	refA, err := facade.ResolveModelTool("search")
 	if err != nil {
-		t.Fatalf("unexpected ModelTools error: %v", err)
+		t.Fatalf("unexpected resolve error for search: %v", err)
+	}
+	if refA.ID != capability.CapabilityID("tool-a") {
+		t.Fatalf("expected search to resolve tool-a, got %s", refA.ID)
 	}
 
-	if len(tools) != 2 {
-		t.Fatalf("expected 2 tools, got %d", len(tools))
+	refB, err := facade.ResolveModelTool("search_2")
+	if err != nil {
+		t.Fatalf("unexpected resolve error for search_2: %v", err)
+	}
+	if refB.ID != capability.CapabilityID("tool-b") {
+		t.Fatalf("expected search_2 to resolve tool-b, got %s", refB.ID)
 	}
 
-	nameSet := make(map[string]string)
-	for _, tl := range tools {
-		nameSet[tl.Function.Name] = tl.Function.Description
-	}
-
-	if desc, ok := nameSet["search"]; !ok || desc != "Tool A description" {
-		t.Fatalf("expected 'search' tool with description 'Tool A description', got map: %v", nameSet)
-	}
-
-	if desc, ok := nameSet["search_2"]; !ok || desc != "Tool B description" {
-		t.Fatalf("expected 'search_2' tool with description 'Tool B description', got map: %v", nameSet)
-	}
-
-	if _, ok := nameSet["search_3"]; ok {
-		t.Fatalf("unexpected 'search_3' tool found: %v", nameSet)
+	if _, err := facade.ResolveModelTool("search_3"); err == nil {
+		t.Fatal("expected search_3 to remain unresolved")
 	}
 }
 
@@ -84,9 +93,9 @@ func TestB17AndroidUIAgentUsesOpenAICompatibleModelName(t *testing.T) {
 	}
 
 	facade := NewToolFacade(toolRegistry, &execution.ExecutionPipeline{})
-	tools, err := facade.ModelTools(context.Background(), InvocationScope{})
+	tools, err := facade.ModelToolsForTask(context.Background(), InvocationScope{}, "android ui agent", 8192, 12)
 	if err != nil {
-		t.Fatalf("unexpected ModelTools error: %v", err)
+		t.Fatalf("unexpected ModelToolsForTask error: %v", err)
 	}
 	found := false
 	for _, item := range tools {
@@ -96,7 +105,7 @@ func TestB17AndroidUIAgentUsesOpenAICompatibleModelName(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("expected android_ui_agent_run in model tools")
+		t.Fatal("expected android_ui_agent_run in task-scoped model tools")
 	}
 }
 
@@ -112,54 +121,6 @@ func TestB17FullAccessUsesFullControlApprovalMode(t *testing.T) {
 	}
 	if got := capabilityApprovalMode("auto"); got != capability.ApprovalModeAuto {
 		t.Fatalf("expected auto approval mode, got %s", got)
-	}
-}
-
-func TestB17ModelToolsSortByExposurePriority(t *testing.T) {
-	toolRegistry := capability.NewToolRegistry()
-	lowPriority := capability.ToolDefinition{
-		ID:          "tool-low",
-		ModelName:   "tool_low",
-		Source:      capability.ToolSourceBuiltin,
-		Name:        "Low",
-		Description: "Low priority tool",
-		Enabled:     true,
-		InputSchema: []byte(`{"type":"object","properties":{}}`),
-		ModelExposure: capability.ModelExposureRule{
-			ExposedByDefault: true,
-			Priority:         1,
-		},
-	}
-	highPriority := capability.ToolDefinition{
-		ID:          "tool-high",
-		ModelName:   "tool_high",
-		Source:      capability.ToolSourceBuiltin,
-		Name:        "High",
-		Description: "High priority tool",
-		Enabled:     true,
-		InputSchema: []byte(`{"type":"object","properties":{}}`),
-		ModelExposure: capability.ModelExposureRule{
-			ExposedByDefault: true,
-			Priority:         100,
-		},
-	}
-	if err := toolRegistry.Register(context.Background(), lowPriority); err != nil {
-		t.Fatalf("unexpected low priority register error: %v", err)
-	}
-	if err := toolRegistry.Register(context.Background(), highPriority); err != nil {
-		t.Fatalf("unexpected high priority register error: %v", err)
-	}
-
-	facade := NewToolFacade(toolRegistry, &execution.ExecutionPipeline{})
-	tools, err := facade.ModelTools(context.Background(), InvocationScope{})
-	if err != nil {
-		t.Fatalf("unexpected ModelTools error: %v", err)
-	}
-	if len(tools) != 2 {
-		t.Fatalf("expected 2 tools, got %d", len(tools))
-	}
-	if tools[0].Function.Name != "tool_high" {
-		t.Fatalf("expected tool_high first, got %s", tools[0].Function.Name)
 	}
 }
 

@@ -23,6 +23,23 @@ class FakeRsiStatusService implements RsiStatusService {
   }
 
   @override
+  Future<RsiCampaignPage> fetchCampaigns({int limit = 100, int offset = 0}) async =>
+      RsiCampaignPage(
+        campaigns: const <RsiCampaignRecord>[],
+        total: 0,
+        limit: limit,
+        offset: offset,
+      );
+
+  @override
+  Future<RsiCampaignRecord> controlCampaign({
+    required String campaignId,
+    required String action,
+  }) async {
+    throw UnimplementedError('本页不触发任务控制');
+  }
+
+  @override
   Future<Map<String, dynamic>> executeSelfControl({
     required String key,
     required String value,

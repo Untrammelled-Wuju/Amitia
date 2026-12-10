@@ -32,6 +32,11 @@ const (
 	agentSkillMaxPromptTokens  = 10000
 	agentSkillMaxResourceReads = 20
 	agentSkillMaxResourceBytes = 4 << 20
+	// Directory metadata is bounded so a large installed-Skill set cannot
+	// silently consume the model context; discovery stays available through
+	// the activate_skill tool and automatic keyword matching.
+	agentSkillMaxDirectoryEntries  = 12
+	agentSkillDirectoryTokenBudget = 2048
 )
 
 var agentSkillExplicitPattern = regexp.MustCompile(`(?:^|[\s])\$([a-z0-9]+(?:-[a-z0-9]+)*)(?:\b|$)`)
@@ -313,6 +318,7 @@ func (s *AgentSkillRuntime) PreparePrompt(ctx context.Context, scope InvocationS
 		}
 		activated = append(activated, result)
 	}
+	keywordMatched := make(map[string]bool, len(items))
 	for _, item := range items {
 		if item.Activation.Mode != agent_skill.ActivationAuto && item.Activation.Mode != agent_skill.ActivationManual {
 			continue
@@ -320,6 +326,7 @@ func (s *AgentSkillRuntime) PreparePrompt(ctx context.Context, scope InvocationS
 		if !agentSkillKeywordMatch(item.Activation.Keywords, message) {
 			continue
 		}
+		keywordMatched[item.Name] = true
 		if hasActivatedName(activated, item.Name) {
 			continue
 		}
@@ -329,8 +336,62 @@ func (s *AgentSkillRuntime) PreparePrompt(ctx context.Context, scope InvocationS
 		}
 		activated = append(activated, result)
 	}
-	catalog := renderAgentSkillCatalog(items)
+	selected := selectAgentSkillDirectoryItems(items, activated, keywordMatched)
+	catalog := renderAgentSkillCatalog(selected)
+	if len(selected) < len(items) {
+		catalog += fmt.Sprintf("<truncated>%d installed skills not listed; call activate_skill to use them on demand.</truncated>\n", len(items)-len(selected))
+	}
 	return catalog, activated, errorsList
+}
+
+// selectAgentSkillDirectoryItems bounds the injected catalog: explicitly
+// requested skills first, then keyword-matched ones, then the remaining ones by
+// priority/name. The entry count and an approximate token budget are capped.
+func selectAgentSkillDirectoryItems(items []agent_skill.AgentSkillDefinition, activated []ActivatedSkill, keywordMatched map[string]bool) []agent_skill.AgentSkillDefinition {
+	explicit := make(map[string]bool, len(activated))
+	for _, item := range activated {
+		if item.Explicit {
+			explicit[item.Name] = true
+		}
+	}
+	sorted := append([]agent_skill.AgentSkillDefinition(nil), items...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		left, right := sorted[i], sorted[j]
+		leftRank := directoryRank(left, explicit, keywordMatched)
+		rightRank := directoryRank(right, explicit, keywordMatched)
+		if leftRank != rightRank {
+			return leftRank < rightRank
+		}
+		if left.Activation.Priority != right.Activation.Priority {
+			return left.Activation.Priority > right.Activation.Priority
+		}
+		return left.Name < right.Name
+	})
+	selected := make([]agent_skill.AgentSkillDefinition, 0, len(sorted))
+	budget := agentSkillDirectoryTokenBudget
+	for _, item := range sorted {
+		cost := (len(item.Name) + len(item.Description)) / 4
+		if cost < 16 {
+			cost = 16
+		}
+		if len(selected) >= agentSkillMaxDirectoryEntries || budget-cost < 0 {
+			break
+		}
+		budget -= cost
+		selected = append(selected, item)
+	}
+	return selected
+}
+
+func directoryRank(item agent_skill.AgentSkillDefinition, explicit, keywordMatched map[string]bool) int {
+	switch {
+	case explicit[item.Name]:
+		return 0
+	case keywordMatched[item.Name]:
+		return 1
+	default:
+		return 2
+	}
 }
 
 func (s *AgentSkillRuntime) Activate(ctx context.Context, scope InvocationScope, name string, explicit bool) (ActivatedSkill, error) {
@@ -829,7 +890,7 @@ func renderAgentSkillCatalog(items []agent_skill.AgentSkillDefinition) string {
 		fmt.Fprintf(&builder, "<skill><name>%s</name><description>%s</description><scope>%s</scope><compatibility>%s</compatibility></skill>\n",
 			html.EscapeString(item.Name), html.EscapeString(item.Description), html.EscapeString(string(item.Scope)), html.EscapeString(item.Compatibility.Status))
 	}
-	builder.WriteString("</available_agent_skills>\n要使用完整指令，请调用 agent_skill_activate。目录仅包含元数据，不代表授权。")
+	builder.WriteString("</available_agent_skills>\n要使用完整指令，请调用 activate_skill。目录仅包含元数据，不代表授权。")
 	return builder.String()
 }
 

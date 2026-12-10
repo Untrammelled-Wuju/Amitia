@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   INP_THRESHOLD_MS,
   RELATIVE_BUDGET,
@@ -23,6 +23,24 @@ function samples(): InteractionSample[] {
     { pluginCount: 5, interaction: "open-settings", durationMs: 150 },
     { pluginCount: 10, interaction: "open-settings", durationMs: 180 },
   ];
+}
+
+function countRealPlugins(): number {
+  const root = resolve(process.cwd(), "..", "plugin");
+  const found = new Set<string>();
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!entry.name.endsWith(".amitiax")) continue;
+      found.add(entry.name.replace(/-\d+(?:\.\d+)*\.amitiax$/, ""));
+    }
+  };
+  walk(root);
+  return found.size;
 }
 
 describe("复杂 UI 插件规模基准", () => {
@@ -85,20 +103,27 @@ describe("复杂 UI 插件规模基准", () => {
   });
 
   it("结论文档落盘并标注真实插件缺口", () => {
+    const observed = countRealPlugins();
     const baseline = summarizeInteractions(samples(), 0);
-    const matrix = planRealPluginMatrix(4);
+    const matrix = planRealPluginMatrix(observed);
     const report = {
       schemaVersion: 1,
       generatedAt: new Date().toISOString(),
       environment: "synthetic-fixture",
+      provenance: {
+        samples: "constant InteractionSample literals; not a measurement",
+        realPluginSource: "disk .amitiax discovery",
+        measuredTiersRequireFullStack: true
+      },
       baseline,
       candidates: matrix.measured.map((count) => summarizeInteractions(samples(), count)),
-      realPlugins: matrix,
+      realPlugins: matrix
     };
     const target = resolve(process.cwd(), "..", "artifacts", "rsi", "m10-s11");
     mkdirSync(target, { recursive: true });
     writeFileSync(resolve(target, "complex-ui.json"), `${JSON.stringify(report, null, 2)}\n`);
-    expect(report.realPlugins.blocked).toEqual([5, 10]);
-    expect(report.candidates).toHaveLength(2);
+    expect(report.realPlugins.blocked).toEqual([1, 3, 5, 10].filter((count) => count > observed));
+    expect(report.candidates).toHaveLength(matrix.measured.length);
+    expect(report.provenance.samples).toContain("not a measurement");
   });
 });

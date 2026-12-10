@@ -91,6 +91,7 @@ const (
 	MethodVectorSearch                 Method = "host.vector.search"
 	MethodVectorDelete                 Method = "host.vector.delete"
 	MethodRuntimeHealth                Method = "host.runtime.health"
+	MethodRuntimeResourcePolicy        Method = "host.runtime.resource_policy"
 	MethodRuntimeSnapshot              Method = "host.runtime.snapshot"
 	MethodRuntimeMaintenanceStatus     Method = "host.runtime.maintenance.status"
 	MethodRuntimeMaintenanceOverview   Method = "host.runtime.maintenance.overview"

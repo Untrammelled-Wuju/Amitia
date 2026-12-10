@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"github.com/u-ai/backend/internal/timeoutpolicy"
 	amitialog "log"
@@ -19,7 +18,7 @@ type DeliveryStore interface {
 	RenewDeliveryLease(ctx context.Context, deliveryID, owner string, leaseTTL time.Duration) error
 	ReleaseDeliveryLease(ctx context.Context, deliveryID string) error
 	ReleaseExpiredDeliveryLeases(ctx context.Context) (int, error)
-	UpdateDeliveryStatus(ctx context.Context, deliveryID string, status DeliveryStatus, errorCode, errorMessage string) error
+	UpdateDeliveryStatus(ctx context.Context, deliveryID string, status DeliveryStatus, attempt int, errorCode, errorMessage string) error
 	GetDelivery(ctx context.Context, deliveryID string) (Delivery, error)
 	ListDeliveries(ctx context.Context, filter DeliveryFilter, limit, offset int) ([]Delivery, error)
 	ListDeliveriesByEvent(ctx context.Context, eventID string) ([]Delivery, error)
@@ -353,20 +352,20 @@ func (d *Dispatcher) runDeliveryDispatcher(ctx context.Context) {
 func (d *Dispatcher) executeDelivery(ctx context.Context, delivery Delivery) {
 	sub, ok := d.subscriptionRegistry.Get(ctx, delivery.SubscriptionID)
 	if !ok {
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, "handler_not_found", "subscription not found"); err != nil {
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, delivery.Attempt, "handler_not_found", "subscription not found"); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
 		return
 	}
 	if sub.Definition.Generation != delivery.SubscriptionGeneration {
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusCancelled, "cancel_stale_subscription",
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusCancelled, delivery.Attempt, "cancel_stale_subscription",
 			fmt.Sprintf("subscription generation %d != delivery generation %d", sub.Definition.Generation, delivery.SubscriptionGeneration)); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
 		return
 	}
 	if delivery.TargetGeneration != 0 && sub.Definition.Generation != delivery.TargetGeneration {
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusCancelled, "cancel_stale_target",
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusCancelled, delivery.Attempt, "cancel_stale_target",
 			fmt.Sprintf("target generation %d != delivery target generation %d", sub.Definition.Generation, delivery.TargetGeneration)); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
@@ -374,7 +373,7 @@ func (d *Dispatcher) executeDelivery(ctx context.Context, delivery Delivery) {
 	}
 	outbox, err := d.outboxStore.GetByEventID(ctx, delivery.EventID)
 	if err != nil {
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusRetryWait, "outbox_not_found", err.Error()); err != nil {
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusRetryWait, delivery.Attempt, "outbox_not_found", err.Error()); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
 		return
@@ -390,13 +389,13 @@ func (d *Dispatcher) executeDelivery(ctx context.Context, delivery Delivery) {
 			if genErr != nil {
 				inv := d.traceRecorder.StartInvocation(envelope.OperationID, delivery.EventID, delivery.DeliveryID, delivery.SubscriptionID, delivery.Attempt)
 				d.traceRecorder.FinishInvocation(inv.InvocationID, "failed", "generation_check_error", genErr.Error())
-				if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusRetryWait, "generation_check_error", genErr.Error()); err != nil {
+				if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusRetryWait, delivery.Attempt, "generation_check_error", genErr.Error()); err != nil {
 					amitialog.Printf("[original-error] %v", err)
 				}
 				return
 			}
 			if currentProducerGen > 0 && currentProducerGen != delivery.ProducerGeneration {
-				if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusCancelled, "cancel_stale_producer",
+				if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusCancelled, delivery.Attempt, "cancel_stale_producer",
 					fmt.Sprintf("producer generation %d != delivery producer generation %d", currentProducerGen, delivery.ProducerGeneration)); err != nil {
 					amitialog.Printf("[original-error] %v", err)
 				}
@@ -407,20 +406,20 @@ func (d *Dispatcher) executeDelivery(ctx context.Context, delivery Delivery) {
 	circuit := d.circuitRegistry.GetOrCreate(delivery.SubscriptionID)
 	allowed, state := circuit.Allow()
 	if !allowed {
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, "circuit_open", fmt.Sprintf("circuit %s", state)); err != nil {
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, delivery.Attempt, "circuit_open", fmt.Sprintf("circuit %s", state)); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
 		d.subscriptionRegistry.MarkCircuitState(delivery.SubscriptionID, state)
 		return
 	}
 	if !sub.Effective.IsActive() {
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, "subscription_inactive", sub.Effective.DenyReason()); err != nil {
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, delivery.Attempt, "subscription_inactive", sub.Effective.DenyReason()); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
 		return
 	}
 	if envelope.ScopeSnapshotID == "" && !envelope.IsFromHost() {
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, "scope_snapshot_missing", "envelope has no scope snapshot"); err != nil {
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSkipped, delivery.Attempt, "scope_snapshot_missing", "envelope has no scope snapshot"); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
 		return
@@ -447,7 +446,7 @@ func (d *Dispatcher) executeDelivery(ctx context.Context, delivery Delivery) {
 		delivery.Succeed()
 		circuit.RecordSuccess()
 		d.traceRecorder.FinishInvocation(inv.InvocationID, "succeeded", "", "")
-		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSucceeded, "", ""); err != nil {
+		if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, DeliveryStatusSucceeded, delivery.Attempt, "", ""); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}
 		return
@@ -462,7 +461,7 @@ func (d *Dispatcher) executeDelivery(ctx context.Context, delivery Delivery) {
 			amitialog.Printf("[original-error] %v", err)
 		}
 	}
-	if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, delivery.Status, delivery.ErrorCode, delivery.ErrorMessage); err != nil {
+	if err := d.deliveryStore.UpdateDeliveryStatus(ctx, delivery.DeliveryID, delivery.Status, delivery.Attempt, delivery.ErrorCode, delivery.ErrorMessage); err != nil {
 		amitialog.Printf("[original-error] %v", err)
 	}
 }
@@ -495,6 +494,3 @@ func (d *Dispatcher) LookupCircuitState(subscriptionID string) CircuitState {
 func (d *Dispatcher) CircuitStats() map[string]CircuitStats {
 	return d.circuitRegistry.All()
 }
-
-var _ = errors.New
-var _ = json.Marshal

@@ -66,6 +66,7 @@ import '../widgets/chat_error_notice.dart';
 import '../widgets/queued_messages_panel.dart';
 import '../../runtime/runtime_error_detail.dart';
 import '../widgets/automation_status_indicator.dart';
+import '../widgets/rsi_task_tray.dart';
 import '../widgets/floating_chat_composer_layout.dart';
 import 'realtime_call_page.dart';
 import '../../../workbench/presentation/pages/workbench_page.dart';
@@ -4275,6 +4276,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               ),
             ),
           AgentApprovalGuard(conversationId: _runtime.conversationId ?? ''),
+          Positioned(
+            top: contentTopInset + 8,
+            left: 12,
+            right: 12,
+            child: RsiTaskTray(key: const ValueKey('chat-rsi-task-tray')),
+          ),
           if (_runtime.automationStatus case final status?)
             Positioned.fill(child: AutomationStatusIndicator(status: status)),
           if (hasSidebarProvider || hasSidebarExtensions)

@@ -12,6 +12,7 @@ var (
 	ErrWaitingInvalid  = errors.New("等待设备请求字段不完整")
 	ErrWaitingUnknown  = errors.New("等待设备请求不存在")
 	ErrWaitingTerminal = errors.New("等待设备请求已结束")
+	ErrWaitingRevision = errors.New("重连 revision 与离线任务登记不一致")
 )
 
 type OfflineDecision string
@@ -24,14 +25,15 @@ const (
 )
 
 type WaitingDeviceEntry struct {
-	OperationID string
-	DeviceID    string
-	SpaceID     string
-	Authorized  bool
-	State       OfflineDecision
-	RequestedAt time.Time
-	Deadline    time.Time
-	Reason      string
+	OperationID      string
+	DeviceID         string
+	SpaceID          string
+	Authorized       bool
+	State            OfflineDecision
+	ExpectedRevision int64
+	RequestedAt      time.Time
+	Deadline         time.Time
+	Reason           string
 }
 
 func (e WaitingDeviceEntry) Terminal() bool {
@@ -61,9 +63,13 @@ func (q *WaitingDeviceQueue) ttl() time.Duration {
 	return q.TTL
 }
 
-func (q *WaitingDeviceQueue) Enqueue(operationID, deviceID, spaceID string, authorized bool) (WaitingDeviceEntry, error) {
+func (q *WaitingDeviceQueue) Enqueue(operationID, deviceID, spaceID string, authorized bool, revision ...int64) (WaitingDeviceEntry, error) {
 	if strings.TrimSpace(operationID) == "" || strings.TrimSpace(deviceID) == "" || strings.TrimSpace(spaceID) == "" {
 		return WaitingDeviceEntry{}, fmt.Errorf("%w: operationId/deviceId/spaceId 必填", ErrWaitingInvalid)
+	}
+	var expected int64
+	if len(revision) > 0 {
+		expected = revision[0]
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -71,15 +77,19 @@ func (q *WaitingDeviceQueue) Enqueue(operationID, deviceID, spaceID string, auth
 		q.entries = make(map[string]WaitingDeviceEntry)
 	}
 	if existing, exists := q.entries[operationID]; exists {
+		if expected != 0 && existing.ExpectedRevision != expected {
+			return WaitingDeviceEntry{}, fmt.Errorf("%w: operation=%s registered=%d reconnect=%d", ErrWaitingRevision, operationID, existing.ExpectedRevision, expected)
+		}
 		return existing, nil
 	}
 	now := q.now()
 	entry := WaitingDeviceEntry{
-		OperationID: operationID,
-		DeviceID:    deviceID,
-		SpaceID:     spaceID,
-		Authorized:  authorized,
-		RequestedAt: now,
+		OperationID:      operationID,
+		DeviceID:         deviceID,
+		SpaceID:          spaceID,
+		Authorized:       authorized,
+		ExpectedRevision: expected,
+		RequestedAt:      now,
 	}
 	if !authorized {
 		entry.State = OfflineFailed
@@ -93,7 +103,11 @@ func (q *WaitingDeviceQueue) Enqueue(operationID, deviceID, spaceID string, auth
 	return entry, nil
 }
 
-func (q *WaitingDeviceQueue) Resume(operationID string, online bool) (WaitingDeviceEntry, error) {
+func (q *WaitingDeviceQueue) Resume(operationID string, online bool, revision ...int64) (WaitingDeviceEntry, error) {
+	var reconnect int64
+	if len(revision) > 0 {
+		reconnect = revision[0]
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	entry, exists := q.entries[operationID]
@@ -109,6 +123,15 @@ func (q *WaitingDeviceQueue) Resume(operationID string, online bool) (WaitingDev
 		entry.Reason = "等待设备超时"
 		q.entries[operationID] = entry
 		return entry, fmt.Errorf("%w: %s", ErrWaitingTerminal, entry.State)
+	}
+	if reconnect != 0 {
+		if entry.ExpectedRevision == 0 {
+			entry.ExpectedRevision = reconnect
+		} else if entry.ExpectedRevision != reconnect {
+			entry.Reason = fmt.Sprintf("重连 revision=%d 与登记 revision=%d 不一致，拒绝重放", reconnect, entry.ExpectedRevision)
+			q.entries[operationID] = entry
+			return entry, fmt.Errorf("%w: operation=%s registered=%d reconnect=%d", ErrWaitingRevision, operationID, entry.ExpectedRevision, reconnect)
+		}
 	}
 	if !online {
 		return entry, nil
@@ -141,4 +164,16 @@ func (q *WaitingDeviceQueue) Get(operationID string) (WaitingDeviceEntry, bool) 
 	defer q.mu.Unlock()
 	entry, exists := q.entries[operationID]
 	return entry, exists
+}
+
+func (q *WaitingDeviceQueue) PendingForDevice(deviceID string) []WaitingDeviceEntry {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	entries := make([]WaitingDeviceEntry, 0, 2)
+	for _, entry := range q.entries {
+		if entry.DeviceID == deviceID && entry.State == OfflineWaiting {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }

@@ -3,9 +3,11 @@ package acquisition
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -188,4 +190,106 @@ func TestCandidateCatalogsAreIsolated(t *testing.T) {
 		t.Fatalf("production sees candidate")
 	}
 	t.Logf("m08-s07s isolation catalogs=2 production=false")
+}
+
+func TestCandidateCatalogScopeIsolation(t *testing.T) {
+	catalog := NewCandidateCatalog()
+	root := candidateRoot(t)
+	base := candidateSpec(root)
+
+	first := base
+	first.Scope = "goal-a"
+	second := base
+	second.Scope = "goal-b"
+
+	pluginA, err := catalog.Register(context.Background(), first)
+	if err != nil {
+		t.Fatalf("register scope a: %v", err)
+	}
+	pluginB, err := catalog.Register(context.Background(), second)
+	if err != nil {
+		t.Fatalf("register scope b: %v", err)
+	}
+	if pluginA.Key == pluginB.Key {
+		t.Fatalf("scope must separate identities: both=%q", pluginA.Key)
+	}
+	if pluginA.Definition.ID == pluginB.Definition.ID {
+		t.Fatalf("provider ids collide across scopes: %q", pluginA.Definition.ID)
+	}
+	if pluginA.ReadOnly != true || pluginB.ReadOnly != true {
+		t.Fatal("scoped candidates must stay read-only")
+	}
+
+	discovered := catalog.Discover(base.Capability)
+	if len(discovered) != 2 {
+		t.Fatalf("discovered=%d want 2", len(discovered))
+	}
+
+	if _, receiptA, err := catalog.Invoke(context.Background(), base.Capability, "lookup:alpha"); err != nil {
+		t.Fatalf("invoke: %v", err)
+	} else if !strings.Contains(receiptA, "receipt:") {
+		t.Fatalf("receipt=%q", receiptA)
+	}
+	if got := catalog.Receipts(pluginA.Key); got != 1 {
+		t.Fatalf("receipts=%d want 1", got)
+	}
+
+	duplicate := second
+	if _, err := catalog.Register(context.Background(), duplicate); !errors.Is(err, ErrCandidateDuplicate) {
+		t.Fatalf("same-scope duplicate error=%v want ErrCandidateDuplicate", err)
+	}
+	unscoped := base
+	if _, err := catalog.Register(context.Background(), unscoped); err != nil {
+		t.Fatalf("unscoped registration alongside scoped ones failed: %v", err)
+	}
+}
+
+func TestCandidateCatalogConcurrentRegistrationIsolation(t *testing.T) {
+	catalog := NewCandidateCatalog()
+	root := candidateRoot(t)
+
+	const workers = 16
+	var wg sync.WaitGroup
+	results := make([]error, 0, workers*2)
+	var mu sync.Mutex
+	record := func(err error) {
+		mu.Lock()
+		results = append(results, err)
+		mu.Unlock()
+	}
+	for i := 0; i < workers; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			spec := candidateSpec(root)
+			spec.Name = fmt.Sprintf("shared-%d", i%4)
+			spec.Scope = "goal-x"
+			_, err := catalog.Register(context.Background(), spec)
+			record(err)
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			spec := candidateSpec(root)
+			spec.Name = fmt.Sprintf("shared-%d", i%4)
+			spec.Scope = "goal-y"
+			_, err := catalog.Register(context.Background(), spec)
+			record(err)
+		}(i)
+	}
+	wg.Wait()
+
+	success := 0
+	for _, err := range results {
+		if err == nil {
+			success++
+		} else if !errors.Is(err, ErrCandidateDuplicate) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if success != 8 {
+		t.Fatalf("success=%d want 8 (4 names x 2 scopes)", success)
+	}
+	if got := len(catalog.Discover(candidateSpec(root).Capability)); got != 8 {
+		t.Fatalf("discovered=%d want 8", got)
+	}
 }

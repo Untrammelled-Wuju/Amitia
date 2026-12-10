@@ -238,7 +238,7 @@ func handleNetworkAuth(c *gin.Context, cfg AuthConfig) {
 	applyActorToContext(c, actor)
 }
 
-var localPublicPathPrefixes = []string{"/api/health", "/api/health/circuit-breakers", "/api/onboarding/status", "/api/tts/voices", "/api/public", "/api/core/info"}
+var localPublicPathPrefixes = []string{"/api/health", "/api/onboarding/status", "/api/tts/voices", "/api/public", "/api/core/info"}
 
 func isLocalPublicPath(path string) bool {
 	for _, p := range localPublicPathPrefixes {

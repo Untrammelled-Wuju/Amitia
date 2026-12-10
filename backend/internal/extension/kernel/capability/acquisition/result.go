@@ -32,6 +32,10 @@ type AcquisitionResult struct {
 	Warnings    []string `json:"warnings,omitempty"`
 	Error       string   `json:"error,omitempty"`
 
+	// Provisioning exposes the authoritative outcome of a delegated candidate
+	// provisioning lifecycle when the request carried a CandidateProvisioningSpec.
+	Provisioning *CandidateProvisioningOutcome `json:"provisioning,omitempty"`
+
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }

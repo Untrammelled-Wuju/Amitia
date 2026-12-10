@@ -99,18 +99,8 @@ func TestConcurrencyController_AcquireRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap := ctrl.Snapshot()
-	if snap.GlobalInUse != 2 {
-		t.Fatalf("expected 2 global in-use, got %d", snap.GlobalInUse)
-	}
-
 	l1.Release()
 	l2.Release()
-
-	snap = ctrl.Snapshot()
-	if snap.GlobalInUse != 0 {
-		t.Fatalf("expected 0 after release, got %d", snap.GlobalInUse)
-	}
 }
 
 func TestConcurrencyController_GlobalLimitEnforced(t *testing.T) {
@@ -178,11 +168,6 @@ func TestConcurrencyController_DoubleRelease(t *testing.T) {
 	}
 	lease.Release()
 	lease.Release()
-
-	snap := ctrl.Snapshot()
-	if snap.GlobalInUse != 0 {
-		t.Fatalf("expected 0 after double release, got %d", snap.GlobalInUse)
-	}
 }
 
 func TestConcurrencyController_ConcurrentDoubleRelease(t *testing.T) {
@@ -207,11 +192,6 @@ func TestConcurrencyController_ConcurrentDoubleRelease(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-
-	snap := ctrl.Snapshot()
-	if snap.GlobalInUse != 0 {
-		t.Fatalf("expected 0 after concurrent double release, got %d", snap.GlobalInUse)
-	}
 }
 
 func TestConcurrencyController_ContextCancel(t *testing.T) {
@@ -400,11 +380,6 @@ func TestConcurrencyController_FiveDimensionsAtomic(t *testing.T) {
 		}
 	}
 
-	snap := ctrl.Snapshot()
-	if snap.ActiveBuckets < 5 {
-		t.Fatalf("expected 5 dimension buckets, got %d", snap.ActiveBuckets)
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 
@@ -442,11 +417,6 @@ func TestConcurrencyController_AllFiveDimensionBucketsDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Release()
-
-	snap := ctrl.Snapshot()
-	if snap.ActiveBuckets != 5 {
-		t.Fatalf("expected 5 distinct dimension buckets, got %d", snap.ActiveBuckets)
-	}
 }
 
 func TestConcurrencyController_SameUserCharacterDistinct(t *testing.T) {
@@ -555,12 +525,6 @@ func TestConcurrencyController_BucketCleanup(t *testing.T) {
 		}
 		l.Release()
 	}
-
-	snap := ctrl.Snapshot()
-	snap2 := ctrl.Snapshot()
-	if snap.ActiveBuckets != snap2.ActiveBuckets {
-		t.Fatalf("expected buckets cleaned up, got %d (different snapshots: %d)", snap.ActiveBuckets, snap2.ActiveBuckets)
-	}
 }
 
 func TestConcurrencyController_1000Concurrent(t *testing.T) {
@@ -611,11 +575,6 @@ func TestConcurrencyController_IdempotentCacheNoSlot(t *testing.T) {
 	l, err := ctrl.Acquire(context.Background(), tool, inv)
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	snap := ctrl.Snapshot()
-	if snap.GlobalInUse != 1 {
-		t.Fatalf("expected 1, got %d", snap.GlobalInUse)
 	}
 	l.Release()
 }

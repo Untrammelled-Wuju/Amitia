@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app_routes.dart';
 import '../../app/theme/app_typography.dart';
 import '../services/extension_service.dart';
 import '../widgets/amitia_button.dart';
+import 'mobile_navigation_target.dart';
 import 'mobile_ui_host_event_client.dart';
 import 'ui_navigation_registry.dart';
 
@@ -84,6 +86,8 @@ class MobileUIHostCommandHost extends StatefulWidget {
     required this.child,
     this.deviceIdResolver,
     this.navigationItemsResolver,
+    this.hostAddressResolver,
+    this.styleRevisionResolver,
   });
 
   final GoRouter router;
@@ -96,6 +100,15 @@ class MobileUIHostCommandHost extends StatefulWidget {
 
   /// 导航注册表来源；为空时退化为内置项（UINavigationRegistry.resolve(null)）。
   final Future<List<UINavigationItem>> Function()? navigationItemsResolver;
+
+  /// 本机宿主会话地址来源；为空时不做目标端校验（仅测试用）。
+  ///
+  /// 非空时，envelope 中携带的 hostClientId/hostSessionId 必须与本机一致，否则命令
+  /// 被视为发给其他设备：不执行、不回执成功。
+  final Future<UIHostAddress> Function()? hostAddressResolver;
+
+  /// 当前样式文档 revision 来源；为空时回执 revision 记为 0。
+  final Future<int> Function()? styleRevisionResolver;
 
   @override
   State<MobileUIHostCommandHost> createState() => _MobileUIHostCommandHostState();
@@ -174,15 +187,39 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
             '')
         .toString()
         .trim();
+    final requestId = (command.envelope['requestId'] ?? '').toString();
+    final attemptedAt = DateTime.now();
+    final fromRoute = _currentRoute();
     var route = '';
+    var restoredRoute = '';
     var failure = '';
-    String deviceId = '';
+    var revision = 0;
+    var outcome = MobileNavigationOutcome.failed;
+    var deviceId = '';
+
     try {
+      if (!await _targetsLocalHost(command)) {
+        outcome = MobileNavigationOutcome.ignored;
+        MobileNavigationJournal.record(
+          MobileNavigationJournalEntry(
+            requestId: requestId,
+            target: rawTarget,
+            fromRoute: fromRoute,
+            outcome: outcome,
+            attemptedAt: attemptedAt,
+            reason: 'other_host',
+          ),
+        );
+        return;
+      }
       final target = await _resolveNavigationTarget(rawTarget);
       if (target == null) {
         throw StateError('mobile navigation target is invalid: $rawTarget');
       }
       if (!mounted) throw StateError('mobile navigation host is unavailable');
+
+      revision = await _resolveStyleRevision();
+
       widget.router.go(target);
       await WidgetsBinding.instance.endOfFrame;
       final current = widget.router.routerDelegate.currentConfiguration;
@@ -193,9 +230,13 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
       if (route != target) {
         throw StateError('mobile navigation target $target resolved to $route');
       }
+      outcome = MobileNavigationOutcome.navigated;
     } catch (error, stackTrace) {
       failure = '$error\n$stackTrace';
+      outcome = MobileNavigationOutcome.failed;
+      restoredRoute = await _restoreRoute(fromRoute);
     }
+
     try {
       final resolver = widget.deviceIdResolver;
       if (resolver != null) deviceId = (await resolver()).trim();
@@ -203,14 +244,31 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
       // 设备标识不可用不应吞掉导航结果；原始错误随回执一并上报。
       failure = '$failure\n$error\n$stackTrace'.trim();
     }
+
+    MobileNavigationJournal.record(
+      MobileNavigationJournalEntry(
+        requestId: requestId,
+        target: rawTarget,
+        fromRoute: fromRoute,
+        outcome: outcome,
+        attemptedAt: attemptedAt,
+        route: route,
+        revision: revision,
+        restoredRoute: restoredRoute,
+        error: failure,
+      ),
+    );
+
     try {
       await widget.extensionService.sendUINavigationResponse(
-        requestId: (command.envelope['requestId'] ?? '').toString(),
+        requestId: requestId,
         hostClientId: (command.envelope['hostClientId'] ?? '').toString(),
         hostSessionId: (command.envelope['hostSessionId'] ?? '').toString(),
         route: route,
         error: failure,
         deviceId: deviceId,
+        revision: revision,
+        restoredRoute: restoredRoute,
       );
     } catch (error, stackTrace) {
       if (mounted) {
@@ -219,6 +277,63 @@ class _MobileUIHostCommandHostState extends State<MobileUIHostCommandHost> {
           SnackBar(content: SelectableText(detail)),
         );
       }
+    }
+  }
+
+  String _currentRoute() {
+    try {
+      return widget.router.routerDelegate.currentConfiguration.uri.toString();
+    } catch (error, stackTrace) {
+      print("[original-error] $error\n$stackTrace");
+      return '';
+    }
+  }
+
+  /// 只有注入 hostAddressResolver 时才强制目标端校验；否则保持历史行为（测试与
+  /// 非宿主直连场景）。校验失败表示命令发给其他设备/离线宿主，忽略且不执行。
+  Future<bool> _targetsLocalHost(MobileUIHostCommand command) async {
+    final resolver = widget.hostAddressResolver;
+    if (resolver == null) return true;
+    UIHostAddress local;
+    try {
+      local = await resolver();
+    } catch (error, stackTrace) {
+      print("[original-error] $error\n$stackTrace");
+      return false;
+    }
+    return isUIHostCommandForLocal(
+      address: normalizeUIHostAddress(command.envelope),
+      local: local,
+    );
+  }
+
+  Future<int> _resolveStyleRevision() async {
+    final resolver = widget.styleRevisionResolver;
+    if (resolver == null) return 0;
+    final value = await resolver();
+    return value.clamp(0, 1 << 31).toInt();
+  }
+
+  /// 执行失败后回到命令前的页面；命令前没有可用路由时回到默认聊天页。
+  ///
+  /// 返回实际恢复后的 route，随回执回传，供服务端核对「失败已恢复默认」。
+  Future<String> _restoreRoute(String fallback) async {
+    if (!mounted) return fallback;
+    var target = fallback.trim();
+    if (target.isEmpty || target == 'null') target = AppRoutes.chat;
+    try {
+      widget.router.go(target);
+      await WidgetsBinding.instance.endOfFrame;
+      final config = widget.router.routerDelegate.currentConfiguration;
+      if (config.isError) {
+        target = AppRoutes.chat;
+        widget.router.go(target);
+        await WidgetsBinding.instance.endOfFrame;
+      }
+      return widget.router.routerDelegate.currentConfiguration.uri.toString();
+    } catch (error, stackTrace) {
+      print("[original-error] $error\n$stackTrace");
+      return target;
     }
   }
 

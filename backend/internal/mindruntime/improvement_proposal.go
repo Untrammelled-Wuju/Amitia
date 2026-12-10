@@ -46,7 +46,46 @@ type ImprovementProposal struct {
 	Confidence         float64
 	Status             ImprovementProposalStatus
 	MissingEvidenceRef int
+	Benefit            *float64 `json:"benefit,omitempty"`
+	Risk               *float64 `json:"risk,omitempty"`
+	Cost               *float64 `json:"cost,omitempty"`
 	CreatedAt          time.Time
+}
+
+type ImprovementProposalScores struct {
+	Benefit float64
+	Risk    float64
+	Cost    float64
+}
+
+// DefaultImprovementProposalScores 是缺少显式打分时的保守兜底：
+// 收益取中性偏低、风险取中性偏高，避免缺失指标被当成高价值机会；
+// 该兜底只用于机会排序，不参与反思批准门（批准门仍由候选置信度与证据数决定）。
+func DefaultImprovementProposalScores(kind ImprovementProposalKind) ImprovementProposalScores {
+	switch kind {
+	case ProposalKindBeliefAdjustment:
+		return ImprovementProposalScores{Benefit: 0.50, Risk: 0.35, Cost: 0.25}
+	case ProposalKindRelationUpdate:
+		return ImprovementProposalScores{Benefit: 0.55, Risk: 0.20, Cost: 0.15}
+	case ProposalKindMemoryAbstraction:
+		return ImprovementProposalScores{Benefit: 0.60, Risk: 0.10, Cost: 0.20}
+	default:
+		return ImprovementProposalScores{Benefit: 0.40, Risk: 0.40, Cost: 0.30}
+	}
+}
+
+func (p ImprovementProposal) Scores() ImprovementProposalScores {
+	scores := DefaultImprovementProposalScores(p.Kind)
+	if p.Benefit != nil {
+		scores.Benefit = clampStrength(*p.Benefit)
+	}
+	if p.Risk != nil {
+		scores.Risk = clampStrength(*p.Risk)
+	}
+	if p.Cost != nil {
+		scores.Cost = clampStrength(*p.Cost)
+	}
+	return scores
 }
 
 type ImprovementProposalConfig struct {
@@ -176,6 +215,9 @@ func buildImprovementProposal(
 		Confidence:         confidence,
 		Status:             status,
 		MissingEvidenceRef: missing,
+		Benefit:            float64Pointer(DefaultImprovementProposalScores(kind).Benefit),
+		Risk:               float64Pointer(DefaultImprovementProposalScores(kind).Risk),
+		Cost:               float64Pointer(DefaultImprovementProposalScores(kind).Cost),
 		CreatedAt:          candidate.CreatedAt.UTC(),
 	}
 }
@@ -240,6 +282,15 @@ func mergeImprovementProposal(base ImprovementProposal, extra ImprovementProposa
 		merged.Confidence = extra.Confidence
 	}
 	merged.MissingEvidenceRef = maxInt(base.MissingEvidenceRef, extra.MissingEvidenceRef)
+	if merged.Benefit == nil && extra.Benefit != nil {
+		merged.Benefit = extra.Benefit
+	}
+	if merged.Risk == nil && extra.Risk != nil {
+		merged.Risk = extra.Risk
+	}
+	if merged.Cost == nil && extra.Cost != nil {
+		merged.Cost = extra.Cost
+	}
 	if extra.Status == ProposalStatusNeedsEvidence {
 		merged.Status = ProposalStatusNeedsEvidence
 	}
@@ -416,4 +467,8 @@ func maxInt(a int, b int) int {
 		return a
 	}
 	return b
+}
+
+func float64Pointer(value float64) *float64 {
+	return &value
 }

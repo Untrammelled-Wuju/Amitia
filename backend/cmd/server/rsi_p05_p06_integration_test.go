@@ -286,8 +286,8 @@ func TestRSICampaignCancellationRevokesLinkedApproval(t *testing.T) {
 			if _, _, err := orch.executeApprovedPromotion(ctx, approval); err == nil {
 				t.Fatal("cancelled approval must not execute")
 			}
-			var persisted RSIApprovalRecord
-			if err := orch.db.Where("id = ?", approval.ID).Take(&persisted).Error; err != nil || persisted.Status != "cancelled" {
+			persisted, err := orch.loadApprovalLocked(ctx, approval.ID)
+			if err != nil || persisted.Status != "cancelled" {
 				t.Fatalf("approval cancellation was not persisted: %+v %v", persisted, err)
 			}
 		})
@@ -319,8 +319,8 @@ func TestRSICampaignCancellationRollsBackApprovalOnStorageFailure(t *testing.T) 
 	if _, err := runner.ControlCampaign(ctx, rec.ID, rec.SpaceID, "cancel"); err == nil || !strings.Contains(err.Error(), "campaign cancel storage failure") {
 		t.Fatalf("expected original transaction failure: %v", err)
 	}
-	var stored RSIApprovalRecord
-	if err := orch.db.Where("id = ?", approval.ID).Take(&stored).Error; err != nil || stored.Status != "pending" {
+	stored, err := orch.loadApprovalLocked(ctx, approval.ID)
+	if err != nil || stored.Status != "pending" {
 		t.Fatalf("approval revocation must roll back: %+v %v", stored, err)
 	}
 	if _, err := orch.ResolveApproval(ctx, approval.ID, rec.SpaceID, "owner", "local", "session", true); err != nil {

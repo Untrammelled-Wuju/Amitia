@@ -19,7 +19,7 @@ export const BINDING_FILE = 'backend/internal/extension/kernel/plugincontract/pr
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
 export const WORKER_FILE = 'backend/internal/devicemesh/business/continuity_worker.go'
 export const CONTINUITY_FILE = 'backend/internal/devicemesh/business/continuity.go'
-export const CAMPAIGN_FILE = 'backend/internal/continuity/campaign.go'
+export const CAMPAIGN_FILE = 'backend/cmd/server/rsi_campaign_runner.go'
 export const PROBE_PACKAGE = 'internal/extension/kernel/plugincontract'
 export const PROBE_TAG = 'rsi_b24'
 export const PROBE_RUN = 'TestB24CandidateProbe'
@@ -110,8 +110,11 @@ export const SOURCE_GUARDS = [
   },
   {
     file: CAMPAIGN_FILE,
-    patterns: ['ErrCampaignLease   = errors.New("Campaign 租约不可用")', 'ErrCampaignWindow  = errors.New("Campaign 时间窗口不可用")'],
-    why: 'Campaign 租约与时间窗口协议必须拒收过期与越界状态'
+    patterns: [
+      'errCampaignLeaseLost       = errors.New("rsi campaign: lease lost before step completion")',
+      'errCampaignForegroundYield = errors.New("rsi campaign: yielded to user foreground")'
+    ],
+    why: 'RSI Campaign 的租约丢失与前台让行语义必须拒收/显式处置（原 continuity/campaign.go 已由 R00A-09/R02 系列取代并删除）'
   }
 ]
 

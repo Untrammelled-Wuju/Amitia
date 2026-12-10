@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EXIT_FACES, anchorProblems, cardById, runCard, sourceHash } from './lib/b-series.mjs'
 import { checkAbsent, checkGuards } from './lib/t-series.mjs'
@@ -19,6 +19,136 @@ export const CORE_DESCRIPTORS_FILE = 'backend/internal/extension/kernel/pluginco
 
 export const EXPECTED_REGISTRATIONS = 106
 
+export const ROUTE_SNAPSHOT_FILE = 'artifacts/rsi/baseline/final-1.json'
+
+export const FLUTTER_HOST_ROOT = 'mobile_app/lib'
+
+export const UI_HOST_SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'testdata', '.git', 'third_party', 'ephemeral'])
+
+const UI_ENDPOINT_PATTERN = /["'`](\/(?:api|internal)\/[^"'` \n\\]*)/g
+
+function normalizeUIHostEndpoint(raw) {
+  let value = raw.trim()
+  const query = value.search(/[?#]/)
+  if (query >= 0) value = value.slice(0, query)
+  const open = value.indexOf('${')
+  if (open >= 0 && !value.slice(open).includes('}')) value = value.slice(0, open)
+  for (let pass = 0; pass < 16; pass += 1) {
+    const start = value.indexOf('${')
+    if (start < 0) break
+    const end = value.indexOf('}', start)
+    if (end < 0) break
+    value = `${value.slice(0, start)}:param${value.slice(end + 1)}`
+  }
+  for (let pass = 0; pass < 16; pass += 1) {
+    const position = value.indexOf('$')
+    if (position < 0 || position === value.length - 1) break
+    let end = position + 1
+    while (end < value.length && /[A-Za-z0-9_]/.test(value[end])) end += 1
+    if (end === position + 1) break
+    value = `${value.slice(0, position)}:param${value.slice(end)}`
+  }
+  value = value.trim().replace(/\.+$/, '')
+  while (value.includes('//')) value = value.replace(/\/\//g, '/')
+  if (value.length > 1) value = value.replace(/\/$/, '')
+  if (value === '/api' || value === '/internal') return ''
+  if (/[\[\]()<>|\\]/.test(value)) return ''
+  for (const segment of value.split('/')) {
+    if (segment.startsWith('^') || segment.includes('+')) return ''
+  }
+  return value
+}
+
+function splitPathSegments(path) {
+  const trimmed = path.trim().replace(/^\/+|\/+$/g, '')
+  return trimmed ? trimmed.split('/') : []
+}
+
+function isWildcardSegment(segment) {
+  return segment !== '' && (segment.startsWith(':') || segment.startsWith('*') || segment.includes(':param'))
+}
+
+function routeMatchesEndpoint(routePath, endpoint) {
+  const routeSegments = splitPathSegments(routePath)
+  const endpointSegments = splitPathSegments(endpoint)
+  if (routeSegments.length === 0 || endpointSegments.length === 0) return false
+  for (let index = 0; index < routeSegments.length; index += 1) {
+    if (index >= endpointSegments.length) return false
+    const segment = routeSegments[index]
+    if (segment.startsWith('*')) return true
+    if (isWildcardSegment(segment) || isWildcardSegment(endpointSegments[index])) continue
+    if (segment !== endpointSegments[index]) return false
+  }
+  return routeSegments.length === endpointSegments.length
+}
+
+function prefixesAnyRoute(endpoint, routes) {
+  const trimmed = endpoint.replace(/^\/+|\/+$/g, '')
+  return routes.some((route) => route.replace(/^\/+|\/+$/g, '').startsWith(`${trimmed}/`))
+}
+
+function walkDartFiles(directory, output) {
+  for (const name of readdirSync(directory)) {
+    if (name.startsWith('.')) continue
+    const path = join(directory, name)
+    const stat = statSync(path)
+    if (stat.isDirectory()) {
+      if (!UI_HOST_SKIP_DIRS.has(name)) walkDartFiles(path, output)
+      continue
+    }
+    if (extname(name).toLowerCase() === '.dart') output.push(path)
+  }
+  return output
+}
+
+export function reconcileFlutterUnlinked(root) {
+  const snapshotPath = resolve(root, ROUTE_SNAPSHOT_FILE)
+  const hostRoot = resolve(root, FLUTTER_HOST_ROOT)
+  if (!existsSync(snapshotPath) || !existsSync(hostRoot)) {
+    return { unavailable: `路由快照或 Flutter 宿主目录缺失：${ROUTE_SNAPSHOT_FILE} / ${FLUTTER_HOST_ROOT}`, duplicates: [] }
+  }
+  const routes = JSON.parse(readFileSync(snapshotPath, 'utf8')).routes.entries.map((entry) => entry.path)
+  const calls = []
+  for (const file of walkDartFiles(hostRoot, [])) {
+    const relativePath = relative(root, file).split(sep).join('/')
+    const lines = readFileSync(file, 'utf8').split('\n')
+    lines.forEach((line, index) => {
+      for (const match of line.matchAll(UI_ENDPOINT_PATTERN)) {
+        const endpoint = normalizeUIHostEndpoint(match[1])
+        if (endpoint) calls.push({ file: relativePath, line: index + 1, endpoint })
+      }
+    })
+  }
+  const unlinked = []
+  let linked = 0
+  let prefixes = 0
+  for (const call of calls) {
+    if (routes.some((route) => routeMatchesEndpoint(route, call.endpoint))) linked += 1
+    else if (prefixesAnyRoute(call.endpoint, routes)) prefixes += 1
+    else unlinked.push(call)
+  }
+  const byEndpoint = new Map()
+  for (const call of unlinked) {
+    const locations = byEndpoint.get(call.endpoint) ?? []
+    locations.push(`${call.file}:${call.line}`)
+    byEndpoint.set(call.endpoint, locations)
+  }
+  const duplicates = [...byEndpoint.entries()]
+    .filter(([, locations]) => locations.length > 1)
+    .map(([endpoint, locations]) => ({ endpoint, count: locations.length, locations }))
+    .sort((a, b) => a.endpoint.localeCompare(b.endpoint))
+  return {
+    unavailable: null,
+    calls: calls.length,
+    linked,
+    prefixes,
+    unlinked: unlinked.length,
+    distinct: byEndpoint.size,
+    duplicates,
+    extra: unlinked.length - byEndpoint.size
+  }
+}
+
 export const SOURCE_GUARDS = [
   {
     file: 'mobile_app/lib/core/ui_runtime/ui_navigation_registry.dart',
@@ -26,7 +156,6 @@ export const SOURCE_GUARDS = [
       'abstract final class UINavigationRegistry {',
       'static const List<UINavigationItem> builtinItems = <UINavigationItem>[',
       'static List<UINavigationItem> resolve(UIProviderSnapshot? snapshot) {',
-      'static List<UINavigationItem> resolvePrimary(UIProviderSnapshot? snapshot) {',
       'bool matches(String location) {'
     ],
     why: '内建导航注册表必须给出内建项、快照解析与命中判定三段，缺一段 Flutter 导航就不再可解析'
@@ -84,7 +213,7 @@ export const EVIDENCE_ROWS = [
   '导航项 routes 必须全部落在已注册路由集合内，否则导航目标不可解析',
   '引用点按文本命中统计，泛型名（build/dispose/initState）按 60 条上限截断，属扫描器口径而非真实调用图',
   'UNMAPPED 逐条给出中文原因，不宣称 100% 控制',
-  'core-call-inventory 的 uiHosts flutter 给出调用数、linked 数与 unlinkedPaths，并满足 linked+prefixes+unlinked=calls',
+  'core-call-inventory 的 uiHosts flutter 给出调用数、linked 数与 unlinkedPaths，并满足 linked+prefixes+unlinked=calls；unlinked 按调用点计、unlinkedPaths 按端点去重，差额由本卡按同一口径重算并对账为重复调用点',
   'web 侧计数只作对照，不计入 Flutter 模块的覆盖结论',
   'builtinDeclaration=NoBuiltin：Core 能力声明里没有 UI 服务，Flutter 导航由 Dart 注册表与路由目录承接'
 ]
@@ -133,6 +262,7 @@ export function crossCheckInventory(root) {
   const web = hosts.find((host) => host.host === 'web') ?? null
   if (!flutter) problems.push('调用清单 uiHosts 缺少 flutter 宿主')
   if (!web) problems.push('调用清单 uiHosts 缺少 web 宿主')
+  const flutterReconcile = flutter ? reconcileFlutterUnlinked(root) : null
   for (const host of [flutter, web]) {
     if (!host) continue
     for (const field of ['files', 'calls', 'linked', 'prefixes', 'unlinked']) {
@@ -148,14 +278,38 @@ export function crossCheckInventory(root) {
     }
     const listed = Array.isArray(host.unlinkedPaths) ? host.unlinkedPaths.length : 0
     if (listed !== host.unlinked) {
-      notes.push(`uiHosts ${host.host} 记账缺口：unlinked=${host.unlinked}，unlinkedPaths 只列出 ${listed} 条，差额 ${host.unlinked - listed} 条未列明`)
+      if (host.host === 'flutter' && flutterReconcile && !flutterReconcile.unavailable) {
+        notes.push(
+          `uiHosts flutter 记账缺口已对账：unlinked=${host.unlinked} 按调用点计数，unlinkedPaths 去重后 ${listed} 条端点，差额 ${host.unlinked - listed} 条为同端点重复调用点`,
+        )
+        if (
+          flutterReconcile.calls !== host.calls ||
+          flutterReconcile.linked !== host.linked ||
+          flutterReconcile.prefixes !== host.prefixes ||
+          flutterReconcile.unlinked !== host.unlinked ||
+          flutterReconcile.distinct !== listed
+        ) {
+          problems.push(
+            `uiHosts flutter 源码复核与清单不一致：重算 calls=${flutterReconcile.calls} linked=${flutterReconcile.linked} prefixes=${flutterReconcile.prefixes} unlinked=${flutterReconcile.unlinked} distinct=${flutterReconcile.distinct}，清单 calls=${host.calls} linked=${host.linked} prefixes=${host.prefixes} unlinked=${host.unlinked} unlinkedPaths=${listed}`,
+          )
+        }
+      } else {
+        notes.push(`uiHosts ${host.host} 记账缺口：unlinked=${host.unlinked}，unlinkedPaths 只列出 ${listed} 条，差额 ${host.unlinked - listed} 条未列明`)
+      }
     }
+  }
+  if (flutterReconcile && !flutterReconcile.unavailable && flutterReconcile.duplicates.length > 0) {
+    rows.push(
+      `uiHosts flutter 重复调用点 ${flutterReconcile.extra} 条：${flutterReconcile.duplicates
+        .map((item) => `${item.endpoint} x${item.count}（${item.locations.join('、')}）`)
+        .join('；')}`,
+    )
   }
   if (flutter) rows.push(`uiHosts flutter：files=${flutter.files} calls=${flutter.calls} linked=${flutter.linked} prefixes=${flutter.prefixes} unlinked=${flutter.unlinked} unlinkedPaths=${flutter.unlinkedPaths?.length ?? 0}`)
   if (web) rows.push(`uiHosts web（对照，不计入 Flutter 结论）：files=${web.files} calls=${web.calls} linked=${web.linked} unlinked=${web.unlinked}`)
   rows.push(`调用清单总量 routes=${inventory.routes} mapped=${inventory.mapped} unmapped=${inventory.unmapped} uiHosts=${hosts.length}`)
   rows.push(...notes)
-  return { problems, rows, notes, flutter, web, hosts: hosts.length }
+  return { problems, rows, notes, flutter, web, hosts: hosts.length, flutterReconcile }
 }
 
 export function evaluate({ root }) {
@@ -244,6 +398,7 @@ export function evaluate({ root }) {
       flutterUnlinked: counts.flutter?.unlinked ?? 0,
       flutterPrefixes: counts.flutter?.prefixes ?? 0,
       flutterUnlinkedListed: counts.flutter?.unlinkedPaths?.length ?? 0,
+      flutterUnlinkedDuplicates: counts.flutterReconcile && !counts.flutterReconcile.unavailable ? counts.flutterReconcile.extra : 0,
       webCalls: counts.web?.calls ?? 0,
       webLinked: counts.web?.linked ?? 0
     },

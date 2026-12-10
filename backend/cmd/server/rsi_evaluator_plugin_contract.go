@@ -21,13 +21,24 @@ type PluginContractRunner func(ctx context.Context, cand interaction.EvolutionCa
 type PluginTrustedCaseSource func(ctx context.Context, cand interaction.EvolutionCandidate, capability string) ([]acquisition.CandidateContractCase, error)
 
 func runPluginContractWithTrustedCases(ctx context.Context, cand interaction.EvolutionCandidate, req acquisition.CandidateContractRequest, runner PluginContractRunner, source PluginTrustedCaseSource) (acquisition.CandidateExecutionReceipt, error) {
+	return runPluginContractWithTrustedCasesFor(ctx, cand, req, runner, source, "")
+}
+
+// runPluginContractWithTrustedCasesFor 额外接受经权威会话解析出的候选身份。
+// expectedCandidateID 为空时沿用旧契约（请求身份必须等于进化候选 ID）；非空时
+// 请求身份必须等于该宿主候选 ID，仍拒绝任何未经解析的身份替换。
+func runPluginContractWithTrustedCasesFor(ctx context.Context, cand interaction.EvolutionCandidate, req acquisition.CandidateContractRequest, runner PluginContractRunner, source PluginTrustedCaseSource, expectedCandidateID string) (acquisition.CandidateExecutionReceipt, error) {
 	if source == nil {
 		return acquisition.CandidateExecutionReceipt{}, fmt.Errorf("%w: independent trusted plugin cases are not configured", ErrProductionEvaluatorUnavailable)
 	}
 	if runner == nil {
 		return acquisition.CandidateExecutionReceipt{}, fmt.Errorf("%w: plugin contract execution verifier is not configured", ErrProductionEvaluatorUnavailable)
 	}
-	if strings.TrimSpace(cand.ID) == "" || req.CandidateID != cand.ID || strings.TrimSpace(req.DefinitionHash) == "" {
+	expected := strings.TrimSpace(expectedCandidateID)
+	if expected == "" {
+		expected = strings.TrimSpace(cand.ID)
+	}
+	if strings.TrimSpace(cand.ID) == "" || strings.TrimSpace(req.CandidateID) == "" || req.CandidateID != expected || strings.TrimSpace(req.DefinitionHash) == "" {
 		return acquisition.CandidateExecutionReceipt{}, fmt.Errorf("%w: plugin candidate identity or definition hash is missing or mismatched", ErrProductionEvaluatorUnavailable)
 	}
 	cases, err := source(ctx, cand, req.Capability)

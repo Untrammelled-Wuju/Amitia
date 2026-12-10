@@ -83,14 +83,62 @@ type AckRequest struct {
 
 type AckExecutionReceipt struct {
 	DeviceID   string
+	SessionID  string
 	ReceiptID  string
 	Digest     string
+	Revision   int64
+	Proof      string
 	ObservedAt time.Time
+}
+
+func (r AckExecutionReceipt) targetProofPayload(operationID string) string {
+	return strings.Join([]string{operationID, r.DeviceID, r.SessionID, r.ReceiptID, strconv.FormatInt(r.Revision, 10), r.Digest}, "\x00")
+}
+
+// ProofPayload 返回目标端回执的规范化签名载荷，供生产来源校验器复用同一口径。
+func (r AckExecutionReceipt) ProofPayload(operationID string) string {
+	return r.targetProofPayload(operationID)
+}
+
+// CrossDeviceSignaturePrefix 是跨设备身份签名的统一前缀，签发端与校验端共用。
+const CrossDeviceSignaturePrefix = "ed25519."
+
+// CrossDeviceError 是目标端执行失败时随回执一起回传的原文错误，消息不得截断或改写。
+type CrossDeviceError struct {
+	Code      string `json:"code,omitempty"`
+	Message   string `json:"message"`
+	Retryable bool   `json:"retryable,omitempty"`
+}
+
+// CrossDeviceResultEnvelope 是目标端对跨设备命令的统一响应信封：成功与失败都携带
+// 目标端签发的回执；失败时 Error 保留原始错误原文。
+type CrossDeviceResultEnvelope struct {
+	Receipt *AckExecutionReceipt `json:"receipt,omitempty"`
+	Status  string               `json:"status,omitempty"`
+	Result  json.RawMessage      `json:"result,omitempty"`
+	Error   *CrossDeviceError    `json:"error,omitempty"`
+}
+
+// SignReceiptProof 用目标端签名器签发回执来源证明。sign 必须返回
+// base64.RawURLEncoding 编码的签名文本，本方法只追加统一前缀。
+func (r AckExecutionReceipt) SignReceiptProof(operationID string, sign func([]byte) (string, error)) (string, error) {
+	if sign == nil {
+		return "", fmt.Errorf("%w: 未配置目标端签名器", ErrAckEvidence)
+	}
+	signature, err := sign([]byte(r.ProofPayload(operationID)))
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(signature) == "" {
+		return "", fmt.Errorf("%w: 目标端签名器返回空签名", ErrAckEvidence)
+	}
+	return CrossDeviceSignaturePrefix + signature, nil
 }
 
 type AckVisibility struct {
 	Surface      string
 	RenderDigest string
+	Revision     int64
 	Visible      bool
 	ObservedAt   time.Time
 }
@@ -140,10 +188,17 @@ func (r AckRecord) UIState() string {
 }
 
 type AckStageJournal struct {
-	db       *sql.DB
-	ownerKey string
-	mu       sync.Mutex
-	Now      func() time.Time
+	db                 *sql.DB
+	ownerKey           string
+	mu                 sync.Mutex
+	Now                func() time.Time
+	VerifyReceiptProof func(operationID string, receipt AckExecutionReceipt) error
+}
+
+func (j *AckStageJournal) SetReceiptProofVerifier(verifier func(operationID string, receipt AckExecutionReceipt) error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.VerifyReceiptProof = verifier
 }
 
 func NewAckStageJournal(ctx context.Context, db *sql.DB, ownerKey string) (*AckStageJournal, error) {
@@ -345,7 +400,18 @@ func (j *AckStageJournal) MarkExecuted(ctx context.Context, operationID string, 
 	if receipt.DeviceID != record.TargetDeviceID {
 		return AckRecord{}, fmt.Errorf("%w: receipt device=%s target=%s", ErrAckConflict, receipt.DeviceID, record.TargetDeviceID)
 	}
-	evidence := ackEvidenceSHA(AckExecuted, receipt.DeviceID, receipt.ReceiptID, receipt.Digest)
+	if receipt.Revision != 0 && receipt.Revision != record.Revision {
+		return AckRecord{}, fmt.Errorf("%w: receipt revision=%d accepted=%s", ErrAckConflict, receipt.Revision, strconv.FormatInt(record.Revision, 10))
+	}
+	if j.VerifyReceiptProof != nil {
+		if strings.TrimSpace(receipt.Proof) == "" || strings.TrimSpace(receipt.SessionID) == "" {
+			return AckRecord{}, fmt.Errorf("%w: 目标端回执缺少 session/proof", ErrAckEvidence)
+		}
+		if err := j.VerifyReceiptProof(operationID, receipt); err != nil {
+			return AckRecord{}, fmt.Errorf("%w: %w", ErrAckConflict, err)
+		}
+	}
+	evidence := ackEvidenceSHA(AckExecuted, receipt.DeviceID, receipt.SessionID, receipt.ReceiptID, strconv.FormatInt(receipt.Revision, 10), receipt.Digest)
 	if record.Stage == AckExecuted {
 		if record.ReceiptID != receipt.ReceiptID || record.ResultDigest != receipt.Digest {
 			return AckRecord{}, fmt.Errorf("%w: %s 执行回执重复但内容不同", ErrAckConflict, operationID)
@@ -384,7 +450,10 @@ func (j *AckStageJournal) MarkVerified(ctx context.Context, operationID string, 
 	if record.Stage == AckAccepted || record.Stage == AckDispatched {
 		return AckRecord{}, fmt.Errorf("%w: %s -> verified 缺少目标端执行回执", ErrAckStageSkipped, record.Stage)
 	}
-	evidence := ackEvidenceSHA(AckVerified, visibility.Surface, visibility.RenderDigest)
+	if visibility.Revision != 0 && visibility.Revision != record.Revision {
+		return AckRecord{}, fmt.Errorf("%w: visibility revision=%d accepted=%s", ErrAckConflict, visibility.Revision, strconv.FormatInt(record.Revision, 10))
+	}
+	evidence := ackEvidenceSHA(AckVerified, visibility.Surface, strconv.FormatInt(visibility.Revision, 10), visibility.RenderDigest)
 	if record.Stage == AckVerified {
 		if record.Surface != visibility.Surface || record.RenderDigest != visibility.RenderDigest {
 			return AckRecord{}, fmt.Errorf("%w: %s 可见性证明重复但内容不同", ErrAckConflict, operationID)

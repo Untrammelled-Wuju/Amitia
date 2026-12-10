@@ -71,7 +71,7 @@ export const SOURCE_GUARDS = [
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
       'Reason:    ReasonNoBuiltin,',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '工具派发必须区分无内置与其他失败，并按 invoked→receipted 推进回执'
   },
@@ -475,7 +475,10 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke:
+      dispatch.indexOf('r.openAttempt(ctx') >= 0 &&
+      dispatch.indexOf('r.openAttempt(ctx') < dispatch.indexOf('r.invoker.Invoke(') &&
+      text.slice(text.indexOf('func (r *Router) openAttempt(')).indexOf('r.receipts.Put(ctx, pending)') >= 0,
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }

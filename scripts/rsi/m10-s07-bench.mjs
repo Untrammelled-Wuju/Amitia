@@ -21,8 +21,8 @@ export const EVIDENCE_ROWS = [
   'fanout deliveries=20',
   'long task free=true',
   'slo flags all true=true',
-  'real plugins observed=4',
-  'real plugins blocked=5,10',
+  'real plugins observed=dynamic',
+  'real plugins blocked=computed from observed',
   'chrome profile=BLOCKED',
   'screenshot=BLOCKED'
 ]
@@ -65,8 +65,10 @@ export function validateBench(report) {
   }
   if (report.environment !== 'node-simulated') problems.push(`environment=${report.environment}`)
   if (report.browserEvidence?.profile !== 'blocked' || report.browserEvidence?.screenshot !== 'blocked') problems.push('browser profile/screenshot must be recorded as blocked')
+  const observed = report.realPlugins?.observed ?? 0
+  const expectedBlocked = [1, 3, 5, 10].filter((count) => count > observed)
   const blocked = report.realPlugins?.blocked ?? []
-  if (JSON.stringify(blocked) !== JSON.stringify([5, 10])) problems.push(`real plugin blocked=${JSON.stringify(blocked)}`)
+  if (JSON.stringify(blocked) !== JSON.stringify(expectedBlocked)) problems.push(`real plugin blocked=${JSON.stringify(blocked)}`)
   return problems
 }
 

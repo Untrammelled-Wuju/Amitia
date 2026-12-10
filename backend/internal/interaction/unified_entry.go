@@ -35,6 +35,21 @@ func ParseEntrySource(source string) EntrySource {
 	return s
 }
 
+// EntryTrust 是入口请求的可信来源分级，决定该输入能否创建用户目标或授权。
+// 取值与 internal/chat.SourceTrust 的 direct_user/quoted_text 对齐；interaction
+// 不能导入 chat（chat 依赖 interaction），故在此声明最小常量，由 cmd/server 映射到
+// chat.SourceTrust。只有 DirectUser 为 true 的来源才允许提交进化目标。
+type EntryTrust string
+
+const (
+	EntryTrustDirectUser EntryTrust = "direct_user"
+	EntryTrustPeerText   EntryTrust = "quoted_text"
+)
+
+func (t EntryTrust) DirectUser() bool {
+	return t == EntryTrustDirectUser
+}
+
 type BackpressureStatus string
 
 const (
@@ -159,6 +174,7 @@ type UnifiedEntryRequest struct {
 	ApprovalID               string             `json:"approvalId,omitempty"`
 	SessionID                string             `json:"sessionId,omitempty"`
 	IsInternal               bool               `json:"-"`
+	SourceTrust              string             `json:"-"`
 	SuppressReplyPersistence bool               `json:"-"`
 	ForceRegenerate          bool               `json:"-"`
 	ReservedInteractionID    string             `json:"-"`

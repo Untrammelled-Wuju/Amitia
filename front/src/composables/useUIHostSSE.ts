@@ -4,7 +4,8 @@ import { ElNotification, ElMessageBox } from "element-plus";
 import { resolveApiUrl } from "../runtime/runtime-adapter";
 import { createAuthenticatedFetchInit } from "../runtime/request-auth";
 import { isNavigationAllowed } from "../navigation/nav-whitelist";
-import { navigateAndConfirm } from "../ui-runtime/navigationCommand";
+import { normalizeHostAddress, performTargetedNavigation, UINavigationJournal } from "../ui-runtime/navigationSession";
+import { styleRevision } from "../ui-runtime/styleProfile";
 import { useChatStore } from "../stores/chat";
 import { useExtensionUIStore } from "../stores/extensionUI";
 import { browserClientPluginRuntime, type BrowserDeclarativeClientPackage } from "../ui-runtime/clientPluginRuntime";
@@ -42,6 +43,7 @@ const DEDUP_MAX_SIZE = 200;
 
 export function useUIHostSSE(connected?: Ref<boolean>) {
   const router = useRouter();
+  const navigationJournal = new UINavigationJournal(router);
   let abortController: AbortController | null = null;
   let connectionVersion = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -421,20 +423,36 @@ return null;
     if (!envelope || !envelope.payload) return;
     if (!shouldProcess(envelope)) return;
     const target = String(envelope.payload.target ?? "");
-    let route = "";
-    let failure = "";
-    try {
-      route = await navigateAndConfirm(router, target);
-    } catch (error) {
-      failure = originalErrorText(error);
-    }
+    const result = await performTargetedNavigation(
+      router,
+      {
+        requestId: envelope.requestId,
+        target,
+        address: normalizeHostAddress({ ...envelope, ...envelope.payload } as Record<string, unknown>),
+        localHost: { hostClientId, hostSessionId },
+        revision: styleRevision.value,
+      },
+      navigationJournal,
+    );
+    const route = result.status === "ignored" ? "" : result.route;
+    const failure = result.status === "failed"
+      ? result.error
+      : result.status === "ignored" ? "ui_navigate_ignored: command targets another host" : "";
     try {
       const path = "/api/extensions/ui/navigation-response";
       const url = await resolveApiUrl(path);
       const init = await createAuthenticatedFetchInit(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId: envelope.requestId, hostClientId: envelope.hostClientId, hostSessionId: envelope.hostSessionId, route, error: failure }),
+        body: JSON.stringify({
+          requestId: envelope.requestId,
+          hostClientId: envelope.hostClientId,
+          hostSessionId: envelope.hostSessionId,
+          route,
+          error: failure,
+          revision: result.revision,
+          restoredRoute: result.status === "failed" ? result.restoredRoute : undefined,
+        }),
       });
       const response = await fetch(url, init);
       if (!response.ok) throw new Error(`navigation response failed (${response.status}): ${await response.text()}`);

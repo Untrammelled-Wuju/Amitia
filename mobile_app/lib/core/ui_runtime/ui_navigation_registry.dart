@@ -287,12 +287,6 @@ abstract final class UINavigationRegistry {
     return null;
   }
 
-  static List<UINavigationItem> resolvePrimary(UIProviderSnapshot? snapshot) {
-    return resolve(snapshot)
-        .where((item) => item.placement == UINavigationPlacement.primary)
-        .toList(growable: false);
-  }
-
   static List<UINavigationItem> resolveMobile(UIProviderSnapshot? snapshot) {
     return resolve(snapshot)
         .where(

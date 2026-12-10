@@ -37,6 +37,7 @@ type MeshClientConfig struct {
 	TaskWorker         TaskWorkerIface
 	TLSConfig          *tls.Config
 	SignRequest        func(*http.Request, string) error
+	SignReceipt        func([]byte) (string, error)
 	ExecutionJournal   *executionjournal.Store
 	ExecutionGuard     RuntimeExecutionGuard
 	CapabilityExposure *CapabilityExposureStore
@@ -787,9 +788,9 @@ func (c *MeshClient) handleRuntimeInvoke(env *protocol.Envelope) {
 
 	go func() {
 		result, err := c.executeRuntimeInvoke(invoke)
+		code := "invoke_execution_failed"
+		retryable := invoke.Handler == "coordination.data"
 		if err != nil {
-			code := "invoke_execution_failed"
-			retryable := invoke.Handler == "coordination.data"
 			if errors.Is(err, executionjournal.ErrUncertain) {
 				code = "device_execution_unknown"
 				retryable = false
@@ -797,6 +798,12 @@ func (c *MeshClient) handleRuntimeInvoke(env *protocol.Envelope) {
 				code = ownedCode
 				retryable = false
 			}
+		}
+		if isCrossDeviceRuntimeInvoke(invoke) {
+			c.sendRuntimeResult(c.crossDeviceReceiptResult(invoke, result, err, code, retryable))
+			return
+		}
+		if err != nil {
 			c.sendRuntimeError(&protocol.RuntimeErrorPayload{
 				InvocationID:         invoke.InvocationID,
 				RuntimeSessionID:     invoke.RuntimeSessionID,

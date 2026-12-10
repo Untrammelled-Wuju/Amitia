@@ -415,6 +415,7 @@ func (s *AcquisitionService) acquireWithApproval(ctx context.Context, request Ac
 		result.UpdatedAt = time.Now()
 		// Persist the installed capability to the result for rollback
 		result.InstalledCapability = plan.InstalledCapability
+		result.Provisioning = plan.InstalledCapability.Provisioning
 
 		// Attempt rollback.
 		if rollbackErr := s.rollbackPlan(ctx, plan); rollbackErr != nil {
@@ -429,6 +430,7 @@ func (s *AcquisitionService) acquireWithApproval(ctx context.Context, request Ac
 
 	// Persist the installed capability to the result
 	result.InstalledCapability = plan.InstalledCapability
+	result.Provisioning = plan.InstalledCapability.Provisioning
 
 	// Step 7b: Verify executable state through the authoritative registry. For
 	// an explicit candidate request, success is candidate-scoped: another

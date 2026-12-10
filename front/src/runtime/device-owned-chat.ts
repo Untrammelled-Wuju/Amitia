@@ -5,6 +5,7 @@ import type { OwnedConversationOrigin } from "./device-owned-conversation-refere
 import { sameOwnedAuthority } from "./owned-speech-result";
 import { normalizeCitationSnapshot, type CitationSnapshotEntry } from "@/conversation/runtime/citationSnapshot";
 import { recordClientError } from "./client-error-tracker";
+import { parseOwnedChatExtensions, type RSIEvolutionReceipt } from "@/views/kernel/rsi-api";
 
 export interface OwnedExecutionScope {
   memoryRoleId?: string;
@@ -52,6 +53,7 @@ export interface OwnedChatResponse {
   deliveryId?: string;
   characterName?: string;
   characterAvatar?: string;
+  evolutionReceipt?: RSIEvolutionReceipt;
   postProcessingIssues?: Array<{
     stage: string;
     message: string;
@@ -91,6 +93,7 @@ export interface OwnedChatEvent {
   provider?: string;
   retryable?: boolean;
   data?: OwnedChatResponse;
+  extensions?: Record<string, unknown>;
   groupRoundId?: string;
   deliveryId?: string;
   childRequestId?: string;
@@ -352,6 +355,8 @@ export async function consumeOwnedChatStream(
         validateScope(event.data.executionScope, requestId);
         if (event.data.citationSnapshot != null && !Array.isArray(event.data.citationSnapshot)) throw new Error("引用快照格式无效");
         event.data.citationSnapshot = normalizeCitationSnapshot(event.data.citationSnapshot);
+        const extensions = parseOwnedChatExtensions(event.extensions);
+        if (extensions?.evolutionReceipt) event.data.evolutionReceipt = extensions.evolutionReceipt;
         if (transcription !== undefined || event.data.transcription !== undefined) {
           const text = event.data.transcription;
           if (typeof text !== "string" || !text.trim() || new TextEncoder().encode(text).byteLength > 65536 || event.data.userRevision !== 2 || (transcription !== undefined && text !== transcription)) throw new Error("语音转写结果与保存确认不一致");

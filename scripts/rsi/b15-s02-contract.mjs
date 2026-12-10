@@ -47,7 +47,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: EXPOSURE_FILE,
-    patterns: ['func (m *ToolExposureManager) GetModelTools('],
+    patterns: ['func (m *ToolExposureManager) GetModelToolsForTask('],
     why: '工具选择面以 ModelToolView 为对外契约，不经 CoreCapabilitySpec'
   },
   {

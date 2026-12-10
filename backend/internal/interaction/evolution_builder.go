@@ -232,10 +232,18 @@ func (w *EvolutionBuildWorkspace) SnapshotPluginCandidate(candidate EvolutionCan
 	if !exists || len(bytes.TrimSpace(manifest)) == 0 {
 		return nil, fmt.Errorf("%w: plugin 产物文件缺失或为空 %q", ErrEvolutionDomain, ref)
 	}
-	digest, err := evolutionArtifactDigest(candidate.TargetKind, ref, candidate.EntryPoint, manifest, func(name string) ([]byte, bool) {
-		data, ok := w.files[name]
-		return data, ok
-	})
+	dir := pathpkg.Dir(ref) + "/"
+	collected := make(map[string][]byte)
+	for name, data := range w.files {
+		if strings.HasPrefix(name, dir) {
+			collected[strings.TrimPrefix(name, dir)] = append([]byte(nil), data...)
+		}
+	}
+	entry, exists := collected[strings.TrimSpace(candidate.EntryPoint)]
+	if !exists || len(bytes.TrimSpace(entry)) == 0 {
+		return nil, fmt.Errorf("%w: plugin 入口文件缺失或为空 (%s)", ErrEvolutionDomain, candidate.EntryPoint)
+	}
+	digest, err := evolutionPluginArtifactDigest(manifest, entry, pluginExtraCandidateFiles(collected))
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +252,47 @@ func (w *EvolutionBuildWorkspace) SnapshotPluginCandidate(candidate EvolutionCan
 	}
 	snapshot := NewEvolutionBuildWorkspace()
 	snapshot.readonly = true
-	for _, name := range []string{ref, pathpkg.Join(pathpkg.Dir(ref), candidate.EntryPoint)} {
-		snapshot.files[name] = append([]byte(nil), w.files[name]...)
+	for name, data := range w.files {
+		if !strings.HasPrefix(name, dir) {
+			continue
+		}
+		snapshot.files[name] = append([]byte(nil), data...)
 		snapshot.order = append(snapshot.order, name)
 	}
 	return snapshot, nil
+}
+
+func pluginExtraCandidateFiles(files map[string][]byte) map[string][]byte {
+	extra := make(map[string][]byte)
+	for name, data := range files {
+		if name == "manifest.json" || name == candidatePluginEntryPoint {
+			continue
+		}
+		extra[name] = append([]byte(nil), data...)
+	}
+	return extra
+}
+
+const candidatePluginEntryPoint = "index.js"
+
+func evolutionPluginArtifactDigest(manifest, entry []byte, extra map[string][]byte) (string, error) {
+	if len(bytes.TrimSpace(manifest)) == 0 {
+		return "", fmt.Errorf("%w: plugin manifest 为空", ErrEvolutionDomain)
+	}
+	if len(bytes.TrimSpace(entry)) == 0 {
+		return "", fmt.Errorf("%w: plugin 入口为空", ErrEvolutionDomain)
+	}
+	envelope := struct {
+		Manifest []byte            `json:"manifest"`
+		Entry    []byte            `json:"entry"`
+		Files    map[string][]byte `json:"files,omitempty"`
+	}{Manifest: manifest, Entry: entry, Files: extra}
+	encoded, err := json.Marshal(envelope)
+	if err != nil {
+		return "", fmt.Errorf("%w: encode plugin artifact: %w", ErrEvolutionDomain, err)
+	}
+	sum := sha256.Sum256(encoded)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
 func skillArtifactDigest(artifactRef string, artifacts map[string][]byte) (string, error) {
@@ -363,12 +407,93 @@ func parseSkillCandidateFiles(raw string) (map[string][]byte, error) {
 	return files, nil
 }
 
+// ParseSkillCandidateFiles 解析并校验 skillFiles 的相对路径与大小上限。
+func ParseSkillCandidateFiles(raw string) (map[string][]byte, error) {
+	return parseSkillCandidateFiles(raw)
+}
+
+// ParsePluginCandidateFiles 解析并校验 pluginFiles 的相对路径与大小上限。
+// manifest.json 与 index.js 由专用候选字段承载，不得出现在 pluginFiles 中。
+func ParsePluginCandidateFiles(raw string) (map[string][]byte, error) {
+	return parsePluginCandidateFiles(raw)
+}
+
+func parsePluginCandidateFiles(raw string) (map[string][]byte, error) {
+	files := make(map[string][]byte)
+	seen := make(map[string]bool)
+	if strings.TrimSpace(raw) == "" {
+		return files, nil
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	token, err := decoder.Token()
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode plugin files: %w", ErrEvolutionDomain, err)
+	}
+	if token != json.Delim('{') {
+		return nil, fmt.Errorf("%w: plugin files must be an object", ErrEvolutionDomain)
+	}
+	total := 0
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%w: decode plugin file path: %w", ErrEvolutionDomain, err)
+		}
+		name, ok := token.(string)
+		if !ok || name == "" || name == "." || name != strings.TrimSpace(name) || pathpkg.Clean(name) != name || pathpkg.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") || strings.ContainsAny(name, "\\:\x00\r\n\t") {
+			return nil, fmt.Errorf("%w: invalid plugin file path %q", ErrEvolutionDomain, name)
+		}
+		if strings.EqualFold(name, "manifest.json") || strings.EqualFold(name, "index.js") {
+			return nil, fmt.Errorf("%w: plugin file path %q is reserved for the dedicated candidate field", ErrEvolutionDomain, name)
+		}
+		if seen[strings.ToLower(name)] {
+			return nil, fmt.Errorf("%w: duplicate plugin file path %q", ErrEvolutionDomain, name)
+		}
+		seen[strings.ToLower(name)] = true
+		var encoded json.RawMessage
+		if err := decoder.Decode(&encoded); err != nil {
+			return nil, fmt.Errorf("%w: decode plugin file %q: %w", ErrEvolutionDomain, name, err)
+		}
+		var content string
+		if string(encoded) == "null" {
+			return nil, fmt.Errorf("%w: plugin file %q must be text", ErrEvolutionDomain, name)
+		}
+		if err := json.Unmarshal(encoded, &content); err != nil {
+			return nil, fmt.Errorf("%w: decode plugin file %q: %w", ErrEvolutionDomain, name, err)
+		}
+		total += len(content)
+		if len(files) >= 63 || len(content) > 1<<20 || total > 8<<20 {
+			return nil, fmt.Errorf("%w: plugin files exceed size or count limits", ErrEvolutionDomain)
+		}
+		files[name] = []byte(content)
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, fmt.Errorf("%w: close plugin files object: %w", ErrEvolutionDomain, err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			err = fmt.Errorf("multiple JSON values")
+		}
+		return nil, fmt.Errorf("%w: trailing plugin files data: %w", ErrEvolutionDomain, err)
+	}
+	return files, nil
+}
+
 func evolutionBuildArtifact(kind string, proposal EvolutionProposal, snapshot CandidateSnapshot, hash string) (entryPoint string, contractVersion string, files map[string][]byte, mainPath string, err error) {
 	prefix := EvolutionBuildArtifactsPrefix + kind + "/" + strings.TrimPrefix(hash, EvolutionSnapshotHashPrefix)
 	files = make(map[string][]byte)
 	switch kind {
 	case EvolutionTargetKindStrategy:
-		if snapshot.Target == ToolRankingStrategyTarget {
+		schema, known := LookupStrategyTargetSchema(snapshot.Target)
+		if !known {
+			return "", "", nil, "", fmt.Errorf("%w: 策略目标 %q 未登记专属 schema，拒绝回落为通用检索策略", ErrEvolutionDomain, snapshot.Target)
+		}
+		payload := strategyPayloadWithoutMeta(snapshot.Payload)
+		switch schema.Kind {
+		case StrategySchemaKindToolRanking:
+			if err := ValidateStrategyPayloadAgainstSchema(schema, payload); err != nil {
+				return "", "", nil, "", err
+			}
 			spec, err := NewToolRankingCandidateConfig(snapshot, hash)
 			if err != nil {
 				return "", "", nil, "", err
@@ -380,32 +505,57 @@ func evolutionBuildArtifact(kind string, proposal EvolutionProposal, snapshot Ca
 			mainPath = prefix + ".json"
 			files[mainPath] = append(raw, '\n')
 			return "tool-ranking.json", ToolRankingContractVersion, files, mainPath, nil
+		case StrategySchemaKindRetrieval:
+			normalizedPayload, err := NormalizeStrategyPayload(schema, payload)
+			if err != nil {
+				return "", "", nil, "", err
+			}
+			vecW, err := strconv.ParseFloat(normalizedPayload["vectorWeight"], 64)
+			if err != nil {
+				return "", "", nil, "", fmt.Errorf("%w: parse vectorWeight: %v", ErrEvolutionDomain, err)
+			}
+			kwW, err := strconv.ParseFloat(normalizedPayload["keywordWeight"], 64)
+			if err != nil {
+				return "", "", nil, "", fmt.Errorf("%w: parse keywordWeight: %v", ErrEvolutionDomain, err)
+			}
+			recW, err := strconv.ParseFloat(normalizedPayload["recencyWeight"], 64)
+			if err != nil {
+				return "", "", nil, "", fmt.Errorf("%w: parse recencyWeight: %v", ErrEvolutionDomain, err)
+			}
+			topK, err := strconv.Atoi(normalizedPayload["topK"])
+			if err != nil {
+				return "", "", nil, "", fmt.Errorf("%w: parse topK: %v", ErrEvolutionDomain, err)
+			}
+			spec := StrategyCandidateConfig{
+				Target:          snapshot.Target,
+				Version:         snapshot.Revision,
+				ContractVersion: schema.ContractVersion,
+				VectorWeight:    vecW,
+				KeywordWeight:   kwW,
+				RecencyWeight:   recW,
+				TopK:            topK,
+				Spec:            evolutionSnapshotPayloadValue(snapshot.Payload, "spec"),
+				SnapshotHash:    hash,
+			}
+			if err := spec.Validate(); err != nil {
+				return "", "", nil, "", fmt.Errorf("%w: %v", ErrEvolutionDomain, err)
+			}
+			raw, marshalErr := json.Marshal(spec)
+			if marshalErr != nil {
+				return "", "", nil, "", fmt.Errorf("%w: 策略产物无法序列化: %v", ErrEvolutionDomain, marshalErr)
+			}
+			mainPath = prefix + ".json"
+			files[mainPath] = append(raw, '\n')
+			return "strategy.json", schema.ContractVersion, files, mainPath, nil
+		default:
+			raw, err := BuildStrategyTargetArtifact(schema, snapshot, hash)
+			if err != nil {
+				return "", "", nil, "", err
+			}
+			mainPath = prefix + ".json"
+			files[mainPath] = raw
+			return "strategy.json", schema.ContractVersion, files, mainPath, nil
 		}
-		vecW := parsePayloadFloat(snapshot.Payload, "vectorWeight", 0.5)
-		kwW := parsePayloadFloat(snapshot.Payload, "keywordWeight", 0.35)
-		recW := parsePayloadFloat(snapshot.Payload, "recencyWeight", 0.15)
-		topK := parsePayloadInt(snapshot.Payload, "topK", 8)
-		spec := StrategyCandidateConfig{
-			Target:          snapshot.Target,
-			Version:         snapshot.Revision,
-			ContractVersion: "strategy-v1",
-			VectorWeight:    vecW,
-			KeywordWeight:   kwW,
-			RecencyWeight:   recW,
-			TopK:            topK,
-			Spec:            evolutionSnapshotPayloadValue(snapshot.Payload, "spec"),
-			SnapshotHash:    hash,
-		}
-		if err := spec.Validate(); err != nil {
-			return "", "", nil, "", fmt.Errorf("%w: %v", ErrEvolutionDomain, err)
-		}
-		raw, marshalErr := json.Marshal(spec)
-		if marshalErr != nil {
-			return "", "", nil, "", fmt.Errorf("%w: 策略产物无法序列化: %v", ErrEvolutionDomain, marshalErr)
-		}
-		mainPath = prefix + ".json"
-		files[mainPath] = append(raw, '\n')
-		return "strategy.json", "strategy-v1", files, mainPath, nil
 	case EvolutionTargetKindSkill:
 		skillMD := strings.TrimSpace(evolutionSnapshotPayloadValue(snapshot.Payload, "skillMarkdown"))
 		if skillMD == "" {
@@ -462,6 +612,15 @@ func evolutionBuildArtifact(kind string, proposal EvolutionProposal, snapshot Ca
 		if entryCode == "" {
 			return "", "", nil, "", fmt.Errorf("%w: plugin 候选缺少入口源码", ErrEvolutionDomain)
 		}
+		pluginFiles, parseErr := ParsePluginCandidateFiles(snapshot.Payload["pluginFiles"])
+		if parseErr != nil {
+			return "", "", nil, "", parseErr
+		}
+		entries := make(map[string]bool, len(pluginFiles)+1)
+		entries["index.js"] = true
+		for name := range pluginFiles {
+			entries[name] = true
+		}
 		javascriptModules := 0
 		for _, module := range manifest.Modules {
 			if module.Runtime == nil || module.EffectiveType() == "data_only" {
@@ -470,7 +629,11 @@ func evolutionBuildArtifact(kind string, proposal EvolutionProposal, snapshot Ca
 			if module.EffectiveType() != "javascript" {
 				return "", "", nil, "", fmt.Errorf("%w: plugin 模块 %s 运行时 %q 不受当前候选源码支持", ErrEvolutionDomain, module.ID, module.Runtime.Adapter)
 			}
-			if module.Runtime.Entry != "index.js" {
+			entry := strings.TrimSpace(module.Runtime.Entry)
+			if entry == "" {
+				entry = "index.js"
+			}
+			if pathpkg.Clean(entry) != entry || !entries[entry] {
 				return "", "", nil, "", fmt.Errorf("%w: plugin 模块 %s 入口 %q 不在候选源码中", ErrEvolutionDomain, module.ID, module.Runtime.Entry)
 			}
 			javascriptModules++
@@ -481,6 +644,9 @@ func evolutionBuildArtifact(kind string, proposal EvolutionProposal, snapshot Ca
 		mainPath = prefix + "/manifest.json"
 		files[mainPath] = []byte(manifestRaw + "\n")
 		files[prefix+"/index.js"] = []byte(entryCode)
+		for name, content := range pluginFiles {
+			files[prefix+"/"+name] = content
+		}
 		return "index.js", "plugin-v1", files, mainPath, nil
 	default:
 		payload := map[string]any{
@@ -503,30 +669,6 @@ func evolutionBuildArtifact(kind string, proposal EvolutionProposal, snapshot Ca
 	}
 }
 
-func parsePayloadFloat(payload map[string]string, key string, fallback float64) float64 {
-	raw := strings.TrimSpace(evolutionSnapshotPayloadValue(payload, key))
-	if raw == "" {
-		return fallback
-	}
-	v, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return fallback
-	}
-	return v
-}
-
-func parsePayloadInt(payload map[string]string, key string, fallback int) int {
-	raw := strings.TrimSpace(evolutionSnapshotPayloadValue(payload, key))
-	if raw == "" {
-		return fallback
-	}
-	v, err := strconv.Atoi(raw)
-	if err != nil {
-		return fallback
-	}
-	return v
-}
-
 func ValidateCandidateArtifact(ws *EvolutionBuildWorkspace, cand EvolutionCandidate) error {
 	if ws == nil {
 		return fmt.Errorf("%w: 构建工作区为空", ErrEvolutionDomain)
@@ -540,10 +682,18 @@ func ValidateCandidateArtifact(ws *EvolutionBuildWorkspace, cand EvolutionCandid
 	}
 	var actualDigest string
 	var err error
-	if cand.TargetKind == EvolutionTargetKindSkill {
+	switch cand.TargetKind {
+	case EvolutionTargetKindSkill:
 		actualDigest, err = ws.SkillArtifactDigest(cand.ArtifactRef)
-	} else {
-		actualDigest, err = evolutionArtifactDigest(cand.TargetKind, cand.ArtifactRef, cand.EntryPoint, data, ws.Read)
+	case EvolutionTargetKindPlugin:
+		var entry []byte
+		var extra map[string][]byte
+		entry, extra, err = collectPluginCandidateFiles(ws, cand.ArtifactRef, cand.EntryPoint)
+		if err == nil {
+			actualDigest, err = evolutionPluginArtifactDigest(data, entry, extra)
+		}
+	default:
+		actualDigest, err = evolutionArtifactDigest(data)
 	}
 	if err != nil {
 		return err
@@ -554,25 +704,49 @@ func ValidateCandidateArtifact(ws *EvolutionBuildWorkspace, cand EvolutionCandid
 	return nil
 }
 
-func evolutionArtifactDigest(kind, artifactRef, entryPoint string, data []byte, read func(string) ([]byte, bool)) (string, error) {
-	if kind == EvolutionTargetKindPlugin {
-		if pathpkg.Base(artifactRef) != "manifest.json" || entryPoint != "index.js" {
-			return "", fmt.Errorf("%w: plugin 产物路径或入口无效", ErrEvolutionDomain)
+// pluginFilesUnderDir 把候选产物映射收敛到 artifactRef 所在目录的相对路径视图。
+func pluginFilesUnderDir(files map[string][]byte, artifactRef string) map[string][]byte {
+	prefix := pathpkg.Dir(artifactRef) + "/"
+	out := make(map[string][]byte)
+	for name, data := range files {
+		if !strings.HasPrefix(name, prefix) {
+			continue
 		}
-		entryRef := pathpkg.Join(pathpkg.Dir(artifactRef), entryPoint)
-		entry, ok := read(entryRef)
-		if !ok || len(bytes.TrimSpace(entry)) == 0 {
-			return "", fmt.Errorf("%w: plugin 入口文件缺失或为空 (%s)", ErrEvolutionDomain, entryRef)
-		}
-		encoded, err := json.Marshal(struct {
-			Manifest []byte `json:"manifest"`
-			Entry    []byte `json:"entry"`
-		}{Manifest: data, Entry: entry})
-		if err != nil {
-			return "", fmt.Errorf("%w: encode plugin artifact: %w", ErrEvolutionDomain, err)
-		}
-		data = encoded
+		out[strings.TrimPrefix(name, prefix)] = append([]byte(nil), data...)
 	}
+	return out
+}
+
+// collectPluginCandidateFiles 汇总插件候选目录下的入口与附加源码，用于摘要绑定。
+// 摘要必须覆盖 manifest、入口和全部附加文件，避免多文件产物被部分篡改。
+func collectPluginCandidateFiles(ws *EvolutionBuildWorkspace, artifactRef, entryPoint string) ([]byte, map[string][]byte, error) {
+	if ws == nil {
+		return nil, nil, fmt.Errorf("%w: 构建工作区为空", ErrEvolutionDomain)
+	}
+	if pathpkg.Base(artifactRef) != "manifest.json" || strings.TrimSpace(entryPoint) != candidatePluginEntryPoint {
+		return nil, nil, fmt.Errorf("%w: plugin 产物路径或入口无效", ErrEvolutionDomain)
+	}
+	entryRef := pathpkg.Join(pathpkg.Dir(artifactRef), candidatePluginEntryPoint)
+	entry, ok := ws.Read(entryRef)
+	if !ok || len(bytes.TrimSpace(entry)) == 0 {
+		return nil, nil, fmt.Errorf("%w: plugin 入口文件缺失或为空 (%s)", ErrEvolutionDomain, entryRef)
+	}
+	prefix := pathpkg.Dir(artifactRef) + "/"
+	files := make(map[string][]byte)
+	for _, name := range ws.Files() {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		data, ok := ws.Read(name)
+		if !ok {
+			continue
+		}
+		files[strings.TrimPrefix(name, prefix)] = append([]byte(nil), data...)
+	}
+	return entry, pluginExtraCandidateFiles(files), nil
+}
+
+func evolutionArtifactDigest(data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
@@ -621,13 +795,13 @@ func (b evolutionBuilderBase) build(proposal EvolutionProposal, snapshot Candida
 		return EvolutionCandidate{}, err
 	}
 	var digest string
-	if b.kind == EvolutionTargetKindSkill {
+	switch b.kind {
+	case EvolutionTargetKindSkill:
 		digest, err = skillArtifactDigest(mainPath, files)
-	} else {
-		digest, err = evolutionArtifactDigest(b.kind, mainPath, entryPoint, files[mainPath], func(path string) ([]byte, bool) {
-			data, ok := files[path]
-			return data, ok
-		})
+	case EvolutionTargetKindPlugin:
+		digest, err = evolutionPluginArtifactDigest(files[mainPath], files[pathpkg.Join(pathpkg.Dir(mainPath), entryPoint)], pluginExtraCandidateFiles(pluginFilesUnderDir(files, mainPath)))
+	default:
+		digest, err = evolutionArtifactDigest(files[mainPath])
 	}
 	if err != nil {
 		return EvolutionCandidate{}, err

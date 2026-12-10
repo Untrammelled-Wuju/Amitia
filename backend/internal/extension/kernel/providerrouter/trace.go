@@ -16,8 +16,12 @@ type Candidate = contract.Candidate
 type Rejection = contract.Rejection
 
 const (
-	GatePlacement = "placement"
-	GateTrust     = "trust"
+	GatePlacement  = "placement"
+	GateTrust      = "trust"
+	GateScope      = "scope"
+	GateHealth     = "health"
+	GateHostHealth = "host-health"
+	GateReadOnly   = "readOnly"
 )
 
 func defaultTraceID() string {

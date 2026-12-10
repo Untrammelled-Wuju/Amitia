@@ -31,6 +31,9 @@ func ApplyBaseline(db *gorm.DB) error {
 		if err := ensureTeamMemberOwnershipColumns(db); err != nil {
 			return err
 		}
+		if err := ensureEvolutionGoalLongTermColumns(db); err != nil {
+			return err
+		}
 		return ensureDesktopPetInstallationIndexes(db)
 	}
 	statements := splitSQLStatements(baselineSQL)
@@ -55,7 +58,37 @@ func ApplyBaseline(db *gorm.DB) error {
 	if err := ensureDesktopPetInstallationOperationColumns(db); err != nil {
 		return err
 	}
-	return ensureTeamMemberOwnershipColumns(db)
+	if err := ensureTeamMemberOwnershipColumns(db); err != nil {
+		return err
+	}
+	return ensureEvolutionGoalLongTermColumns(db)
+}
+
+func ensureEvolutionGoalLongTermColumns(db *gorm.DB) error {
+	columns := []struct {
+		table string
+		name  string
+		ddl   string
+	}{
+		{table: "rsi_evolution_goals", name: "long_term", ddl: "ALTER TABLE rsi_evolution_goals ADD COLUMN long_term numeric NOT NULL DEFAULT false"},
+		{table: "rsi_evolution_goals", name: "current_round", ddl: "ALTER TABLE rsi_evolution_goals ADD COLUMN current_round integer NOT NULL DEFAULT 0"},
+		{table: "rsi_evolution_goals", name: "cooldown_until", ddl: "ALTER TABLE rsi_evolution_goals ADD COLUMN cooldown_until datetime"},
+	}
+	for _, column := range columns {
+		if !db.Migrator().HasTable(column.table) || db.Migrator().HasColumn(column.table, column.name) {
+			continue
+		}
+		if err := db.Exec(column.ddl).Error; err != nil {
+			return fmt.Errorf("add %s column %s: %w", column.table, column.name, err)
+		}
+	}
+	if !db.Migrator().HasTable("rsi_evolution_goals") {
+		return nil
+	}
+	if err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_rsi_evolution_goals_long_term_cooldown ON rsi_evolution_goals(long_term, cooldown_until)`).Error; err != nil {
+		return fmt.Errorf("create evolution goal long term index: %w", err)
+	}
+	return nil
 }
 
 func ensureTeamMemberOwnershipColumns(db *gorm.DB) error {

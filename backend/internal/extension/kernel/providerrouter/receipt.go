@@ -42,6 +42,18 @@ const ReceiptSchema = `CREATE TABLE IF NOT EXISTS kernel_provider_receipts (
 	updated_at TEXT NOT NULL,
 	PRIMARY KEY(scope_key,idempotency_key,attempt))`
 
+// receiptFingerprintSchema 是回执主表的伴随表：只增不改，用于持久化每次 attempt 的
+// 请求指纹（service/contractHash/scope/input）。采用新表而不是 ALTER 既有主表，
+// 避免对已部署库做列迁移；旧库首次构造存储时自动建表。
+const receiptFingerprintSchema = `CREATE TABLE IF NOT EXISTS kernel_provider_attempt_fingerprints (
+	scope_key TEXT NOT NULL,
+	idempotency_key TEXT NOT NULL,
+	attempt INTEGER NOT NULL,
+	service_id TEXT NOT NULL,
+	contract_hash TEXT NOT NULL,
+	input_digest TEXT NOT NULL,
+	PRIMARY KEY(scope_key,idempotency_key,attempt))`
+
 type ReceiptStore interface {
 	Put(ctx context.Context, receipt Receipt) error
 
@@ -231,6 +243,9 @@ func NewSQLiteReceiptStore(db *sql.DB) (*SQLiteReceiptStore, error) {
 	if _, err := db.ExecContext(context.Background(), ReceiptSchema); err != nil {
 		return nil, fmt.Errorf("providerrouter: 初始化回执表 kernel_provider_receipts 失败: %w", err)
 	}
+	if _, err := db.ExecContext(context.Background(), receiptFingerprintSchema); err != nil {
+		return nil, fmt.Errorf("providerrouter: 初始化回执指纹表 kernel_provider_attempt_fingerprints 失败: %w", err)
+	}
 	return &SQLiteReceiptStore{db: db, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
@@ -258,6 +273,12 @@ func (s *SQLiteReceiptStore) Put(ctx context.Context, receipt Receipt) error {
 		}
 		return fmt.Errorf("providerrouter: 写入回执失败 scope=%q key=%q attempt=%d: %w", receipt.ScopeKey, receipt.IdempotencyKey, receipt.Attempt, err)
 	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO kernel_provider_attempt_fingerprints(scope_key,idempotency_key,attempt,service_id,contract_hash,input_digest) VALUES(?,?,?,?,?,?)`,
+		strings.TrimSpace(receipt.ScopeKey), strings.TrimSpace(receipt.IdempotencyKey), receipt.Attempt,
+		strings.TrimSpace(receipt.ServiceID), strings.TrimSpace(receipt.ContractHash), strings.TrimSpace(receipt.InputDigest)); err != nil {
+		return fmt.Errorf("providerrouter: 写入回执指纹失败 scope=%q key=%q attempt=%d: %w", receipt.ScopeKey, receipt.IdempotencyKey, receipt.Attempt, err)
+	}
 	return nil
 }
 
@@ -266,7 +287,11 @@ func (s *SQLiteReceiptStore) Get(ctx context.Context, scopeKey, idempotencyKey s
 		return Receipt{}, false, err
 	}
 	row := s.db.QueryRowContext(ctx,
-		`SELECT scope_key,idempotency_key,attempt,invocation_id,service_id,provider_id,state,output,receipt,created_at,updated_at FROM kernel_provider_receipts WHERE scope_key=? AND idempotency_key=? AND attempt=?`,
+		`SELECT r.scope_key,r.idempotency_key,r.attempt,r.invocation_id,r.service_id,r.provider_id,r.state,r.output,r.receipt,r.created_at,r.updated_at,f.contract_hash,f.input_digest
+FROM kernel_provider_receipts r
+LEFT JOIN kernel_provider_attempt_fingerprints f
+ON f.scope_key=r.scope_key AND f.idempotency_key=r.idempotency_key AND f.attempt=r.attempt
+WHERE r.scope_key=? AND r.idempotency_key=? AND r.attempt=?`,
 		strings.TrimSpace(scopeKey), strings.TrimSpace(idempotencyKey), attempt)
 	receipt, err := scanReceipt(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -283,7 +308,11 @@ func (s *SQLiteReceiptStore) Latest(ctx context.Context, scopeKey, idempotencyKe
 		return Receipt{}, false, err
 	}
 	row := s.db.QueryRowContext(ctx,
-		`SELECT scope_key,idempotency_key,attempt,invocation_id,service_id,provider_id,state,output,receipt,created_at,updated_at FROM kernel_provider_receipts WHERE scope_key=? AND idempotency_key=? ORDER BY attempt DESC LIMIT 1`,
+		`SELECT r.scope_key,r.idempotency_key,r.attempt,r.invocation_id,r.service_id,r.provider_id,r.state,r.output,r.receipt,r.created_at,r.updated_at,f.contract_hash,f.input_digest
+FROM kernel_provider_receipts r
+LEFT JOIN kernel_provider_attempt_fingerprints f
+ON f.scope_key=r.scope_key AND f.idempotency_key=r.idempotency_key AND f.attempt=r.attempt
+WHERE r.scope_key=? AND r.idempotency_key=? ORDER BY r.attempt DESC LIMIT 1`,
 		strings.TrimSpace(scopeKey), strings.TrimSpace(idempotencyKey))
 	receipt, err := scanReceipt(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -336,20 +365,25 @@ type receiptScanner interface {
 
 func scanReceipt(scanner receiptScanner) (Receipt, error) {
 	var (
-		receipt   Receipt
-		state     string
-		output    []byte
-		evidence  []byte
-		createdAt string
-		updatedAt string
+		receipt      Receipt
+		state        string
+		output       []byte
+		evidence     []byte
+		createdAt    string
+		updatedAt    string
+		contractHash sql.NullString
+		inputDigest  sql.NullString
 	)
 	if err := scanner.Scan(
 		&receipt.ScopeKey, &receipt.IdempotencyKey, &receipt.Attempt,
 		&receipt.InvocationID, &receipt.ServiceID, &receipt.ProviderID,
 		&state, &output, &evidence, &createdAt, &updatedAt,
+		&contractHash, &inputDigest,
 	); err != nil {
 		return Receipt{}, err
 	}
+	receipt.ContractHash = contractHash.String
+	receipt.InputDigest = inputDigest.String
 	receipt.State = ReceiptState(state)
 	if !receipt.State.Valid() {
 		return Receipt{}, fmt.Errorf("%w: state=%q 非法", ErrReceiptInvalid, state)

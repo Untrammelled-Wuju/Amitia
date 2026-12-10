@@ -98,6 +98,8 @@ type ResourceLimits struct {
 	MaxQueueDepth      int
 	MaxConcurrentCalls int
 	MaxExecutionTime   time.Duration
+	MaxEventsPerSecond float64
+	MaxEventBurst      int
 }
 
 type RuntimeIdentity struct {
@@ -141,6 +143,9 @@ type InvocationRequest struct {
 	Operation    string
 	Input        []byte
 	Generation   int64
+	// Foreground 标记该调用来自前台聊天/实时语音等交互路径；准入排队时
+	// 前台调用优先，后台调用在前台占用期间让行。
+	Foreground bool
 }
 
 type InvocationResult struct {
@@ -150,6 +155,26 @@ type InvocationResult struct {
 	Error        error
 	Duration     time.Duration
 }
+
+// ExternalInvocationRequest 描述一次由适配器直连运行时宿主执行的外部调用
+// （当前为 JavaScript/PluginJS 工具主调用路径）。它必须经过与 Invoke 相同的
+// 统一准入链：有界队列、事件速率、实例并发闸门、熔断、代际校验与执行时限；
+// 匹配不到受管实例时按 fail-closed 拒绝，不再无准入直通。
+type ExternalInvocationRequest struct {
+	DefinitionID DefinitionID
+	ExtensionID  string
+	ModuleID     string
+	InvocationID string
+	Operation    string
+	Generation   int64
+	Deadline     time.Time
+	// Foreground 标记该调用来自前台聊天/交互会话；队列优先级与后台让行按它生效。
+	Foreground bool
+}
+
+// ExternalInvocationFunc 在准入通过后执行真实调用；收到的 ctx 已带执行期限
+// 与取消语义，返回值按 InvocationResult 记账（失败会计入熔断）。
+type ExternalInvocationFunc func(ctx context.Context) InvocationResult
 
 type HealthReport struct {
 	Status    HealthStatus
@@ -162,6 +187,12 @@ type ReconcileRequest struct {
 	DefinitionID DefinitionID
 	Desired      DesiredState
 	Spec         InstanceSpec
+	// Foreground 标记该激活来自前台交互路径，用于 reserveHost 的有界宽限。
+	// 当前生产装配中没有可靠的“用户此刻正在交互”信号源（插件激活发生在
+	// enablement/container 装配链，调用方拿不到会话前台状态），因此本字段在
+	// 非测试代码中保持 false；默认行为不变（无宽限、池满即拒绝），属于
+	// fail-safe。后续若接入会话前台状态，应只在真实交互激活处置 true。
+	Foreground bool
 }
 
 type ReconcileResult struct {
@@ -202,6 +233,8 @@ type RuntimeHealthSnapshot struct {
 	Circuit     CircuitState
 	Actual      ActualState
 	Quarantined bool
+	ActiveCalls int32
+	Limits      ResourceLimits
 }
 
 type ManagedRuntime interface {
@@ -230,6 +263,10 @@ type Supervisor interface {
 	Restart(ctx context.Context, instanceID string) error
 	Snapshot(ctx context.Context, defID DefinitionID) StateSnapshot
 	GetInstance(ctx context.Context, instanceID string) (InstanceSnapshot, error)
+	TrackExternalCall(ctx context.Context, extensionID string, moduleID string) (release func(), ok bool)
+	// InvokeExternal 让直连运行时宿主的外部调用（JavaScript/PluginJS 主调用）
+	// 复用统一三级准入；未匹配到受管实例或准入拒绝时返回失败结果，不直通。
+	InvokeExternal(ctx context.Context, request ExternalInvocationRequest, invoke ExternalInvocationFunc) InvocationResult
 }
 
 type instanceEntry struct {
@@ -241,6 +278,7 @@ type instanceEntry struct {
 	circuit     CircuitState
 	startedAt   *time.Time
 	stoppedAt   *time.Time
+	lastActive  *time.Time
 	restarts    int
 	limits      ResourceLimits
 	spec        InstanceSpec
@@ -249,4 +287,15 @@ type instanceEntry struct {
 	lastError   string
 	consecFails int
 	activeCalls int32
+	// gate 是该实例的并发调用闸门；nil 表示未配置并发上限。
+	gate chan struct{}
+}
+
+// Stats 中 Instances 只计未停止宿主，Registered 含已停止的可诊断条目。
+type Stats struct {
+	Definitions int
+	Instances   int
+	Registered  int
+	Ready       int
+	ActiveCalls int32
 }

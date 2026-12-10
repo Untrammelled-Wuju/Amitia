@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 )
@@ -31,6 +32,11 @@ type CandidateSpec struct {
 	Description string
 	Write       bool
 	Root        string
+
+	// Scope is the experiment/workspace isolation dimension. Empty means the
+	// unscoped production-facing namespace; non-empty scopes keep candidates of
+	// different experiments from colliding or seeing each other's identities.
+	Scope string
 }
 
 type CandidatePlugin struct {
@@ -42,6 +48,7 @@ type CandidatePlugin struct {
 }
 
 type CandidateCatalog struct {
+	mu        sync.RWMutex
 	registry  *capability.ProviderRegistry
 	plugins   map[string]*CandidatePlugin
 	receipts  map[string]int
@@ -56,8 +63,16 @@ func NewCandidateCatalog() *CandidateCatalog {
 	}
 }
 
+func candidateScopeSuffix(scope string) string {
+	scope = strings.TrimSpace(scope)
+	if scope == "" {
+		return ""
+	}
+	return "#" + scope
+}
+
 func candidateKey(spec CandidateSpec) string {
-	return spec.Namespace + "." + spec.Name + "@" + spec.Version
+	return spec.Namespace + "." + spec.Name + "@" + spec.Version + candidateScopeSuffix(spec.Scope)
 }
 
 func buildCandidateManifest(spec CandidateSpec) ([]byte, error) {
@@ -67,6 +82,7 @@ func buildCandidateManifest(spec CandidateSpec) ([]byte, error) {
 			"namespace": spec.Namespace,
 			"name":      spec.Name,
 			"version":   spec.Version,
+			"scope":     spec.Scope,
 		},
 		"permissions":  []string{"fs.read"},
 		"hostAccess":   []string{},
@@ -94,6 +110,8 @@ func (c *CandidateCatalog) Register(ctx context.Context, spec CandidateSpec) (Ca
 	if spec.Write {
 		return CandidatePlugin{}, fmt.Errorf("%w: candidate spec requests write access", ErrCandidateReadOnly)
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	key := candidateKey(spec)
 	if _, exists := c.plugins[key]; exists {
 		return CandidatePlugin{}, fmt.Errorf("%w: key=%s", ErrCandidateDuplicate, key)
@@ -124,34 +142,35 @@ func (c *CandidateCatalog) Register(ctx context.Context, spec CandidateSpec) (Ca
 	if sealed.Signed || sealed.Registered || sealed.Published {
 		return CandidatePlugin{}, fmt.Errorf("%w: candidate must stay unsigned until approved", ErrCandidateInvalid)
 	}
-	providerID := capability.ParseProviderID(spec.Namespace + "." + spec.Name)
+	scopeSuffix := candidateScopeSuffix(spec.Scope)
+	providerID := capability.ParseProviderID(spec.Namespace + "." + spec.Name + scopeSuffix)
 	capabilityID := capability.ParseCapabilityID(spec.Capability)
 	definition := capability.CapabilityProviderDefinition{
 		ID:           providerID,
 		CapabilityID: capabilityID,
 		Kind:         capability.ProviderKindExtension,
 		Placement:    capability.ProviderPlacementCore,
-		ExtensionID:  spec.Namespace + "." + spec.Name,
+		ExtensionID:  spec.Namespace + "." + spec.Name + scopeSuffix,
 		RoutingMode:  capability.RoutingModeProviderPreferred,
 		Runtime: capability.RuntimeBinding{
 			RuntimeType: capability.RuntimeTypePluginService,
-			RuntimeID:   "candidate-" + spec.Name,
-			HandlerName: spec.Namespace + "." + spec.Name + ".read",
+			RuntimeID:   "candidate-" + spec.Name + scopeSuffix,
+			HandlerName: spec.Namespace + "." + spec.Name + scopeSuffix + ".read",
 		},
-		Metadata: map[string]interface{}{"candidate": true, "readOnly": true},
+		Metadata: map[string]interface{}{"candidate": true, "readOnly": true, "scope": spec.Scope},
 	}
 	if err := c.registry.RegisterDefinition(definition); err != nil {
 		return CandidatePlugin{}, err
 	}
 	instance := capability.CapabilityProviderInstance{
-		ID:           capability.ParseProviderInstanceID(spec.Namespace + "." + spec.Name + "@" + spec.Version),
+		ID:           capability.ParseProviderInstanceID(candidateKey(spec)),
 		ProviderID:   providerID,
 		CapabilityID: capabilityID,
 		Placement:    capability.ProviderPlacementCore,
-		ExtensionID:  spec.Namespace + "." + spec.Name,
+		ExtensionID:  spec.Namespace + "." + spec.Name + scopeSuffix,
 		Health:       capability.HealthReady,
 		Availability: capability.ProviderAvailabilityAvailable,
-		Metadata:     map[string]interface{}{"candidate": true},
+		Metadata:     map[string]interface{}{"candidate": true, "scope": spec.Scope},
 	}
 	if err := c.registry.RegisterInstance(instance); err != nil {
 		return CandidatePlugin{}, err
@@ -171,6 +190,8 @@ func (c *CandidateCatalog) Discover(capabilityID string) []CandidatePlugin {
 	if c == nil {
 		return nil
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	definitions := c.registry.ListByCapability(capability.ParseCapabilityID(strings.TrimSpace(capabilityID)))
 	found := make([]CandidatePlugin, 0, len(definitions))
 	for _, definition := range definitions {
@@ -207,8 +228,10 @@ func (c *CandidateCatalog) Invoke(ctx context.Context, capabilityID, input strin
 	if strings.Contains(lowered, "write:") || strings.Contains(lowered, "delete:") {
 		return "", "", fmt.Errorf("%w: key=%s", ErrCandidateReadOnly, plugin.Key)
 	}
+	c.mu.Lock()
 	c.receipts[plugin.Key]++
 	receipt := fmt.Sprintf("receipt:%s:%d", plugin.Key, c.receipts[plugin.Key])
+	c.mu.Unlock()
 	return string(plugin.Manifest), receipt, nil
 }
 
@@ -226,5 +249,7 @@ func (c *CandidateCatalog) Receipts(key string) int {
 	if c == nil {
 		return 0
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return c.receipts[key]
 }

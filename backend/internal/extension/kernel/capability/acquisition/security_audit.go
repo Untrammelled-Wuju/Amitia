@@ -51,12 +51,12 @@ type ManifestAuditInput struct {
 var auditVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 var allowedPermissions = map[string]bool{
-	"memory.read":   true,
-	"memory.write":  true,
-	"fs.read":       true,
-	"fs.write":      true,
-	"net.http":      true,
-	"notification":  true,
+	"memory.read":  true,
+	"memory.write": true,
+	"fs.read":      true,
+	"fs.write":     true,
+	"net.http":     true,
+	"notification": true,
 }
 
 var allowedLicenses = map[string]bool{

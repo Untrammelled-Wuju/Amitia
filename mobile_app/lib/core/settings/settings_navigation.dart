@@ -23,13 +23,18 @@ List<SettingsCategory> buildSettingsCategories({
     id: 'ai',
     icon: Icons.psychology_outlined,
     group: SettingGroup(
-      title: 'AI 与对话',
+      title: 'AI 与安全',
       items: [
         SettingItem(
           title: '模型设置',
           icon: Icons.psychology_outlined,
           value: modelSummary,
           route: AppRoutes.settingsModels,
+        ),
+        SettingItem(
+          title: '安全设置',
+          icon: Icons.security_outlined,
+          route: AppRoutes.settingsSafety,
         ),
         SettingItem(
           title: '进化中心',
@@ -73,12 +78,22 @@ List<SettingsCategory> buildSettingsCategories({
     id: 'privacy',
     icon: Icons.shield_outlined,
     group: SettingGroup(
-      title: '隐私',
+      title: '数据与隐私',
       items: [
+        SettingItem(
+          title: '备份与恢复',
+          icon: Icons.backup_outlined,
+          route: AppRoutes.settingsBackup,
+        ),
         SettingItem(
           title: '存储管理',
           icon: Icons.storage_outlined,
           route: AppRoutes.settingsStorage,
+        ),
+        SettingItem(
+          title: '聊天导入',
+          icon: Icons.file_upload_outlined,
+          route: AppRoutes.chatImport,
         ),
         SettingItem(
           title: '归档对话',
@@ -86,14 +101,9 @@ List<SettingsCategory> buildSettingsCategories({
           route: AppRoutes.chatLogs,
         ),
         SettingItem(
-          title: '备份与恢复',
-          icon: Icons.backup_outlined,
-          route: AppRoutes.settingsBackup,
-        ),
-        SettingItem(
-          title: '安全设置',
-          icon: Icons.security_outlined,
-          route: AppRoutes.settingsSafety,
+          title: '隐私扫描',
+          icon: Icons.privacy_tip_outlined,
+          route: AppRoutes.settingsPrivacyScan,
         ),
         SettingItem(
           title: '隐私说明',
@@ -105,30 +115,15 @@ List<SettingsCategory> buildSettingsCategories({
           icon: Icons.description_outlined,
           route: AppRoutes.settingsUserAgreement,
         ),
-        SettingItem(
-          title: '隐私扫描',
-          icon: Icons.privacy_tip_outlined,
-          route: AppRoutes.settingsPrivacyScan,
-        ),
       ],
     ),
   ),
   SettingsCategory(
     id: 'devices',
-    icon: Icons.devices_outlined,
+    icon: Icons.tune_outlined,
     group: SettingGroup(
-      title: '设备与运行',
+      title: '运行与权限',
       items: [
-        SettingItem(
-          title: '运行模式',
-          icon: Icons.devices_outlined,
-          route: AppRoutes.settingsDevices,
-        ),
-        SettingItem(
-          title: '部署配置',
-          icon: Icons.cloud_upload_outlined,
-          route: AppRoutes.settingsDeployment,
-        ),
         SettingItem(
           title: '系统权限',
           icon: Icons.lock_outlined,
@@ -147,6 +142,11 @@ List<SettingsCategory> buildSettingsCategories({
             route: AppRoutes.settingsVirtualDisplay,
           ),
         SettingItem(
+          title: '运行环境',
+          icon: Icons.terminal,
+          route: AppRoutes.settingsRuntime,
+        ),
+        SettingItem(
           title: '运行概览',
           icon: Icons.monitor_heart_outlined,
           route: AppRoutes.settingsOverview,
@@ -157,9 +157,9 @@ List<SettingsCategory> buildSettingsCategories({
           route: AppRoutes.settingsData,
         ),
         SettingItem(
-          title: '运行环境',
-          icon: Icons.terminal,
-          route: AppRoutes.settingsRuntime,
+          title: '长期运行维护',
+          icon: Icons.autorenew_outlined,
+          route: AppRoutes.settingsLongRunning,
         ),
       ],
     ),
@@ -168,37 +168,12 @@ List<SettingsCategory> buildSettingsCategories({
     id: 'maintenance',
     icon: Icons.build_outlined,
     group: SettingGroup(
-      title: '维护与高级工具',
+      title: '诊断与高级',
       items: [
-        SettingItem(
-          title: '界面提供者',
-          icon: Icons.dashboard_customize_outlined,
-          route: AppRoutes.settingsUIProviders,
-        ),
         SettingItem(
           title: '维护诊断',
           icon: Icons.build_circle_outlined,
           route: AppRoutes.settingsMaintenance,
-        ),
-        SettingItem(
-          title: '问题反馈',
-          icon: Icons.feedback_outlined,
-          route: AppRoutes.settingsUserFeedback,
-        ),
-        SettingItem(
-          title: '文件浏览',
-          icon: Icons.folder_outlined,
-          route: AppRoutes.toolboxFileBrowser,
-        ),
-        SettingItem(
-          title: '工作区',
-          icon: Icons.work_outline,
-          route: AppRoutes.toolboxWorkspace,
-        ),
-        SettingItem(
-          title: '任务日志',
-          icon: Icons.task_alt,
-          route: AppRoutes.toolboxTaskLog,
         ),
         SettingItem(
           title: '运行日志',
@@ -206,9 +181,19 @@ List<SettingsCategory> buildSettingsCategories({
           route: AppRoutes.toolboxLog,
         ),
         SettingItem(
+          title: '任务日志',
+          icon: Icons.task_alt,
+          route: AppRoutes.toolboxTaskLog,
+        ),
+        SettingItem(
           title: 'Prompt Trace',
           icon: Icons.code,
           route: AppRoutes.toolboxPromptTrace,
+        ),
+        SettingItem(
+          title: 'BDI 决策可视化',
+          icon: Icons.account_tree_outlined,
+          route: AppRoutes.settingsDecisionViz,
         ),
         SettingItem(
           title: 'Runtime 状态',
@@ -224,6 +209,21 @@ List<SettingsCategory> buildSettingsCategories({
           title: '设备状态',
           icon: Icons.devices,
           route: AppRoutes.toolboxDeviceStatus,
+        ),
+        SettingItem(
+          title: '工作区',
+          icon: Icons.work_outline,
+          route: AppRoutes.toolboxWorkspace,
+        ),
+        SettingItem(
+          title: '文件浏览',
+          icon: Icons.folder_outlined,
+          route: AppRoutes.toolboxFileBrowser,
+        ),
+        SettingItem(
+          title: '界面提供者',
+          icon: Icons.dashboard_customize_outlined,
+          route: AppRoutes.settingsUIProviders,
         ),
         SettingItem(
           title: '高级系统',
@@ -248,8 +248,13 @@ List<SettingsCategory> buildSettingsCategories({
     id: 'about',
     icon: Icons.info_outline,
     group: SettingGroup(
-      title: '关于',
+      title: '支持与关于',
       items: [
+        SettingItem(
+          title: '问题反馈',
+          icon: Icons.feedback_outlined,
+          route: AppRoutes.settingsUserFeedback,
+        ),
         SettingItem(
           title: '版本与更新',
           icon: Icons.system_update_outlined,

@@ -179,11 +179,46 @@ func (r *ownedChatIngress) ExecuteEntry(ctx context.Context, req *interaction.Un
 				userMessageID = last.ID
 			}
 		}
-		if err := r.services.RSIRuntime.observeChatTurn(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID, ThreadID: continuityID}, response.RequestID, response.TurnID, userMessageID, response.ExecutionID, req.Message, response.Text, nil, !req.IsInternal && response.Saved); err != nil {
-			return result, fmt.Errorf("回复已保存，反思同步失败: %w", err)
+		entryTrust := ownedIngressSourceTrust(req)
+		receipt, observeErr := r.services.RSIRuntime.observeChatTurnWithReceipt(ctx, interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID, ThreadID: continuityID, Source: string(entryTrust)}, response.RequestID, response.TurnID, userMessageID, response.ExecutionID, req.Message, response.Text, nil, ownedIngressObservesDirectUser(req, response.Saved))
+		if observeErr != nil {
+			return result, fmt.Errorf("回复已保存，反思同步失败: %w", observeErr)
 		}
+		applyOwnedIngressEvolutionReceipt(result, receipt)
 	}
 	return result, nil
+}
+
+// ownedIngressSourceTrust 返回入口请求的可信来源分级。
+// 绑定渠道入口由 inbound 处理器显式标记为 quoted_text；缺失标记的既有直连入口
+// 保持历史语义，按直接用户处理。
+func ownedIngressSourceTrust(req *interaction.UnifiedEntryRequest) interaction.EntryTrust {
+	if req == nil {
+		return interaction.EntryTrustPeerText
+	}
+	trust := interaction.EntryTrust(strings.TrimSpace(req.SourceTrust))
+	if trust == "" {
+		return interaction.EntryTrustDirectUser
+	}
+	return trust
+}
+
+// ownedIngressObservesDirectUser 判定本轮观察是否代表用户直接输入。
+// 内部调用与未保存回复不提交目标；引用文本等非直接来源一律不得创建用户目标。
+func ownedIngressObservesDirectUser(req *interaction.UnifiedEntryRequest, saved bool) bool {
+	return !req.IsInternal && saved && ownedIngressSourceTrust(req).DirectUser()
+}
+
+// applyOwnedIngressEvolutionReceipt 把结构化进化回执写入 ingress 响应扩展字段。
+// 回执只在真实提交了目标时出现（GoalID 非空），普通聊天不新增字段。
+func applyOwnedIngressEvolutionReceipt(result *interaction.OrchestrationResult, receipt EvolutionIngressReceipt) {
+	if result == nil || strings.TrimSpace(receipt.GoalID) == "" {
+		return
+	}
+	if result.Extensions == nil {
+		result.Extensions = map[string]any{}
+	}
+	result.Extensions["evolutionReceipt"] = receipt
 }
 
 func (r *ownedChatIngress) CancelEntryScope(scope interaction.InteractionScope) int {

@@ -32,11 +32,11 @@ export const SOURCE_GUARDS = [
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
       'pending := Receipt{',
       'State:          ReceiptInvoked,',
       'invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '派发必须按 invoked 回执落库 → 调用 invoker → 前进 receipted 的顺序推进'
   },
@@ -362,7 +362,7 @@ func TestB08RouterProbe(t *testing.T) {
 	invokedRouter := b08Router(t, []plugincontract.ServiceDescriptor{provider}, invokedInvoker, invokedStore)
 	_, invokedErr := invokedRouter.Dispatch(ctx, b08Dispatch(provider.ContractHash, "idem-invoked"))
 	fmt.Printf("b08-s04 case=replay-invoked reason=%s sentinel=%t invokerCalls=%d\\n",
-		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrUnknown), invokedInvoker.calls)
+		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrIdempotencyConflict), invokedInvoker.calls)
 
 	receiptedInvoker := &b08Invoker{}
 	receiptedRouter := b08Router(t, []plugincontract.ServiceDescriptor{provider}, receiptedInvoker, nil)
@@ -442,7 +442,7 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }
@@ -484,7 +484,7 @@ export function evaluate({ root }) {
   if (noBuiltin.sentinel !== 'true') problems.push('无候选 provider 必须可用 ErrNoBuiltin 判定')
   if (noBuiltin.invokerCalls !== '0') problems.push(`无候选 provider 时 invoker 调用次数必须为 0，实际 ${noBuiltin.invokerCalls ?? '缺失'}`)
   if (noBuiltin.receiptWritten !== 'false') problems.push('无候选 provider 时不得写入回执')
-  if (replayInvoked.reason !== 'unknown') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
+  if (replayInvoked.reason !== 'rejected') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
   if (replayInvoked.invokerCalls !== '0') problems.push(`已存在 invoked 回执时不得调用 invoker，实际 ${replayInvoked.invokerCalls ?? '缺失'}`)
   if (replayReceipted.reason !== 'unknown') problems.push(`已存在 receipted 回执期望 unknown，实际 ${replayReceipted.reason ?? '缺失'}`)
   if (replayReceipted.invokerCalls !== '1') problems.push(`已存在 receipted 回执时 invoker 次数必须仍为 1，实际 ${replayReceipted.invokerCalls ?? '缺失'}`)
@@ -514,7 +514,7 @@ export function evaluate({ root }) {
     { id: 'inject-cap', ok: injectCase.lines === '5' && injectCase.tierHeader === 'true' && injectCase.guardrail === 'true' && injectCase.guardrailOnly === 'true', detail: `7 条同类截断到 ${injectCase.lines ?? '缺失'} 条，分层=${injectCase.tierHeader ?? '缺失'}，护栏=${injectCase.guardrail ?? '缺失'}` },
     { id: 'raw-gate', ok: gateCase.enabled === 'true' && gateCase.disabled === 'false', detail: `开关开=${gateCase.enabled ?? '缺失'} 关=${gateCase.disabled ?? '缺失'}` },
     { id: 'no-builtin', ok: noBuiltin.reason === 'no_builtin' && noBuiltin.invokerCalls === '0' && noBuiltin.receiptWritten === 'false', detail: `无候选 provider reason=${noBuiltin.reason ?? '缺失'} invokerCalls=${noBuiltin.invokerCalls ?? '缺失'}` },
-    { id: 'unknown-no-replay', ok: replayInvoked.reason === 'unknown' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1', detail: `invoked/receipted 未知路径 invokerCalls=${replayInvoked.invokerCalls}/${replayReceipted.invokerCalls}` },
+    { id: 'unknown-no-replay', ok: replayInvoked.reason === 'rejected' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1', detail: `invoked/receipted 未知路径 invokerCalls=${replayInvoked.invokerCalls}/${replayReceipted.invokerCalls}` },
     { id: 'dispatch-order', ok: order.replayBeforeInvoke && order.receiptBeforeInvoke && order.advanceAfterInvoke, detail: '守卫在派发前、invoked 回执在调用前、receipted 在返回后' },
     { id: 'source-guards', ok: !problems.some((item) => item.includes('缺少') && item.includes('.go')), detail: `${SOURCE_GUARDS.length} 组锚点守卫全部命中` },
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得出现')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` }

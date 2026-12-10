@@ -8,6 +8,7 @@ import ExtensionErrorBoundary from "./ExtensionErrorBoundary.vue";
 import ClientSlotContributionHost from "./ClientSlotContributionHost.vue";
 import HocSlotLayers from "./HocSlotLayers.vue";
 import { buildUnifiedSlotItems, type UnifiedSlotItem } from "@/ui-runtime/slotLedger";
+import { PluginListWindow } from "@/ui-runtime/pluginListWindow";
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +35,10 @@ const props = withDefaults(
     bare?: boolean;
     renderContributions?: boolean;
     renderFallbackWhileScopePending?: boolean;
+    /** 分页窗口：设置后只实例化当前窗口内的贡献，避免数百插件同时挂载。 */
+    pageSize?: number;
+    windowSize?: number;
+    overscan?: number;
   }>(),
   {
     fallback: undefined,
@@ -51,6 +56,9 @@ const props = withDefaults(
     bare: false,
     renderContributions: true,
     renderFallbackWhileScopePending: false,
+    pageSize: undefined,
+    windowSize: undefined,
+    overscan: undefined,
   }
 );
 
@@ -170,6 +178,53 @@ const visibleItems = computed<RenderItem[]>(() => {
 
 const layoutClass = computed(() => `extension-slot--layout-${resolvedLayout.value}`);
 
+const windowPage = ref(0);
+let listWindow: PluginListWindow | null = null;
+
+function ensureListWindow(): PluginListWindow | null {
+  const pageSize = props.pageSize ?? 0;
+  const windowSize = props.windowSize ?? 0;
+  if (!pageSize || !windowSize || windowSize <= 0) return null;
+  if (!listWindow) {
+    listWindow = new PluginListWindow({ pageSize, windowSize, overscan: props.overscan });
+  }
+  return listWindow;
+}
+
+watch(
+  () => [props.pageSize, props.windowSize, props.overscan] as const,
+  () => {
+    listWindow = null;
+    windowPage.value = 0;
+  },
+);
+
+/** 元数据仍在 visibleItems，只有当前窗口内的条目会被实例化。 */
+const renderItems = computed<RenderItem[]>(() => {
+  const items = visibleItems.value;
+  const window = ensureListWindow();
+  if (!window) return items;
+  window.setTotal(items.length);
+  const last = Math.max(0, window.pageCount() - 1);
+  window.setPage(Math.min(windowPage.value, last));
+  const slice = window.slice();
+  return items.slice(slice.start, slice.end);
+});
+
+const windowPageCount = computed(() => {
+  const window = ensureListWindow();
+  if (!window) return 1;
+  window.setTotal(visibleItems.value.length);
+  return Math.max(1, window.pageCount());
+});
+
+function setWindowPage(page: number) {
+  const window = ensureListWindow();
+  if (!window) return;
+  window.setPage(page);
+  windowPage.value = window.page();
+}
+
 const isHidden = computed(() =>
   (!scopeReady.value && !props.renderFallbackWhileScopePending)
   || (!props.chainOverlay && visibleItems.value.length === 0 && resolvedFallback.value === 'none'),
@@ -205,7 +260,7 @@ function getText() {
   return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.value : element?.textContent ?? "";
 }
 function clear() { setText(""); }
-defineExpose({ rootEl, focus, setText, getText, clear });
+defineExpose({ rootEl, focus, setText, getText, clear, windowPage, windowPageCount, setWindowPage });
 
 </script>
 
@@ -242,7 +297,7 @@ defineExpose({ rootEl, focus, setText, getText, clear });
     </template>
 
     <template v-else>
-      <template v-for="item in visibleItems" :key="item.key">
+      <template v-for="item in renderItems" :key="item.key">
         <div
           v-if="item.source === 'server'"
           class="extension-slot__contribution"

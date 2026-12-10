@@ -427,6 +427,25 @@ describe("conversation runtime projection", () => {
     expect(assistantMessages[0].uiKey).toBe("request:request-1");
   });
 
+  it("快照刷新后仍保留正常聊天任务回执，供消息内联任务卡恢复", async () => {
+    const receipt = { goalId: "goal-1", campaignId: "cmp-1", status: "accepted" };
+    const persisted = ref<any[]>([
+      { id: "request-1/assistant", uiKey: "request:request-1", requestId: "request-1", role: "assistant", content: "完成", conversationId: "conversation-1", evolutionReceipt: receipt },
+    ]);
+    const runtime = useConversationRuntime(ref("conversation-1"), persisted, ref(false), () => undefined);
+    mocks.snapshot.value = {
+      version: 1,
+      lastEventSequence: 2,
+      turns: [],
+      messages: [
+        { id: "request-1/assistant", requestId: "request-1", role: "assistant", content: "完成", conversationId: "conversation-1" },
+      ],
+    };
+    await runtime.loadSnapshot(false);
+    expect(runtime.messages.value.find((row) => row.role === "assistant")?.evolutionReceipt).toEqual(receipt);
+    runtime.cleanup();
+  });
+
   it("removes the pending assistant when sending fails", () => {
     const conversationId = ref("conversation-1");
     const persistedMessages = ref<any[]>([]);

@@ -46,7 +46,7 @@ func NewToolRegistry(schemaCaches ...*JSONSchemaCache) *ToolRegistry {
 		byCapability: map[string][]string{},
 		schemaCache:  cache,
 		exactRoutes:  NewExactRouteIndex(),
-		descriptors:  &DescriptorIndex{byID: make(map[string]int), revision: 1, postings: make(map[string]map[string]struct{}), searchByID: make(map[string][]string)},
+		descriptors:  &DescriptorIndex{byID: make(map[string]int), revision: 1, postings: make(map[string]map[string]struct{}), searchByID: make(map[string][]string), domains: make(map[string]map[string]struct{}), domainByID: make(map[string][]string), summaries: make(map[string]map[string]struct{}), summaryByID: make(map[string][]string)},
 	}
 }
 

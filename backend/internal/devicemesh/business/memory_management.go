@@ -80,6 +80,7 @@ type MemoryScoreDetails struct {
 	Validity        float64 `json:"validity"`
 	TemporalBoost   float64 `json:"temporalBoost"`
 	ValidityPenalty float64 `json:"validityPenalty"`
+	StrategyVersion string  `json:"strategyVersion,omitempty"`
 }
 
 type MemoryManagementConflict struct {
@@ -313,9 +314,10 @@ func (e *Engine) SearchOwnedMemories(ctx context.Context, request Request, input
 		result.Resources = append(result.Resources, resource)
 		if input.Sort == "importance_desc" {
 			result.Scores[resource.ID] = float64(importance)
-			result.ScoreDetails[resource.ID] = MemoryScoreDetails{FinalScore: float64(importance), SemanticScore: semantic[resource.ID], KeywordMatch: keyword, Importance: float64(importance), Strength: state.MemoryStrength, Validity: memoryValidityFactor(content, now), ValidityPenalty: 1}
+			result.ScoreDetails[resource.ID] = MemoryScoreDetails{FinalScore: float64(importance), SemanticScore: semantic[resource.ID], KeywordMatch: keyword, Importance: float64(importance), Strength: state.MemoryStrength, Validity: memoryValidityFactor(content, now), ValidityPenalty: 1, StrategyVersion: rankingProfile.StrategyVersion}
 		} else {
 			details := memoryRetrievalScore(input.Mode, rankingProfile.Weights, semantic[resource.ID], keyword, state, content, document, now)
+			details.StrategyVersion = rankingProfile.StrategyVersion
 			result.Scores[resource.ID] = details.FinalScore
 			result.ScoreDetails[resource.ID] = details
 		}
@@ -388,6 +390,9 @@ func (e *Engine) SearchOwnedMemories(ctx context.Context, request Request, input
 	limit := input.Limit
 	if limit == 0 {
 		limit = 32
+	}
+	if rankingProfile.StrategyTopK > 0 && rankingProfile.StrategyTopK < limit {
+		limit = rankingProfile.StrategyTopK
 	}
 	if len(result.Resources) > limit {
 		page.Offset += limit

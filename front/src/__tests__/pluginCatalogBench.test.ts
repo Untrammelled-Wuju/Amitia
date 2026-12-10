@@ -153,6 +153,7 @@ describe("插件规模基准", () => {
     writeFileSync(resolve(target, "bench.json"), `${JSON.stringify(report, null, 2)}\n`);
     expect(report.catalog).toHaveLength(4);
     expect(report.navigation).toHaveLength(4);
-    expect(report.realPlugins.observed).toBeGreaterThanOrEqual(5);
+    expect(report.realPlugins.observed).toBe(realPlugins.length);
+    expect(report.realPlugins.blocked).toEqual([1, 3, 5, 10].filter((count) => count > realPlugins.length));
   });
 });

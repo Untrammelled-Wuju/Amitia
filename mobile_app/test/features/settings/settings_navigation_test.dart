@@ -27,16 +27,59 @@ void main() {
     );
   });
 
-  test('advanced tools and legal documents have distinct homes', () {
+  test('reorganized categories separate my-space and wire all settings pages', () {
     final categories = buildSettingsCategories(
       modelSummary: '',
       appearanceSummary: '',
     );
+    final ai = categories.firstWhere((item) => item.id == 'ai');
+    final privacy = categories.firstWhere((item) => item.id == 'privacy');
+    final devices = categories.firstWhere((item) => item.id == 'devices');
     final advanced = categories.firstWhere((item) => item.id == 'maintenance');
     final about = categories.firstWhere((item) => item.id == 'about');
+
+    expect(ai.group.title, 'AI 与安全');
+    expect(
+      ai.group.items.map((item) => item.route),
+      [
+        AppRoutes.settingsModels,
+        AppRoutes.settingsSafety,
+        AppRoutes.settingsRsiEvolution,
+      ],
+    );
+
+    expect(privacy.group.title, '数据与隐私');
+    expect(
+      privacy.group.items.map((item) => item.route),
+      [
+        AppRoutes.settingsBackup,
+        AppRoutes.settingsStorage,
+        AppRoutes.chatImport,
+        AppRoutes.chatLogs,
+        AppRoutes.settingsPrivacyScan,
+        AppRoutes.settingsPrivacyPolicy,
+        AppRoutes.settingsUserAgreement,
+      ],
+    );
+
+    expect(devices.group.title, '运行与权限');
+    expect(
+      devices.group.items.map((item) => item.route),
+      contains(AppRoutes.settingsLongRunning),
+    );
+    expect(
+      devices.group.items.map((item) => item.route),
+      isNot(contains(AppRoutes.settingsDevices)),
+    );
+    expect(
+      devices.group.items.map((item) => item.route),
+      isNot(contains(AppRoutes.settingsDeployment)),
+    );
+
+    expect(advanced.group.title, '诊断与高级');
     expect(
       advanced.group.items.map((item) => item.title),
-      containsAll(['界面提供者', '开发者模式']),
+      containsAll(['界面提供者', '开发者模式', 'BDI 决策可视化']),
     );
     expect(
       advanced.group.items.map((item) => item.title),
@@ -53,25 +96,26 @@ void main() {
         AppRoutes.toolboxRuntimeStatus,
         AppRoutes.toolboxDatabaseStatus,
         AppRoutes.toolboxDeviceStatus,
+        AppRoutes.settingsDecisionViz,
       ]),
     );
     expect(
       advanced.group.items.map((item) => item.route),
       isNot(contains(AppRoutes.settingsToolbox)),
     );
-    final privacy = categories.firstWhere((item) => item.id == 'privacy');
-    expect(privacy.group.title, '隐私');
     expect(
-      privacy.group.items.map((item) => item.title),
-      containsAll(['归档对话', '隐私说明', '使用边界', '隐私扫描']),
+      advanced.group.items.map((item) => item.route),
+      isNot(contains(AppRoutes.settingsUserFeedback)),
     );
+
+    expect(about.group.title, '支持与关于');
     expect(
-      privacy.group.items.map((item) => item.route),
-      contains(AppRoutes.chatLogs),
-    );
-    expect(
-      about.group.items.map((item) => item.title),
-      isNot(contains('隐私说明')),
+      about.group.items.map((item) => item.route),
+      [
+        AppRoutes.settingsUserFeedback,
+        AppRoutes.settingsAppUpdate,
+        AppRoutes.settingsAbout,
+      ],
     );
   });
 

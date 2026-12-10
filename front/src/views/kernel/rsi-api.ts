@@ -94,16 +94,116 @@ export interface RSIGoalRecord {
   updatedAt?: string;
 }
 
+export interface RSIUnknownReconciliation {
+  verdict: string;
+  reason?: string;
+  allowedActions?: string[];
+  checkedAt?: string;
+}
+
 export interface RSICampaignRecord {
   id: string;
   goalId: string;
+  spaceId?: string;
+  targetKind?: string;
+  targetId?: string;
   objective: string;
   phase: string;
   status: string;
   attempt: number;
   maxAttempts: number;
+  consecutiveFailures?: number;
+  lastCandidateId?: string;
   lastError?: string;
+  unknownReconciliation?: RSIUnknownReconciliation | null;
   revision: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RSIEvolutionReceipt {
+  goalId: string;
+  goalStatus?: string;
+  targetKind?: string;
+  targetId?: string;
+  campaignId?: string;
+  campaignStatus?: string;
+  status: string;
+  queued?: boolean;
+  created?: boolean;
+  campaignCreated?: boolean;
+  deferCode?: string;
+  capabilityReused?: boolean;
+  capabilityId?: string;
+}
+
+const EVOLUTION_RECEIPT_STATUSES = new Set([
+  "accepted",
+  "pending_target",
+  "auto_evolve_disabled",
+  "running",
+  "failed",
+  "waiting_approval",
+  "applied",
+  "paused",
+  "cancelled",
+  "unknown",
+  "capability_reused",
+]);
+
+function optionalReceiptString(value: unknown, max_length = 256): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  if (!text || text.length > max_length) return undefined;
+  return text;
+}
+
+export function parseEvolutionReceipt(value: unknown): RSIEvolutionReceipt | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const goalId = optionalReceiptString(raw.goalId, 128);
+  const status = optionalReceiptString(raw.status, 64);
+  if (!goalId || !status) return null;
+  if (!EVOLUTION_RECEIPT_STATUSES.has(status)) return null;
+  const campaignId = optionalReceiptString(raw.campaignId, 128);
+  const campaignStatus = optionalReceiptString(raw.campaignStatus, 64);
+  if (campaignId === "" || campaignStatus === "") return null;
+  const booleanField = (key: string): boolean | undefined => {
+    const field = raw[key];
+    return typeof field === "boolean" ? field : undefined;
+  };
+  return {
+    goalId,
+    goalStatus: optionalReceiptString(raw.goalStatus, 64),
+    targetKind: optionalReceiptString(raw.targetKind, 64),
+    targetId: optionalReceiptString(raw.targetId, 256),
+    campaignId,
+    campaignStatus,
+    status,
+    queued: booleanField("queued"),
+    created: booleanField("created"),
+    campaignCreated: booleanField("campaignCreated"),
+    deferCode: optionalReceiptString(raw.deferCode, 64),
+    capabilityReused: booleanField("capabilityReused"),
+    capabilityId: optionalReceiptString(raw.capabilityId, 256),
+  };
+}
+
+export function parseOwnedChatExtensions(value: unknown): { evolutionReceipt?: RSIEvolutionReceipt } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const keys = Object.keys(raw);
+  if (keys.length === 0) return null;
+  const extensions: { evolutionReceipt?: RSIEvolutionReceipt } = {};
+  if (raw.evolutionReceipt !== undefined) {
+    const receipt = parseEvolutionReceipt(raw.evolutionReceipt);
+    if (!receipt) throw new Error("回复扩展字段无效：evolutionReceipt 缺少 goalId 或 status");
+    extensions.evolutionReceipt = receipt;
+  }
+  for (const key of keys) {
+    if (key !== "evolutionReceipt") throw new Error(`回复扩展字段无效：未知扩展 ${key}`);
+  }
+  return extensions;
 }
 
 export async function fetchRSICampaigns(limit: number, offset: number): Promise<{ campaigns: RSICampaignRecord[]; total: number; offset: number }> {

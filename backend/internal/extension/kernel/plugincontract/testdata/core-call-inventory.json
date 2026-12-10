@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "routes": 1201,
-  "mapped": 1201,
+  "routes": 1199,
+  "mapped": 1199,
   "unmapped": 0,
   "domains": [
     {
@@ -222,8 +222,8 @@
     },
     {
       "domain": "system",
-      "routes": 129,
-      "mapped": 129,
+      "routes": 127,
+      "mapped": 127,
       "unmapped": 0
     },
     {
@@ -282,11 +282,11 @@
     }
   ],
   "handlerKinds": {
-    "closure": 108,
+    "closure": 110,
     "delegation": 65,
     "factory": 23,
     "function": 6,
-    "method": 999
+    "method": 995
   },
   "sideEffects": {
     "db.read": 184,
@@ -297,9 +297,9 @@
   "uiHosts": [
     {
       "host": "web",
-      "files": 183,
-      "calls": 871,
-      "linked": 791,
+      "files": 182,
+      "calls": 868,
+      "linked": 788,
       "prefixes": 66,
       "unlinked": 14,
       "unlinkedPaths": [
@@ -318,15 +318,15 @@
         "/api/reminders-archive",
         "/api/rsi"
       ],
-      "digest": "4c30e73b6322d42bfd12dd27519d778775fe7241737836de3b2e9f2576deb0da"
+      "digest": "aa5beeca33ca977632d4f74996f616c20c8e9d6e436f27a88e4d4501d971efb3"
     },
     {
       "host": "flutter",
-      "files": 98,
-      "calls": 860,
+      "files": 100,
+      "calls": 872,
       "linked": 793,
       "prefixes": 44,
-      "unlinked": 23,
+      "unlinked": 35,
       "unlinkedPaths": [
         "/api/desktop-pets/installations/:param/${enabled",
         "/api/device-mesh/v1/workbench/browser/read",
@@ -343,13 +343,16 @@
         "/api/extensions/workshop/sessions/:param/revisions/:param/validate",
         "/api/extensions/workshop/sessions/:param/tests",
         "/api/local/workspaces",
+        "/api/rsi/approvals/:id/decision",
         "/api/rsi/approvals/:param/decision",
+        "/api/rsi/campaigns",
+        "/api/rsi/campaigns/control",
         "/api/rsi/reflect",
         "/api/rsi/self-control/execute",
         "/api/rsi/status"
       ],
-      "digest": "381f1b6a5aad0e8cfca8b908f666a42b5671d69d53a53ccb848e1dca02c6e7dd"
+      "digest": "52739b453408c2b440079bff30968e53007831905f71f1c01aa8a273cdc5f888"
     }
   ],
-  "digest": "99ebd9c7c88c7b3397526deff5caf7ad94781d542b63d94ad057cc949185e585"
+  "digest": "70ae4ad8a7e58d6710f1278fc17e9ffeb72a65d28773906ddb182effdcb3c149"
 }

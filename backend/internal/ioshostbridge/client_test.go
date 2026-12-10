@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -97,5 +98,40 @@ func TestHostBridgeRequiredWithoutDescriptorsFailsClosed(t *testing.T) {
 	}
 	if c, err := FromEnvironment(); err == nil || c != nil {
 		t.Fatal("required host bridge silently absent")
+	}
+}
+
+func TestHostBridgeSurfacesHostErrorCodeAndMessage(t *testing.T) {
+	c := testClient(t, func(request map[string]any) map[string]any {
+		return map[string]any{
+			"schemaVersion": 1,
+			"id":            request["id"],
+			"generation":    request["generation"],
+			"error":         map[string]any{"code": "HOST_OPERATION_FAILED", "message": "iOS 宿主操作未完成"},
+		}
+	})
+	err := c.Call("secret.get", map[string]any{}, &struct{}{})
+	if err == nil {
+		t.Fatal("host error suppressed")
+	}
+	for _, want := range []string{"HOST_OPERATION_FAILED", "iOS 宿主操作未完成"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("err=%q missing %q", err.Error(), want)
+		}
+	}
+}
+
+func TestHostBridgeSurfacesHostErrorStringFallback(t *testing.T) {
+	c := testClient(t, func(request map[string]any) map[string]any {
+		return map[string]any{
+			"schemaVersion": 1,
+			"id":            request["id"],
+			"generation":    request["generation"],
+			"error":         "denied",
+		}
+	})
+	err := c.Call("identity.get", map[string]any{}, &struct{}{})
+	if err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("err=%v missing raw host error", err)
 	}
 }

@@ -23,7 +23,7 @@ export const PROBE_FILE = 'zz_rsi_b01_contract_probe_test.go'
 
 export const EXPECTED_SERVICE_ID = 'memory.search'
 export const EXPECTED_PROVIDER_ID = 'builtin.core/core/memory.search'
-export const EXPECTED_CONTRACT_HASH = '15a85f82de71eb57bafcef70bd45140becc9ca138b6f0f9e54717ba2799a9237'
+export const EXPECTED_CONTRACT_HASH = '454b8e6b754e85ac1342a63064a283c174ddff20592709d5301ac81421f0be87'
 export const EXPECTED_VERSION = '1.0.0'
 export const EXPECTED_PLACEMENT = 'device'
 export const EXPECTED_SCOPES = 'conversation+device'

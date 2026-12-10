@@ -56,7 +56,7 @@ func TestRSIProductionAuthority(t *testing.T) {
 			t.Fatalf("forged %s: %d %v", field, code, body)
 		}
 	}
-	code, body := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", map[string]any{"utterance": "请修改界面改样式，把 theme_mode 修改为 light", "key": "theme_mode", "value": "light", "explicit": true})
+	code, body := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", map[string]any{"utterance": "请开启设置 rsi.auto_evolve=true", "key": "rsi.auto_evolve", "value": "true", "explicit": true})
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body["error"].(string), "requires confirmation") {
 		t.Fatalf("high-risk confirmation: %d %v", code, body)
 	}
@@ -64,13 +64,13 @@ func TestRSIProductionAuthority(t *testing.T) {
 	if code != http.StatusForbidden {
 		t.Fatalf("unknown setting: %d %v", code, body)
 	}
-	for _, key := range []string{"features.route-inventory", "features.runtime-canary", "rsi.auto_reflect", "rsi.auto_evolve"} {
+	for _, key := range []string{"features.route-inventory", "features.runtime-canary", "language", "theme_mode"} {
 		code, body = doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", map[string]any{"utterance": "请开启设置", "key": key, "value": "true", "explicit": true})
 		if code != http.StatusServiceUnavailable {
 			t.Fatalf("setting without verified consumer %s: %d %v", key, code, body)
 		}
 	}
-	code, body = doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", map[string]any{"utterance": "请开启设置 language", "key": "language", "value": "zh-CN", "explicit": true})
+	code, body = doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", map[string]any{"utterance": "请开启设置 rsi.auto_reflect=false", "key": "rsi.auto_reflect", "value": "false", "explicit": true})
 	if code != http.StatusOK {
 		t.Fatalf("authorized setting: %d %v", code, body)
 	}

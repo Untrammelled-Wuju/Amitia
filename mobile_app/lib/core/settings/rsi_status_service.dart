@@ -1,11 +1,61 @@
+import 'package:flutter/foundation.dart';
+
 import '../backend_transport/backend_service_api.dart';
 import 'rsi_status_models.dart';
 
+/// `/api/rsi/campaigns` 分页结果。
+@immutable
+class RsiCampaignPage {
+  const RsiCampaignPage({
+    required this.campaigns,
+    required this.total,
+    required this.limit,
+    required this.offset,
+  });
+
+  final List<RsiCampaignRecord> campaigns;
+  final int total;
+  final int limit;
+  final int offset;
+
+  static RsiCampaignPage fromJson(Map<String, dynamic> json) {
+    final raw = json['campaigns'];
+    return RsiCampaignPage(
+      campaigns: raw is List
+          ? raw
+                .whereType<Map>()
+                .map(
+                  (item) => RsiCampaignRecord.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList(growable: false)
+          : const <RsiCampaignRecord>[],
+      total: _readInt(json['total']),
+      limit: _readInt(json['limit']),
+      offset: _readInt(json['offset']),
+    );
+  }
+
+  static int _readInt(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
+  }
+}
+
 /// RSI 状态与控制服务。
 ///
-/// 所有方法把后端返回体原样保留（[Map]），错误不吞：由调用方拿到原始 error 文本。
+/// 所有方法把后端返回体原样保留，错误不吞：由调用方拿到原始 error 文本。
 abstract class RsiStatusService {
   Future<RsiStatusSnapshot> fetchStatus();
+
+  Future<RsiCampaignPage> fetchCampaigns({int limit = 100, int offset = 0});
+
+  Future<RsiCampaignRecord> controlCampaign({
+    required String campaignId,
+    required String action,
+  });
 
   Future<Map<String, dynamic>> executeSelfControl({
     required String key,
@@ -30,6 +80,34 @@ class HttpRsiStatusService implements RsiStatusService {
   Future<RsiStatusSnapshot> fetchStatus() async {
     final response = await _api.get<Map<String, dynamic>>('/api/rsi/status');
     return RsiStatusSnapshot.fromJson(response ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<RsiCampaignPage> fetchCampaigns({int limit = 100, int offset = 0}) async {
+    final response = await _api.get<Map<String, dynamic>>(
+      '/api/rsi/campaigns',
+      queryParameters: <String, dynamic>{'limit': limit, 'offset': offset},
+    );
+    return RsiCampaignPage.fromJson(response ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<RsiCampaignRecord> controlCampaign({
+    required String campaignId,
+    required String action,
+  }) async {
+    final response = await _api.post<Map<String, dynamic>>(
+      '/api/rsi/campaigns/control',
+      data: <String, dynamic>{'campaignId': campaignId, 'action': action},
+    );
+    final payload = response ?? <String, dynamic>{};
+    final campaign = payload['campaign'];
+    if (campaign is Map) {
+      return RsiCampaignRecord.fromJson(Map<String, dynamic>.from(campaign));
+    }
+    throw StateError(
+      'rsi campaign control 响应缺少 campaign：${payload.toString()}',
+    );
   }
 
   @override

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,6 +27,7 @@ type ColdPoolManager struct {
 	mu            sync.Mutex
 	cfg           ColdPoolConfig
 	active        map[string]time.Time
+	owner         map[string]string
 	extCounts     map[string]int
 	queueDepth    int
 	queueByExt    map[string]int
@@ -53,14 +55,18 @@ func NewColdPoolManager(cfg ColdPoolConfig) *ColdPoolManager {
 	return &ColdPoolManager{
 		cfg:        cfg,
 		active:     make(map[string]time.Time),
+		owner:      make(map[string]string),
 		extCounts:  make(map[string]int),
 		queueByExt: make(map[string]int),
 	}
 }
 
-func (m *ColdPoolManager) TouchAndEnsureActive(extensionID, instanceID string, now time.Time) ([]string, error) {
+// ReserveActive 在不淘汰既有宿主的前提下登记活跃实例。池已满或该扩展已达
+// 上限时返回 ErrQuotaExceeded，由调用方先回收空闲宿主后重试；宿主只会被
+// 空闲回收或显式停止释放，不会因为新插件激活而被静默挤掉。
+func (m *ColdPoolManager) ReserveActive(extensionID, instanceID string, now time.Time) error {
 	if m == nil {
-		return nil, nil
+		return nil
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -69,71 +75,32 @@ func (m *ColdPoolManager) TouchAndEnsureActive(extensionID, instanceID string, n
 	defer m.mu.Unlock()
 	if _, exists := m.active[instanceID]; exists {
 		m.active[instanceID] = now
-		return nil, nil
-	}
-	if m.extCounts[extensionID] >= m.cfg.MaxInstancesPerExt {
-		return nil, fmt.Errorf("%w: extension=%s active=%d limit=%d", ErrQuotaExceeded, extensionID, m.extCounts[extensionID], m.cfg.MaxInstancesPerExt)
-	}
-	var evicted []string
-	for len(m.active) >= m.cfg.MaxActiveInstances {
-		victimID := m.oldestIdleLocked(extensionID)
-		if victimID == "" {
-			break
-		}
-		delete(m.active, victimID)
-		m.evictedTotal++
-		evicted = append(evicted, victimID)
-	}
-	if len(m.active) >= m.cfg.MaxActiveInstances {
-		return evicted, fmt.Errorf("%w: active pool exhausted limit=%d", ErrQuotaExceeded, m.cfg.MaxActiveInstances)
-	}
-	m.active[instanceID] = now
-	m.extCounts[extensionID]++
-	return evicted, nil
-}
-
-func (m *ColdPoolManager) oldestIdleLocked(preferExcludeExt string) string {
-	type pair struct {
-		id string
-		ts time.Time
-	}
-	items := make([]pair, 0, len(m.active))
-	for id, ts := range m.active {
-		items = append(items, pair{id: id, ts: ts})
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if !items[i].ts.Equal(items[j].ts) {
-			return items[i].ts.Before(items[j].ts)
-		}
-		return items[i].id < items[j].id
-	})
-	if len(items) == 0 {
-		return ""
-	}
-	_ = preferExcludeExt
-	return items[0].id
-}
-
-func (m *ColdPoolManager) ReclaimIdle(now time.Time) []string {
-	if m == nil {
 		return nil
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
+	if m.extCounts[extensionID] >= m.cfg.MaxInstancesPerExt {
+		return fmt.Errorf("%w: extension=%s active=%d limit=%d", ErrQuotaExceeded, extensionID, m.extCounts[extensionID], m.cfg.MaxInstancesPerExt)
 	}
-	cutoff := now.Add(-m.cfg.IdleTimeout)
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var reclaimed []string
-	for id, lastActive := range m.active {
-		if lastActive.Before(cutoff) || lastActive.Equal(cutoff) {
-			delete(m.active, id)
-			m.evictedTotal++
-			reclaimed = append(reclaimed, id)
-		}
+	if len(m.active) >= m.cfg.MaxActiveInstances {
+		return fmt.Errorf("%w: active pool exhausted limit=%d", ErrQuotaExceeded, m.cfg.MaxActiveInstances)
 	}
-	sort.Strings(reclaimed)
-	return reclaimed
+	m.active[instanceID] = now
+	m.owner[instanceID] = extensionID
+	m.extCounts[extensionID]++
+	return nil
+}
+
+// evictLocked 移除一个活跃宿主并同步其扩展计数，避免配额账目泄漏。
+func (m *ColdPoolManager) evictLocked(instanceID string) {
+	if _, ok := m.active[instanceID]; !ok {
+		return
+	}
+	delete(m.active, instanceID)
+	extensionID := m.owner[instanceID]
+	delete(m.owner, instanceID)
+	if extensionID != "" && m.extCounts[extensionID] > 0 {
+		m.extCounts[extensionID]--
+	}
+	m.evictedTotal++
 }
 
 func (m *ColdPoolManager) ReleaseInstance(extensionID, instanceID string) {
@@ -142,8 +109,14 @@ func (m *ColdPoolManager) ReleaseInstance(extensionID, instanceID string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.active[instanceID]; ok {
-		delete(m.active, instanceID)
+	if _, ok := m.active[instanceID]; !ok {
+		return
+	}
+	owner := m.owner[instanceID]
+	m.evictLocked(instanceID)
+	if owner == "" && extensionID != "" {
+		// 旧实现未记录属主时的兼容路径；evictLocked 已按属主释放计数，这里仅在
+		// 属主缺失时兜底回收调用方给出的扩展计数。
 		if m.extCounts[extensionID] > 0 {
 			m.extCounts[extensionID]--
 		}
@@ -197,6 +170,35 @@ func (m *ColdPoolManager) Stats() (activeCount, evictedTotal, rejectedTotal int)
 	return len(m.active), m.evictedTotal, m.rejectedTotal
 }
 
+const queueWaitPollInterval = 5 * time.Millisecond
+
+// AcquireQueueWait 在全局/扩展有界队列中等待一个调用槽：前台调用优先，后台
+// 调用在前台占用期间让行，队列满或超配额时持续排队直到 ctx 到期。
+func (m *ColdPoolManager) AcquireQueueWait(ctx context.Context, extensionID string, isForeground bool) (func(), error) {
+	if m == nil {
+		return func() {}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for {
+		release, err := m.TryAcquireQueue(extensionID, isForeground)
+		if err == nil {
+			return release, nil
+		}
+		if !errors.Is(err, ErrQueueFull) && !errors.Is(err, ErrQuotaExceeded) && !errors.Is(err, ErrBackgroundDeferred) {
+			return nil, err
+		}
+		timer := time.NewTimer(queueWaitPollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, fmt.Errorf("%w: %w", err, ctx.Err())
+		case <-timer.C:
+		}
+	}
+}
+
 func (s *DefaultSupervisor) ReclaimIdleInstances(ctx context.Context, now time.Time, maxIdle time.Duration) []string {
 	if s == nil {
 		return nil
@@ -208,14 +210,24 @@ func (s *DefaultSupervisor) ReclaimIdleInstances(ctx context.Context, now time.T
 		return nil
 	}
 	cutoff := now.Add(-maxIdle)
-	s.mu.Lock()
+	s.mu.RLock()
 	var victims []string
 	for id, entry := range s.instances {
-		if entry.actual == ActualReady && !entry.startedAt.IsZero() && entry.startedAt.Before(cutoff) {
+		if entry.actual != ActualReady && entry.actual != ActualDegraded {
+			continue
+		}
+		if atomic.LoadInt32(&entry.activeCalls) > 0 {
+			continue
+		}
+		reference := entry.lastActive
+		if reference == nil {
+			reference = entry.startedAt
+		}
+		if reference == nil || reference.Before(cutoff) {
 			victims = append(victims, id)
 		}
 	}
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	var stopped []string
 	for _, id := range victims {
 		if err := s.Stop(ctx, id, StopReasonDrain); err == nil {

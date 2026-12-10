@@ -15,6 +15,7 @@ import '../services/extension_service.dart';
 import '../services/mcp_interaction_events.dart';
 import '../services/providers.dart';
 import '../settings/ui_style_command_service.dart';
+import 'mobile_navigation_target.dart';
 import 'ui_device_identity.dart';
 import 'ui_runtime_invalidation.dart';
 
@@ -175,6 +176,30 @@ class MobileUIHostEventClient {
     }
   }
 
+  /// 本机宿主会话身份；未注册完成前为空。
+  ///
+  /// UI Host 命令必须按设备 scope 判定归属：envelope 携带的目标宿主与本机不一致时
+  /// 直接忽略，既不执行也不回执成功（离线/未注册的宿主不会报告已打开）。
+  String get hostClientId => _hostClientId;
+
+  String get hostSessionId => _hostSessionId;
+
+  bool _isCommandForLocalHost(Map<String, dynamic> envelope) =>
+      isUIHostCommandForLocal(
+        address: normalizeUIHostAddress(envelope),
+        local: UIHostAddress(
+          hostClientId: _hostClientId,
+          hostSessionId: _hostSessionId,
+        ),
+      );
+
+  static bool _requiresHostTargetBinding(String eventType) =>
+      eventType == 'ui_notify' ||
+      eventType == 'ui_navigate' ||
+      eventType == 'ui_dialog' ||
+      eventType == 'ui_style_command' ||
+      eventType == 'ui_client_runtime_command';
+
   Future<void> _connect() async {
     if (_disposed) return;
     final version = ++_connectionVersion;
@@ -307,6 +332,12 @@ class MobileUIHostEventClient {
       if (eventType != 'extension_rollback_failed') {
         UIRuntimeInvalidationBus.notifyChanged();
       }
+      return;
+    }
+
+    if (_requiresHostTargetBinding(eventType) &&
+        !_isCommandForLocalHost(envelope)) {
+      // 命令明确发给其他宿主会话（或本机尚未注册完成）：忽略，不执行、不回执。
       return;
     }
 

@@ -16,7 +16,7 @@ export const DESCRIPTOR_FILE = 'backend/internal/extension/kernel/plugincontract
 export const ROUTER_FILE = 'backend/internal/extension/kernel/providerrouter/router.go'
 export const AVAILABILITY_FILE = 'backend/internal/extension/kernel/plugincontract/route_availability.go'
 export const ADAPTER_DIR = 'backend/internal/extension/kernel/coreadapter'
-export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/orchestrator.go'
+export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/intent.go'
 export const EXECUTOR_FILE = 'backend/internal/uiagent/executor.go'
 export const PROBE_PACKAGE = 'internal/extension/kernel/plugincontract'
 export const PROBE_TAG = 'rsi_b37'
@@ -76,8 +76,8 @@ export const SOURCE_GUARDS = [
   },
   {
     file: ORCHESTRATOR_FILE,
-    patterns: ['func Execute(ctx context.Context, plan UIChangePlan, executor *UIExecutor) (*UIResult, error) {'],
-    why: 'UI Agent 执行收敛在 uiagent/orchestrator.go，未伪造 CoreCapabilitySpec'
+    patterns: ['type UIIntent struct {', 'type UIConstraints struct {'],
+    why: 'UI Agent 意图定义稳定在 uiagent/intent.go（原 orchestrator.go 已删），未伪造 CoreCapabilitySpec'
   },
   {
     file: EXECUTOR_FILE,

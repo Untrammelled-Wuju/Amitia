@@ -22,6 +22,7 @@ import '../core/ui_runtime/ui_provider.dart';
 import '../core/ui_runtime/ui_device_identity.dart';
 import '../core/ui_runtime/ui_navigation_registry.dart';
 import '../core/ui_runtime/ui_runtime_controller.dart';
+import '../core/ui_runtime/mobile_navigation_target.dart';
 import '../core/ui_runtime/mobile_ui_host_event_client.dart';
 import '../core/ui_runtime/mobile_ui_host_command_host.dart';
 import '../core/ui_runtime/mobile_ui_portal_host.dart';
@@ -669,6 +670,17 @@ class AmitiaApp extends ConsumerWidget {
                       navigatorKey: appNavigatorKey,
                       extensionService: ref.read(extensionServiceProvider),
                       deviceIdResolver: () => UIDeviceIdentity().getOrCreate(),
+                      hostAddressResolver: () async {
+                        final client = ref.read(
+                          mobileUIHostEventClientProvider,
+                        );
+                        return UIHostAddress(
+                          hostClientId: client?.hostClientId ?? '',
+                          hostSessionId: client?.hostSessionId ?? '',
+                        );
+                      },
+                      styleRevisionResolver: () async =>
+                          ref.read(amitiaStyleDocumentProvider).revision,
                       navigationItemsResolver: () async =>
                           UINavigationRegistry.resolve(
                             ref.read(effectiveUIRuntimeSnapshotProvider),

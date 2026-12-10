@@ -26,6 +26,7 @@ func TestCandidateRecoveryIsolatesExtensionAndContinues(t *testing.T) {
 	ctx := context.Background()
 	container, healthyRuntime := setupRecoverTestContainer(t, ctx, "healthy-extension")
 	t.Cleanup(func() { container.Close() })
+	container.PluginActivation.SetResident("healthy-extension", true)
 	now := time.Now().UTC()
 	broken := domain.ExtensionInstallation{
 		InstallationID: "broken-installation", ExtensionID: "broken-extension",

@@ -73,6 +73,12 @@ func NewAdaptiveMemoryProvider(coreSearch AdaptiveMemorySearchFunc) (*AdaptiveMe
 			defer amp.mu.RUnlock()
 			return amp.preferredProvider
 		},
+		// 只读声明只能来自可信装配：本 provider 注册的表面向搜索函数
+		// （AdaptiveMemorySearchFunc），服务契约为 sha256:memory-search-v1。
+		// 调用方传入的 DispatchRequest.ReadOnly 不能单独作为依据。
+		ReadOnlyOf: func(_ context.Context, requestedServiceID string) bool {
+			return strings.TrimSpace(requestedServiceID) == amp.serviceID
+		},
 	})
 	if err != nil {
 		return nil, err

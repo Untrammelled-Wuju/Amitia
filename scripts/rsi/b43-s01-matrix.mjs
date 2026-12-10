@@ -25,25 +25,25 @@ export const SOURCE_GUARDS = [
   {
     file: TAB_HOST_FILE,
     patterns: [
-      'class ProviderTabHost extends ConsumerWidget {',
+      'class ProviderTabHost extends ConsumerStatefulWidget {',
       'UIPageProviderRegistry.resolve(',
-      'capability: UICapability.pageProvider,',
-      'if (provider == null) {\n      return fallback;\n    }',
-      'return UIProviderHost('
+      'if (metadata == null) return widget.fallback;',
+      'MobilePageFailureBoundary(',
+      'UIProviderHost('
     ],
-    why: 'Tab 插件页宿主必须通过 UIPageProviderRegistry 解析并保底回落 fallback'
+    why: 'Tab 插件页宿主经 UIPageProviderRegistry 解析、无 provider 落原生 fallback、异常由 MobilePageFailureBoundary 隔离（R09-07 后结构）'
   },
   {
     file: ROUTE_SURFACE_HOST_FILE,
     patterns: [
       'String? capabilityForBuiltinRoute(String route) {',
-      'class RouteSurfaceProviderHost extends ConsumerWidget {',
+      'class RouteSurfaceProviderHost extends ConsumerStatefulWidget {',
       "if (route == '/chat') return null;",
       "if (route == '/settings/ui-providers') return null;",
-      'if (capability == null) return child;',
-      'return UIProviderHost('
+      'if (capability == null) return widget.child;',
+      'UIProviderHost('
     ],
-    why: '业务路由 Surface 宿主必须保留会话壳与设置恢复页的不可替换跳过名单，并挂载 UIProviderHost'
+    why: '业务路由 Surface 宿主保留会话壳/设置恢复页的不可替换跳过名单，并挂载 UIProviderHost（R09-07 后结构）'
   },
   {
     file: PROVIDER_HOST_FILE,

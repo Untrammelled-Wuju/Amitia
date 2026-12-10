@@ -1,11 +1,17 @@
 import 'dart:math' as math;
 
 class PluginFrameCost {
-  const PluginFrameCost({required this.pluginId, required this.buildMicros, required this.rasterMicros});
+  const PluginFrameCost({
+    required this.pluginId,
+    required this.buildMicros,
+    required this.rasterMicros,
+    this.measured = false,
+  });
 
   final String pluginId;
   final int buildMicros;
   final int rasterMicros;
+  final bool measured;
 
   int get totalMicros => buildMicros + rasterMicros;
 }
@@ -60,7 +66,7 @@ class MobilePluginFrameBench {
     if (plugins.isEmpty) throw ArgumentError('at least one plugin cost is required');
     if (baseMicros < 0) throw ArgumentError.value(baseMicros, 'baseMicros', 'base cannot be negative');
     final budget = budgetMicrosFor(refreshHz);
-    final realCount = plugins.where((plugin) => !plugin.pluginId.startsWith('synthetic.')).length;
+    final realCount = plugins.where((plugin) => plugin.measured).length;
     final rows = <PluginDropFrameRow>[];
     for (final count in counts) {
       final selected = plugins.take(count).toList(growable: false);

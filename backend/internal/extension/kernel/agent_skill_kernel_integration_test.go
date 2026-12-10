@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/u-ai/backend/internal/extension/kernel/agent_skill"
+	"github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
+	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/runtimeprofile"
 )
 
@@ -263,5 +265,140 @@ func TestAgentSkillPackageRuntimeProfiles(t *testing.T) {
 				t.Fatalf("%s skills = %#v", profile, items)
 			}
 		})
+	}
+}
+
+func TestAgentSkillWorkspaceContributionInstallDisableRollbackRestart(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	databasePath := filepath.Join(root, "kernel.db")
+	extensionRoot := filepath.Join(root, "extensions")
+	container, err := NewContainerBuilder().WithDBPath(databasePath).WithExtensionRoot(extensionRoot).Build(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtimeInstance, err := NewRuntime(extensionRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtimeInstance.SetContainer(container)
+	const spaceID = "space-ws"
+	newWorkspaceFiles := func(version, marker string) map[string][]byte {
+		return map[string][]byte{
+			"artifacts/rsi/m15-s05/skill/cand-ws/SKILL.md":            []byte("---\nname: workspace-demo\ndescription: Use when the user asks for a workspace demo\nlicense: Apache-2.0\nmetadata:\n  version: " + version + "\n  author: rsi-verifier\nallowed-tools: fs.read\nrequiredTools:\n  - id: notes.read\n    required: true\nactivation:\n  mode: auto\n  keywords:\n    - workspace-demo\n---\n\n" + marker + "\n"),
+			"artifacts/rsi/m15-s05/skill/cand-ws/references/guide.md": []byte("# Workspace guide\n\n" + marker + "\n"),
+		}
+	}
+	files := newWorkspaceFiles("2.1.0", "workspace demo v2 instructions")
+	extensionID, err := acquisition.InstallWorkspaceSkill(ctx, container.AcquisitionSkillPort, spaceID, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := container.AgentSkillRuntime
+	definition, err := service.GetInstalled(ctx, spaceID, extensionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if definition.Name != "workspace-demo" || definition.Version != "2.1.0" {
+		t.Fatalf("definition name/version=%q/%q", definition.Name, definition.Version)
+	}
+	if definition.OwnerSpaceID != spaceID || definition.Scope != agent_skill.AgentSkillScopeGlobal {
+		t.Fatalf("scope metadata owner=%q scope=%q", definition.OwnerSpaceID, definition.Scope)
+	}
+	if definition.License != "Apache-2.0" || definition.Author != "rsi-verifier" {
+		t.Fatalf("license/author=%q/%q", definition.License, definition.Author)
+	}
+	if len(definition.RequiredTools) != 1 || definition.RequiredTools[0].ToolID != "notes.read" || !definition.RequiredTools[0].Required {
+		t.Fatalf("required tools=%#v", definition.RequiredTools)
+	}
+	if !strings.Contains(definition.AllowedTools, "fs.read") {
+		t.Fatalf("allowed tools=%q", definition.AllowedTools)
+	}
+	if len(definition.Activation.Keywords) != 1 || definition.Activation.Keywords[0] != "workspace-demo" {
+		t.Fatalf("activation=%#v", definition.Activation)
+	}
+	if len(definition.Resources) != 1 || definition.Resources[0].Path != "resources/workspace-demo/references/guide.md" {
+		t.Fatalf("resources=%#v", definition.Resources)
+	}
+	installation, err := container.InstallationRepository.GetInstallation(ctx, domain.ExtensionID(extensionID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installation.InstallationState != domain.InstallationStateInstalled {
+		t.Fatalf("installation state=%s", installation.InstallationState)
+	}
+	available := service.Available(ctx, InvocationScope{SpaceID: spaceID, TraceID: "trace-ws"})
+	if len(available) != 1 || available[0].ExtensionID != extensionID {
+		t.Fatalf("available=%#v", available)
+	}
+	if leaked := service.Available(ctx, InvocationScope{SpaceID: "space-other"}); len(leaked) != 0 {
+		t.Fatalf("skill leaked across spaces: %#v", leaked)
+	}
+	catalog, activated, activationErrors := container.ToolFacade.PrepareAgentSkillPrompt(ctx, InvocationScope{SpaceID: spaceID, TraceID: "trace-ws"}, "请用 workspace-demo 处理")
+	if !strings.Contains(catalog, "workspace-demo") || len(activated) != 1 || len(activationErrors) != 0 {
+		t.Fatalf("normal agent prompt catalog=%q activated=%#v errors=%#v", catalog, activated, activationErrors)
+	}
+	readOutput := service.ReadResource(ctx, InvocationScope{SpaceID: spaceID, TraceID: "trace-ws"}, ReadSkillResourceInput{
+		Skill: "workspace-demo", Path: "resources/workspace-demo/references/guide.md",
+	})
+	if readOutput.Error != "" || !strings.Contains(readOutput.Content, "workspace demo v2 instructions") {
+		t.Fatalf("resource read output=%#v", readOutput)
+	}
+	service.EndRound(InvocationScope{SpaceID: spaceID, TraceID: "trace-ws"})
+
+	if err := service.SetEnabled(ctx, spaceID, extensionID, false); err != nil {
+		t.Fatal(err)
+	}
+	if items := service.Available(ctx, InvocationScope{SpaceID: spaceID}); len(items) != 0 {
+		t.Fatalf("disabled skill remained available: %#v", items)
+	}
+	if catalog, _, _ := container.ToolFacade.PrepareAgentSkillPrompt(ctx, InvocationScope{SpaceID: spaceID, TraceID: "trace-ws-off"}, "请用 workspace-demo 处理"); strings.Contains(catalog, "workspace-demo") {
+		t.Fatalf("disabled skill still discovered: %q", catalog)
+	}
+	if err := service.SetEnabled(ctx, spaceID, extensionID, true); err != nil {
+		t.Fatal(err)
+	}
+	if items := service.Available(ctx, InvocationScope{SpaceID: spaceID}); len(items) != 1 {
+		t.Fatalf("skill did not re-enable: %#v", items)
+	}
+
+	if err := service.SetEnabled(ctx, spaceID, extensionID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimeInstance.Disable(ctx, extensionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := container.AcquisitionSkillPort.RemoveSkillForSpace(ctx, spaceID, extensionID); err != nil {
+		t.Fatal(err)
+	}
+	if items := service.Available(ctx, InvocationScope{SpaceID: spaceID}); len(items) != 0 {
+		t.Fatalf("skill remained after rollback removal: %#v", items)
+	}
+	extensionID, err = acquisition.InstallWorkspaceSkill(ctx, container.AcquisitionSkillPort, spaceID, newWorkspaceFiles("1.0.0", "workspace demo v1 instructions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, err = service.GetInstalled(ctx, spaceID, extensionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if definition.Version != "1.0.0" || !strings.Contains(definition.Instructions.Text, "workspace demo v1 instructions") {
+		t.Fatalf("rollback restore definition=%#v", definition)
+	}
+
+	if err := container.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := NewContainerBuilder().WithDBPath(databasePath).WithExtensionRoot(extensionRoot).Build(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	if err := restarted.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items := restarted.AgentSkillRuntime.Available(ctx, InvocationScope{SpaceID: spaceID})
+	if len(items) != 1 || items[0].Name != "workspace-demo" || items[0].Version != "1.0.0" {
+		t.Fatalf("skills after restart=%#v", items)
 	}
 }

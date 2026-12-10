@@ -36,6 +36,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 	registerMeshProjectRouter(mesh, services, coreID)
 	registerMeshMemoryManagementRouter(mesh, services, coreID)
 	registerMeshTeamDispatchRouter(mesh, services, coreID)
+	registerMeshCrossDeviceRouter(mesh, services, coreID)
 	registerMeshWorldbookRouter(mesh, services, coreID)
 	registerMeshRuntimeStateRouter(mesh, services, coreID)
 	registerMeshRelationshipTimeRouter(mesh, services, coreID)
@@ -823,6 +824,21 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 				response.AddPostProcessingIssue("continuity", observeErr)
 			}
 		}
+		var evolutionReceipt EvolutionIngressReceipt
+		if err == nil && response.Saved && services.RSIRuntime != nil {
+			userMessageID := ""
+			if response.UserRevision > 0 && len(response.Evidence) > 0 {
+				last := response.Evidence[len(response.Evidence)-1]
+				if last.Kind == "message" && last.Revision == response.UserRevision {
+					userMessageID = last.ID
+				}
+			}
+			receipt, observeErr := services.RSIRuntime.observeChatTurnWithReceipt(context.WithoutCancel(c.Request.Context()), interaction.InteractionScope{SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID, ThreadID: threadID}, response.RequestID, response.TurnID, userMessageID, response.ExecutionID, request.Message, response.Text, nil, true)
+			if observeErr != nil {
+				response.AddPostProcessingIssue("rsi", observeErr)
+			}
+			evolutionReceipt = receipt
+		}
 		if err != nil {
 			err = contextualizeOwnedRuntimeError(err, request)
 			runtimeError := business.DescribeRuntimeError(err)
@@ -871,13 +887,22 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 			c.JSON(status, meshRuntimeErrorPayload(code, runtimeError, response))
 			return
 		}
+		evolutionExtensions := meshBusinessEvolutionExtensions(evolutionReceipt)
 		if streaming {
 			c.Header("Cache-Control", "no-store")
-			c.SSEvent("message", gin.H{"type": "completed", "data": response})
+			completed := gin.H{"type": "completed", "data": response}
+			if evolutionExtensions != nil {
+				completed["extensions"] = evolutionExtensions
+			}
+			c.SSEvent("message", completed)
 			c.Writer.Flush()
 			return
 		}
-		c.JSON(200, gin.H{"code": 200, "data": response, "msg": "操作成功"})
+		envelope := gin.H{"code": 200, "data": response, "msg": "操作成功"}
+		if evolutionExtensions != nil {
+			envelope["extensions"] = evolutionExtensions
+		}
+		c.JSON(200, envelope)
 	})
 }
 
@@ -943,4 +968,15 @@ func ownedMessageContext(ctx context.Context, threadID string) context.Context {
 		context.WithoutCancel(ctx),
 		business.Ingress{Source: "owned", Channel: "web", ThreadID: threadID},
 	)
+}
+
+// meshBusinessEvolutionExtensions 把结构化进化回执挂到网页聊天响应的扩展字段。
+// 该入口只接受本地 UI 会话或已配对设备凭证（security.AuthenticationMiddleware），
+// 都属于直接用户，因此观察时 directUser 传 true；第三方渠道文字走 /api/channels/inbound。
+// 回执只在真实提交了目标时出现（GoalID 非空），普通聊天不新增字段。
+func meshBusinessEvolutionExtensions(receipt EvolutionIngressReceipt) gin.H {
+	if strings.TrimSpace(receipt.GoalID) == "" {
+		return nil
+	}
+	return gin.H{"evolutionReceipt": receipt}
 }

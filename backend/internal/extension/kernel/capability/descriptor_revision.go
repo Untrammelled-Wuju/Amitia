@@ -259,6 +259,10 @@ func (i *DescriptorIndex) Repair(ctx context.Context, store *SchemaStore, snapsh
 	i.byID = byID
 	i.postings = make(map[string]map[string]struct{})
 	i.searchByID = make(map[string][]string)
+	i.domains = make(map[string]map[string]struct{})
+	i.domainByID = make(map[string][]string)
+	i.summaries = make(map[string]map[string]struct{})
+	i.summaryByID = make(map[string][]string)
 	for _, tool := range snapshot {
 		i.updateSearchLocked(tool)
 	}

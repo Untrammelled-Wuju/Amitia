@@ -373,8 +373,8 @@ func TestRouteCacheRejectsInvalidInputs(t *testing.T) {
 	invalid := cache.Apply(nil, nil, newer, plugincontract.ServiceGraphResolution{
 		Issues: []plugincontract.ServiceGraphIssue{{Code: "cycle", Detail: "consumer.plugin/module.main"}},
 	})
-	if invalid.Invalidated == 0 || invalid.Entries != 0 {
-		t.Fatalf("invalid graph did not drop entries: %+v", invalid)
+	if invalid.Entries == 0 || !invalid.Unverified {
+		t.Fatalf("invalid graph must preserve verified entries as unverified, got %+v", invalid)
 	}
 	if _, err := cache.Lookup(newer, request, memoryService); err == nil || !errors.Is(err, plugincontract.ErrServiceGraphInvalid) {
 		t.Fatalf("invalid graph error = %v", err)
@@ -547,5 +547,129 @@ func TestRouteCachePluginTierScaling(t *testing.T) {
 		}
 		t.Logf("route cache tier plugins=%d providers=%d graphLoads=%d firstLookupUs=%d queryUs=%d",
 			tier, len(providers), stats.GraphLoads, firstUs, time.Since(started).Microseconds())
+	}
+}
+
+// TestRouteCacheLookupInvalidatesStaleProviderSelection 构造「缓存选中的
+// provider 已被权威快照替换」的陈旧路由：即使 revision 未变，Lookup 也必须回读
+// 快照并失效重算，绝不继续服务旧 champion。
+func TestRouteCacheLookupInvalidatesStaleProviderSelection(t *testing.T) {
+	resolution := graphFor(t, []plugincontract.ServiceDescriptor{
+		descriptor("provider.a", memoryService, 10),
+		descriptor("provider.b", memoryService, 5),
+	}, memoryService)
+	cache := New(func() (plugincontract.ServiceGraphResolution, error) { return resolution, nil })
+	request := plugincontract.BindingRequest{CapabilityID: memoryService}
+
+	first := snapshotAt(t, 4, globalBinding(memoryService, "provider.a"))
+	warm, err := cache.Lookup(first, request, memoryService)
+	if err != nil || warm.Selected.ProviderID != "provider.a" {
+		t.Fatalf("warm lookup = %+v err=%v", warm, err)
+	}
+	before := cache.Stats()
+	if before.Entries != 1 || before.Computations != 1 {
+		t.Fatalf("warm stats = %+v", before)
+	}
+
+	stale := snapshotAt(t, 4, globalBinding(memoryService, "provider.b"))
+	next, err := cache.Lookup(stale, request, memoryService)
+	if err != nil || next.Selected.ProviderID != "provider.b" {
+		t.Fatalf("stale route must be replaced, got %+v err=%v", next, err)
+	}
+	after := cache.Stats()
+	if after.Invalidated != before.Invalidated+1 {
+		t.Fatalf("stale selection was not invalidated: before=%+v after=%+v", before, after)
+	}
+	if after.Computations != before.Computations+1 {
+		t.Fatalf("stale selection was not recomputed: before=%+v after=%+v", before, after)
+	}
+}
+
+// TestRouteCacheReconcileDropsOnlyStaleRoutes 以权威快照对账：只失效选中
+// provider 已漂移的条目，未受影响的服务继续命中缓存。
+func TestRouteCacheReconcileDropsOnlyStaleRoutes(t *testing.T) {
+	resolution := graphFor(t, []plugincontract.ServiceDescriptor{
+		descriptor("provider.a", memoryService, 10),
+		descriptor("provider.b", memoryService, 5),
+		descriptor("provider.c", emoteService, 7),
+	}, memoryService, emoteService)
+	cache := New(func() (plugincontract.ServiceGraphResolution, error) { return resolution, nil })
+	memoryRequest := plugincontract.BindingRequest{CapabilityID: memoryService}
+	emoteRequest := plugincontract.BindingRequest{CapabilityID: emoteService}
+	snapshot := snapshotAt(t, 5,
+		globalBinding(memoryService, "provider.a"),
+		globalBinding(emoteService, "provider.c"),
+	)
+	if _, err := cache.Lookup(snapshot, memoryRequest, memoryService); err != nil {
+		t.Fatalf("warm memory: %v", err)
+	}
+	if _, err := cache.Lookup(snapshot, emoteRequest, emoteService); err != nil {
+		t.Fatalf("warm emote: %v", err)
+	}
+
+	next := snapshotAt(t, 6,
+		globalBinding(memoryService, "provider.a"),
+		globalBinding(emoteService, "provider.b"),
+	)
+	report := cache.Reconcile(next, resolution)
+	if report.Invalidated != 1 || len(report.Drifted) != 1 || report.Drifted[0] != emoteService {
+		t.Fatalf("reconcile report = %+v, want only emote drifted", report)
+	}
+	if report.Kept != 1 {
+		t.Fatalf("unaffected service must be kept: %+v", report)
+	}
+	stats := cache.Stats()
+	if stats.Entries != 1 {
+		t.Fatalf("entries after reconcile = %d, want 1", stats.Entries)
+	}
+	before := cache.Stats()
+	if _, err := cache.Lookup(next, memoryRequest, memoryService); err != nil {
+		t.Fatalf("kept service lookup: %v", err)
+	}
+	if after := cache.Stats(); after.Hits != before.Hits+1 || after.Computations != before.Computations {
+		t.Fatalf("kept service recomputed: before=%+v after=%+v", before, after)
+	}
+	if _, err := cache.Lookup(next, emoteRequest, emoteService); err == nil {
+		t.Fatal("drifted service must not keep serving the old selection")
+	}
+}
+
+// TestRouteCacheReconcileRevisionMismatchIsUnverifiedNotReset 验证快照
+// revision 与当前 generation 不一致时进入待核实：条目被逐条对照快照保留，
+// 而不是静默全量重建。
+func TestRouteCacheReconcileRevisionMismatchIsUnverifiedNotReset(t *testing.T) {
+	resolution := graphFor(t, []plugincontract.ServiceDescriptor{
+		descriptor("provider.a", memoryService, 10),
+	}, memoryService)
+	cache := New(func() (plugincontract.ServiceGraphResolution, error) { return resolution, nil })
+	request := plugincontract.BindingRequest{CapabilityID: memoryService}
+	snapshot := snapshotAt(t, 4, globalBinding(memoryService, "provider.a"))
+	if _, err := cache.Lookup(snapshot, request, memoryService); err != nil {
+		t.Fatalf("warm revision 4: %v", err)
+	}
+
+	next := snapshotAt(t, 9, globalBinding(memoryService, "provider.a"))
+	report := cache.Reconcile(next, resolution)
+	if !report.Unverified || report.Kept != 1 || report.Invalidated != 0 {
+		t.Fatalf("revision mismatch report = %+v", report)
+	}
+	if stats := cache.Stats(); !stats.Unverified || stats.Entries != 1 {
+		t.Fatalf("cache must stay unverified with entries preserved: %+v", stats)
+	}
+	before := cache.Stats()
+	if _, err := cache.Lookup(next, request, memoryService); err != nil {
+		t.Fatalf("lookup after unverified reconcile: %v", err)
+	}
+	if after := cache.Stats(); after.Hits != before.Hits+1 {
+		t.Fatalf("preserved entry did not serve after reconcile: before=%+v after=%+v", before, after)
+	}
+
+	older := snapshotAt(t, 3, globalBinding(memoryService, "provider.a"))
+	rejected := cache.Reconcile(older, resolution)
+	if !rejected.Unverified || rejected.Revision != 3 {
+		t.Fatalf("older snapshot must be reported unverified: %+v", rejected)
+	}
+	if got := cache.Stats().Revision; got != 9 {
+		t.Fatalf("current revision moved backwards to %d", got)
 	}
 }

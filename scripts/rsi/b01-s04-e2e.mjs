@@ -30,18 +30,18 @@ export const SOURCE_GUARDS = [
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
-      'pending := Receipt{',
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
+      'pending, err := r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)',
       'State:          ReceiptInvoked,',
       'invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
-    why: '派发必须按 invoked 回执落库 → 调用 invoker → 前进 receipted 的顺序推进'
+    why: '派发必须按 invoked 回执落库（openAttempt 先 Put）→ 调用 invoker → 前进 receipted 的顺序推进'
   },
   {
     file: ROUTER_FILE,
-    patterns: ['func (r *Router) guardReplay(', 'Reason:     ReasonUnknown,', '必须先核验，禁止重试', 'if latest.State == ReceiptVerified {'],
-    why: '同一幂等键已有未核验回执时必须返回 unknown，只有 verified 才允许复用结果'
+    patterns: ['func (r *Router) guardReplay(', 'Reason:     ReasonUnknown,', '必须先核验，禁止重试', 'if latest.State == ReceiptVerified {', 'fingerprintConflict('],
+    why: '同一幂等键已有未核验回执时必须返回 unknown（缺指纹的历史行按冲突拒绝），只有 verified 才允许复用结果'
   },
   {
     file: ROUTER_FILE,
@@ -277,7 +277,7 @@ func TestB01RouterProbe(t *testing.T) {
 	invokedRouter := b01Router(t, []plugincontract.ServiceDescriptor{builtin}, invokedInvoker, invokedStore)
 	_, invokedErr := invokedRouter.Dispatch(ctx, b01Request(builtin.ContractHash, "idem-invoked"))
 	fmt.Printf("b01-s04 case=replay-invoked reason=%s sentinel=%t invokerCalls=%d\\n",
-		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrUnknown), invokedInvoker.calls)
+		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrIdempotencyConflict), invokedInvoker.calls)
 
 	receiptedInvoker := &b01Invoker{}
 	receiptedRouter := b01Router(t, []plugincontract.ServiceDescriptor{builtin}, receiptedInvoker, nil)
@@ -357,7 +357,7 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }
@@ -387,7 +387,8 @@ export function evaluate({ root }) {
   if (noBuiltin.reason !== 'no_builtin') problems.push(`无内置实现期望返回 no_builtin，实际 ${noBuiltin.reason ?? '缺失'}`)
   if (noBuiltin.sentinel !== 'true') problems.push('无内置实现必须可用 ErrNoBuiltin 判定')
   if (noBuiltin.invokerCalls !== '0') problems.push(`无内置实现时 invoker 调用次数必须为 0，实际 ${noBuiltin.invokerCalls ?? '缺失'}`)
-  if (replayInvoked.reason !== 'unknown') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
+  if (replayInvoked.reason !== 'rejected') problems.push(`无指纹历史 invoked 回执按冲突拒绝（R07-03 收紧），实际 ${replayInvoked.reason ?? '缺失'}`)
+  if (replayInvoked.sentinel !== 'true') problems.push('冲突拒绝必须可用 ErrIdempotencyConflict 判定')
   if (replayInvoked.invokerCalls !== '0') problems.push(`已存在 invoked 回执时不得调用 invoker，实际 ${replayInvoked.invokerCalls ?? '缺失'}`)
   if (replayReceipted.reason !== 'unknown') problems.push(`已存在 receipted 回执期望 unknown，实际 ${replayReceipted.reason ?? '缺失'}`)
   if (replayReceipted.invokerCalls !== '1') problems.push(`已存在 receipted 回执时 invoker 次数必须仍为 1，实际 ${replayReceipted.invokerCalls ?? '缺失'}`)
@@ -410,7 +411,7 @@ export function evaluate({ root }) {
     { id: 'receipt-stages', ok: builtin.stages === EXPECTED_STAGES, detail: `回执三段 ${builtin.stages ?? '缺失'}` },
     { id: 'invoker-once', ok: builtin.invokerCalls === '1' && replayVerified.invokerCalls === '1', detail: `内置派发与 verified 复用后 invokerCalls=${builtin.invokerCalls}/${replayVerified.invokerCalls}` },
     { id: 'no-builtin', ok: noBuiltin.reason === 'no_builtin' && noBuiltin.invokerCalls === '0', detail: `无内置实现 reason=${noBuiltin.reason ?? '缺失'} invokerCalls=${noBuiltin.invokerCalls ?? '缺失'}` },
-    { id: 'unknown-no-replay', ok: replayInvoked.reason === 'unknown' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1', detail: `invoked/receipted 未知路径 invokerCalls=${replayInvoked.invokerCalls}/${replayReceipted.invokerCalls}` },
+    { id: 'unknown-no-replay', ok: replayInvoked.reason === 'rejected' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1', detail: `无指纹 invoked 回执按冲突拒绝（R07-03）、receipted 未核验仍 unknown；invokerCalls=${replayInvoked.invokerCalls}/${replayReceipted.invokerCalls}` },
     { id: 'dispatch-order', ok: order.replayBeforeInvoke && order.receiptBeforeInvoke && order.advanceAfterInvoke, detail: '守卫在派发前、invoked 回执在调用前、receipted 在返回后' },
     { id: 'source-guards', ok: !problems.some((item) => item.includes('缺少') && item.includes('.go')), detail: `${SOURCE_GUARDS.length} 组锚点守卫全部命中` },
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得出现')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` }

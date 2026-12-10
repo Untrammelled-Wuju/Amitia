@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -37,7 +38,41 @@ func (s *service) applyAppSettings(ctx context.Context, settings map[string]stri
 		}
 		return nil
 	})
-	return result, err
+	if err != nil {
+		return nil, err
+	}
+	return result, s.reconcileConsumersAfterWrite(ctx, settings)
+}
+
+// reconcileConsumersAfterWrite notifies real runtime consumers and verifies
+// their state matches the persisted value. Failures are returned so callers can
+// distinguish a persisted write from an actually applied one.
+func (s *service) reconcileConsumersAfterWrite(ctx context.Context, settings map[string]string) error {
+	if s.settingsCatalog == nil || len(settings) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(settings))
+	for key := range settings {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var joined error
+	for _, key := range keys {
+		value := settings[key]
+		if err := s.settingsCatalog.NotifyApplied(ctx, key, value); err != nil {
+			joined = errors.Join(joined, fmt.Errorf("system: notify consumers after setting %q: %w", key, err))
+			continue
+		}
+		state, hasState, err := s.settingsCatalog.ReadConsumerState(ctx, key)
+		if err != nil {
+			joined = errors.Join(joined, fmt.Errorf("system: read consumer state for %q: %w", key, err))
+			continue
+		}
+		if hasState && state != value {
+			joined = errors.Join(joined, fmt.Errorf("%w: key=%q consumer state=%q store value=%q", ErrSettingVerifyFailed, key, state, value))
+		}
+	}
+	return joined
 }
 
 func (s *service) UpdateAppConfigContext(ctx context.Context, body map[string]interface{}) (map[string]interface{}, error) {

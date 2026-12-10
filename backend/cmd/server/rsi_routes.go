@@ -256,6 +256,50 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 		c.JSON(http.StatusOK, payload)
 	})
 
+	rsi.GET("/pre-authorizations", func(c *gin.Context) {
+		actor := security.GetActor(c)
+		items, err := services.RSIRuntime.ListPreAuthorizations(c.Request.Context(), actor.SpaceID.String())
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"preAuthorizations": items})
+	})
+
+	rsi.POST("/pre-authorizations", func(c *gin.Context) {
+		var req RSIPreAuthorizationRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		actor := security.GetActor(c)
+		req.SpaceID = actor.SpaceID.String()
+		item, err := services.RSIRuntime.GrantPreAuthorization(c.Request.Context(), req, actor.DeviceID.String(), string(actor.PrincipalType), rsiActorSession(actor))
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"preAuthorization": item})
+	})
+
+	rsi.POST("/pre-authorizations/revoke", func(c *gin.Context) {
+		var req struct {
+			PreAuthID string `json:"preAuthId"`
+			Reason    string `json:"reason,omitempty"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		actor := security.GetActor(c)
+		item, err := services.RSIRuntime.RevokePreAuthorization(c.Request.Context(), req.PreAuthID, actor.SpaceID.String(), actor.DeviceID.String(), string(actor.PrincipalType), req.Reason)
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"preAuthorization": item})
+	})
+
 	rsi.POST("/self-control/undo", func(c *gin.Context) {
 		var req RSISelfUndoRequest
 		if err := c.ShouldBindJSON(&req); err != nil {

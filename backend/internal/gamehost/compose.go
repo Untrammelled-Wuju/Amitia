@@ -329,8 +329,8 @@ func ComposeGameHost(opts GameHostComposeOptions) (*GameHostContainer, error) {
 		procAdapter = adapt
 	}
 
-	resourceViewer := resource.NewResourcePolicyViewer(newContainerViewResolver(binaryReg, rpcLifecycle.Registry(), topologyStore, opts.TrustedSupervisor, dirMgr, resourceGovernor, resourceAdapter))
-	resourceLifecycle := resource.NewLifecycleCoordinator(resourceAdapter, resourceViewer)
+	resourceViewer := resource.NewResourcePolicyViewerWithClock(newContainerViewResolver(binaryReg, rpcLifecycle.Registry(), topologyStore, opts.TrustedSupervisor, dirMgr, resourceGovernor, resourceAdapter), func() int64 { return time.Now().UnixNano() })
+	resourceLifecycle := resource.NewLifecycleCoordinator(resourceAdapter)
 
 	controlSinkRegistry := control.NewControlSinkRegistry()
 	commitBarrier := control.NewControlCommitBarrier()

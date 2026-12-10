@@ -29,11 +29,17 @@ const (
 	EvolutionPrefixTrial       = "evo-trial-"
 	EvolutionPrefixPromotion   = "evo-promo-"
 	EvolutionIDLength          = 16
+
+	// DefaultLongTermCooldown 是长期目标完成一轮后进入下一轮前的默认冷却期。
+	// 取值属于产品口径，可由后续配置覆盖；新证据出现时冷却会被清除。
+	DefaultLongTermCooldown = 24 * time.Hour
 )
 
 type EvolutionState string
 
 const EvolutionGoalPaused EvolutionState = "paused"
+
+const EvolutionPendingTarget EvolutionState = "pending_target"
 
 const (
 	EvolutionProposed    EvolutionState = "proposed"
@@ -73,6 +79,9 @@ type EvolutionGoal struct {
 	Scope           string         `json:"scope"`
 	EvidenceRefs    []string       `json:"evidenceRefs,omitempty"`
 	BudgetRef       string         `json:"budgetRef,omitempty"`
+	LongTerm        bool           `json:"longTerm"`
+	CurrentRound    int            `json:"currentRound"`
+	CooldownUntil   *time.Time     `json:"cooldownUntil,omitempty"`
 	Status          EvolutionState `json:"status"`
 	Revision        int64          `json:"revision"`
 	CreatedAt       time.Time      `json:"createdAt"`
@@ -262,6 +271,10 @@ func EvolutionStateKnown(state EvolutionState) bool {
 		return true
 	}
 	return false
+}
+
+func EvolutionGoalStatusKnown(state EvolutionState) bool {
+	return EvolutionStateKnown(state) || state == EvolutionGoalPaused || state == EvolutionPendingTarget
 }
 
 func SortedEvolutionRefs(refs []string) []string {

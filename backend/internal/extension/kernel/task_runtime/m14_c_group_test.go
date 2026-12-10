@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/u-ai/backend/internal/continuity"
 	"github.com/u-ai/backend/internal/extension/kernel/task_runtime"
 )
 
@@ -28,20 +27,15 @@ func m14Now() time.Time {
 
 func m14CampaignID(t *testing.T) string {
 	t.Helper()
-	id, err := continuity.CampaignID(m14CampaignSpace, m14CampaignCharacter, m14CampaignRequest)
-	if err != nil {
-		t.Fatalf("生成 Campaign 编号失败: %v", err)
-	}
-	return id
+	sum := sha256.Sum256([]byte(strings.Join([]string{"campaign", m14CampaignSpace, m14CampaignCharacter, m14CampaignRequest}, "\x00")))
+	return "cmp-" + hex.EncodeToString(sum[:])[:24]
 }
 
 func m14StageRunID(t *testing.T, stage int, attempt int) string {
 	t.Helper()
-	id, err := continuity.CampaignStageTaskRunID(m14CampaignID(t), stage, attempt)
-	if err != nil {
-		t.Fatalf("生成阶段任务编号失败: %v", err)
-	}
-	return id
+	campaignID := m14CampaignID(t)
+	sum := sha256.Sum256([]byte(fmt.Sprintf("stage\x00%s\x00%d\x00%d", campaignID, stage, attempt)))
+	return "tr-cmp-" + hex.EncodeToString(sum[:])[:24]
 }
 
 func m14ResumeRun(now time.Time) *task_runtime.TaskRun {

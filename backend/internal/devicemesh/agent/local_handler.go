@@ -182,13 +182,16 @@ func (h *LocalHandler) ExecutionJournal() *executionjournal.Store { return h.exe
 func (h *LocalHandler) PrepareProviderMesh(cred *StoredCredential, identity *LocalIdentity, tlsConfig *tls.Config) (*MeshClient, func()) {
 	gate := &bindingGate{dispatcher: h.dispatcher}
 	meshClient := NewMeshClient(MeshClientConfig{
-		CloudBaseURL:       cred.CloudBaseUrl,
-		Credential:         cred.Credential,
-		SpaceID:            cred.SpaceID,
-		Identity:           identity,
-		RuntimeDispatcher:  gate,
-		TLSConfig:          tlsConfig,
-		SignRequest:        h.identity.SignRequest,
+		CloudBaseURL:      cred.CloudBaseUrl,
+		Credential:        cred.Credential,
+		SpaceID:           cred.SpaceID,
+		Identity:          identity,
+		RuntimeDispatcher: gate,
+		TLSConfig:         tlsConfig,
+		SignRequest:       h.identity.SignRequest,
+		SignReceipt: func(data []byte) (string, error) {
+			return h.identity.Sign(data)
+		},
 		ExecutionJournal:   h.executionJournal,
 		ExecutionGuard:     h.executionGuard,
 		CapabilityExposure: h.capabilityExposure,

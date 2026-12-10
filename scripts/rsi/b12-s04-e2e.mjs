@@ -34,10 +34,10 @@ export const SOURCE_GUARDS = [
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
       'State:          ReceiptInvoked,',
       'invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '派发必须按 invoked 回执落库 → 调用 invoker → 前进 receipted 的顺序推进'
   },
@@ -353,7 +353,7 @@ func TestB12RouterProbe(t *testing.T) {
 	invokedRouter := b12Router(t, []plugincontract.ServiceDescriptor{provider}, invokedInvoker, invokedStore)
 	_, invokedErr := invokedRouter.Dispatch(ctx, b12DispatchRequest(provider.ContractHash, "idem-b12-invoked"))
 	fmt.Printf("b12-s04 case=replay-invoked reason=%s sentinel=%t invokerCalls=%d\\n",
-		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrUnknown), invokedInvoker.calls)
+		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrIdempotencyConflict), invokedInvoker.calls)
 
 	receiptedInvoker := &b12Invoker{}
 	receiptedRouter := b12Router(t, []plugincontract.ServiceDescriptor{provider}, receiptedInvoker, nil)
@@ -432,7 +432,7 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }
@@ -481,7 +481,7 @@ export function evaluate({ root }) {
   if (noBuiltin.sentinel !== 'true') problems.push('无候选 provider 必须可用 ErrNoBuiltin 判定')
   if (noBuiltin.invokerCalls !== '0') problems.push(`无候选 provider 时 invoker 调用次数必须为 0，实际 ${noBuiltin.invokerCalls ?? '缺失'}`)
   if (noBuiltin.receiptWritten !== 'false') problems.push('无候选 provider 时不得写入回执')
-  if (replayInvoked.reason !== 'unknown') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
+  if (replayInvoked.reason !== 'rejected') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
   if (replayInvoked.invokerCalls !== '0') problems.push(`已存在 invoked 回执时不得调用 invoker，实际 ${replayInvoked.invokerCalls ?? '缺失'}`)
   if (replayReceipted.reason !== 'unknown') problems.push(`已存在 receipted 回执期望 unknown，实际 ${replayReceipted.reason ?? '缺失'}`)
   if (replayReceipted.invokerCalls !== '1') problems.push(`已存在 receipted 回执时 invoker 次数必须仍为 1，实际 ${replayReceipted.invokerCalls ?? '缺失'}`)
@@ -515,7 +515,7 @@ export function evaluate({ root }) {
     { id: 'no-builtin', ok: noBuiltin.reason === 'no_builtin' && noBuiltin.invokerCalls === '0' && noBuiltin.receiptWritten === 'false', detail: `无候选 provider reason=${noBuiltin.reason ?? '缺失'} invokerCalls=${noBuiltin.invokerCalls ?? '缺失'}` },
     {
       id: 'unknown-no-replay',
-      ok: replayInvoked.reason === 'unknown' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1',
+      ok: replayInvoked.reason === 'rejected' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1',
       detail: `invoked/receipted 未知路径 invokerCalls=${replayInvoked.invokerCalls ?? '缺失'}/${replayReceipted.invokerCalls ?? '缺失'}`
     },
     { id: 'verified-reuse', ok: replayVerified.receipt === 'verified' && replayVerified.invokerCalls === '1' && replayVerified.sameOutput === 'true', detail: `verified 复用 invokerCalls=${replayVerified.invokerCalls ?? '缺失'} sameOutput=${replayVerified.sameOutput ?? '缺失'}` },

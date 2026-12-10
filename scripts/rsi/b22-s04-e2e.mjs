@@ -146,7 +146,7 @@ func (s *b22DeliveryStore) CreateDelivery(_ context.Context, delivery Delivery) 
 	return nil
 }
 
-func (s *b22DeliveryStore) UpdateDeliveryStatus(_ context.Context, deliveryID string, status DeliveryStatus, errorCode, errorMessage string) error {
+func (s *b22DeliveryStore) UpdateDeliveryStatus(_ context.Context, deliveryID string, status DeliveryStatus, attempt int, errorCode, errorMessage string) error {
 	current, ok := s.deliveries[deliveryID]
 	if !ok {
 		return fmt.Errorf("b22-s04 error=delivery-missing 原因=delivery %s 不存在", deliveryID)

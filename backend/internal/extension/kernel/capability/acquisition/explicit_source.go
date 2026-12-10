@@ -28,9 +28,16 @@ func normalizeCandidateKind(value string) CandidateKind {
 	}
 }
 
-func (*ExplicitSource) Search(ctx context.Context, request AcquisitionRequest) ([]CapabilityCandidate, error) {
+func (s *ExplicitSource) Search(ctx context.Context, request AcquisitionRequest) ([]CapabilityCandidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if spec := request.Provisioning; spec != nil {
+		candidate, err := candidateFromProvisioningSpec(request, *spec)
+		if err != nil {
+			return nil, err
+		}
+		return []CapabilityCandidate{candidate}, nil
 	}
 	if request.SourceURI == "" && request.Install == nil {
 		return nil, nil
@@ -96,4 +103,27 @@ func (*ExplicitSource) Search(ctx context.Context, request AcquisitionRequest) (
 		candidate.ID = request.RequestedCandidateID
 	}
 	return []CapabilityCandidate{candidate}, nil
+}
+
+func candidateFromProvisioningSpec(request AcquisitionRequest, spec CandidateProvisioningSpec) (CapabilityCandidate, error) {
+	if err := spec.validate(); err != nil {
+		return CapabilityCandidate{}, err
+	}
+	candidate := CapabilityCandidate{
+		ID:           "provision:" + spec.digest()[:12],
+		Kind:         CandidateExtensionPackage,
+		Name:         spec.Name,
+		Version:      spec.Version,
+		Capabilities: []capability.CapabilityID{spec.CapabilityID},
+		Permissions:  append([]string{}, spec.Permissions...),
+		PackageName:  spec.Namespace + "/" + spec.Name,
+		Install:      CandidateInstallDescriptor{Method: InstallProvisioned},
+		Source: CandidateSource{
+			URI:      "provisioned://" + spec.Namespace + "/" + spec.Name + "@" + spec.Version,
+			Registry: "provisioned",
+		},
+		Trust:    CandidateTrust{Level: TrustUnverified},
+		Metadata: map[string]any{provisioningMetadataKey: spec},
+	}
+	return candidate, nil
 }

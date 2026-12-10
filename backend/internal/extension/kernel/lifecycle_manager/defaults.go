@@ -160,9 +160,21 @@ func (e *DefaultExecutor) executeStep(ctx context.Context, cmd LifecycleCommand,
 			if err := e.instRepo.PutInstallation(ctx, inst); err != nil {
 				return err
 			}
+			break
+		}
+		if cmd.Kind == CmdEnable {
+			inst, err := e.instRepo.GetInstallation(ctx, cmd.ExtensionID)
+			if err != nil {
+				return err
+			}
+			inst.EnablementState = domain.EnablementEnabled
+			inst.UpdatedAt = time.Now().UTC()
+			if err := e.instRepo.PutInstallation(ctx, inst); err != nil {
+				return err
+			}
 		}
 	case "start":
-		if cmd.Kind == CmdEnable || cmd.Kind == CmdUpdate || cmd.Kind == CmdRollback {
+		if cmd.Kind == CmdUpdate || cmd.Kind == CmdRollback {
 			inst, err := e.instRepo.GetInstallation(ctx, cmd.ExtensionID)
 			if err == nil {
 				inst.EnablementState = domain.EnablementEnabled

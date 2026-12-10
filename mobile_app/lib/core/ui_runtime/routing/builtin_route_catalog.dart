@@ -708,7 +708,7 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
     ),
   ),
   GoRoute(
-    path: '/settings/long-running',
+    path: AppRoutes.settingsLongRunning,
     pageBuilder: (context, state) => amitiaSlidePage(
       context: context,
       state: state,
@@ -724,7 +724,7 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
     ),
   ),
   GoRoute(
-    path: '/settings/decision-viz',
+    path: AppRoutes.settingsDecisionViz,
     pageBuilder: (context, state) => amitiaSlidePage(
       context: context,
       state: state,

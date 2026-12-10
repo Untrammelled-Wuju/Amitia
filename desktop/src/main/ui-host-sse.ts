@@ -3,6 +3,7 @@ import { inspect } from "node:util";
 import { IPC_CHANNELS } from "../shared/ipc";
 import type { BusinessCoreClient } from "./business-core-client";
 import { getMeshIdentity } from "./device-mesh/local-agent-client";
+import { isHostCommandForLocal, normalizeHostAddress, type LocalHostIdentity } from "./device-mesh/host-target.js";
 import { createDesktopNotification, desktopNotificationMetadata } from "./desktop-notification";
 import { getBackendSessionClient } from "./backend-session-client";
 
@@ -34,6 +35,7 @@ export interface UIHostSSEOptions {
   businessCore: BusinessCoreClient;
   mainWindow: () => BrowserWindow | null;
   onExtensionChange?: (eventType: string, extensionId: string) => void;
+  hostSessionId?: string;
 }
 
 const MAX_RETRIES = 10;
@@ -58,11 +60,17 @@ export class UIHostSSE {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private readonly processedRequestIds = new Set<string>();
+  private readonly hostSessionId: string;
 
   constructor(options: UIHostSSEOptions) {
     this.businessCore = options.businessCore;
     this.mainWindow = options.mainWindow;
     this.onExtensionChange = options.onExtensionChange;
+    this.hostSessionId = options.hostSessionId || '';
+  }
+
+  private localIdentity(): LocalHostIdentity {
+    return { hostClientId: 'electron-ui-host', hostSessionId: this.hostSessionId };
   }
 
   start(): void {
@@ -217,6 +225,14 @@ return;
     if (eventName.startsWith("extension_") || eventName.startsWith("ui_")) {
       this.onExtensionChange?.(eventName, envelope.extensionId);
     }
+    if (eventName.startsWith("ui_") &&
+      !isHostCommandForLocal(normalizeHostAddress(envelope.payload), this.localIdentity())) {
+      console.warn("[UIHostSSE] 忽略投往其他宿主的 UI 指令:", eventName);
+      if (eventName === "ui_navigate") {
+        void this.reportNavigation(envelope, "", "ui_navigate_ignored: command targets another host");
+      }
+      return;
+    }
     switch (eventName) {
       case "scheduled_notification":
         this.handleScheduledNotification(envelope);
@@ -230,6 +246,29 @@ return;
       case "ui_navigate":
         this.handleNavigate(envelope);
         break;
+    }
+  }
+
+  private async reportNavigation(envelope: SSEEventEnvelope, route: string, error?: string): Promise<void> {
+    const payload = envelope.payload || {};
+    try {
+      const identity = await getMeshIdentity();
+      const deviceId = identity?.deviceId || "";
+      if (!deviceId) return;
+      await this.businessCore.fetch(`/api/devices/${deviceId}/sessions/self/extensions/ui/navigation-response`, {
+        method: "POST",
+        body: JSON.stringify({
+          requestId: envelope.requestId,
+          hostClientId: payload.hostClientId ?? "",
+          hostSessionId: payload.hostSessionId ?? "",
+          route,
+          revision: Number(payload.revision ?? 0),
+          error: error ?? null,
+          executedAt: new Date().toISOString(),
+        }),
+      });
+    } catch (error) {
+      console.error("[original-error]", error);
     }
   }
 
@@ -385,12 +424,24 @@ resultIndex = buttons.length - 1;
   }
 
   private handleNavigate(envelope: SSEEventEnvelope): void {
-    if (!envelope.payload) return;
-    const target = envelope.payload.target as string;
-    if (!target) return;
+    const payload = envelope.payload;
+    if (!payload) return;
+    const target = String(payload.target || "");
+    if (!target) {
+      void this.reportNavigation(envelope, "", "ui_navigate_invalid: missing target");
+      return;
+    }
     const win = this.mainWindow();
-    if (win && !win.isDestroyed()) {
+    if (!win || win.isDestroyed()) {
+      void this.reportNavigation(envelope, target, "ui_navigate_failed: main window unavailable");
+      return;
+    }
+    try {
       win.webContents.send(IPC_CHANNELS.uiNavigate, target);
+      void this.reportNavigation(envelope, target);
+    } catch (error) {
+      console.error("[original-error]", error);
+      void this.reportNavigation(envelope, target, error instanceof Error ? error.message : String(error));
     }
   }
 

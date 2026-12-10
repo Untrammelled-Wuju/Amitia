@@ -17,8 +17,7 @@ export const ENGINE_FILE = 'backend/internal/devicemesh/business/engine.go'
 export const CONTINUITY_DIR = 'backend/internal/continuity/'
 export const MODEL_FILE = 'backend/internal/continuity/model.go'
 export const INTELLIGENCE_FILE = 'backend/internal/continuity/intelligence.go'
-export const CAMPAIGN_FILE = 'backend/internal/continuity/campaign.go'
-export const CAMPAIGN_PROTOCOL_FILE = 'backend/internal/continuity/campaign_protocol.go'
+export const CAMPAIGN_FILE = 'backend/cmd/server/rsi_campaign_runner.go'
 export const SERVER_MAIN_FILE = 'backend/cmd/server/main.go'
 export const MESH_ROUTER_FILE = 'backend/cmd/server/mesh_business_router.go'
 export const OWNED_RUNTIME_FILE = 'backend/cmd/server/owned_continuity_runtime.go'
@@ -76,11 +75,11 @@ export const SOURCE_GUARDS = [
   {
     file: CAMPAIGN_FILE,
     patterns: [
-      'func CampaignID(spaceID, characterID, requestID string) (string, error) {',
-      'func LeaseUsable(leaseID string, expectedLeaseID string, expiresAt time.Time, now time.Time) error {',
-      'func ValidateStageBinding(bindingType, role string) error {'
+      'func (r *RSICampaignRunner) RecoverExpiredLeases(',
+      'LeaseExpiresAt        time.Time',
+      'errCampaignLeaseLost'
     ],
-    why: '长期 Campaign 标识、租约有效性与阶段绑定校验必须在盘'
+    why: 'RSI 长期 Campaign 的租约过期回收、租约字段与租约丢失语义必须在盘（原 continuity/campaign*.go 已被 R00A-09/R02 系列取代并删除）'
   },
   {
     file: SERVER_MAIN_FILE,
@@ -309,7 +308,6 @@ export function evaluate({ root }) {
       MODEL_FILE,
       INTELLIGENCE_FILE,
       CAMPAIGN_FILE,
-      CAMPAIGN_PROTOCOL_FILE,
       SERVER_MAIN_FILE,
       MESH_ROUTER_FILE,
       OWNED_RUNTIME_FILE,

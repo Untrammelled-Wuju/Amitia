@@ -56,6 +56,8 @@ type Service interface {
 	RunBenchmark(ctx context.Context, tenantID string, req BenchmarkRequest) (BenchmarkResponse, error)
 	ListBenchmarkRuns(tenantID string, limit int) ([]BenchmarkRunSummary, error)
 	Reconcile(ctx context.Context, tenantID string) error
+	// SetKnowledgeSearchStrategySource 注入 active 策略快照提供者；传 nil 恢复默认检索行为。
+	SetKnowledgeSearchStrategySource(source KnowledgeSearchStrategySource)
 }
 
 type service struct {
@@ -1034,6 +1036,13 @@ func (s *service) GetSLOSummary(tenantID string) (RetrievalSLOSummary, error) {
 		RetrievalLevelAgentic: s.settings.AgenticSLOTarget,
 	}
 	return s.repo.RetrievalSLOSummary(tenantID, s.settings.ConfigHash, window, minSamples, targets)
+}
+
+func (s *service) SetKnowledgeSearchStrategySource(source KnowledgeSearchStrategySource) {
+	if s == nil || s.retrieval == nil {
+		return
+	}
+	s.retrieval.SetStrategySource(source)
 }
 
 func (s *service) Reconcile(ctx context.Context, tenantID string) error {

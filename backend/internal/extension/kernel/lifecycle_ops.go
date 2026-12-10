@@ -172,43 +172,19 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	}
 
 	var startedInstanceIDs []string
-	if r.container.RuntimeSupervisor != nil {
-		for _, mod := range modules {
-			if isGameHostOwnedRuntimeModule(gameHostOwnedModules, mod.ID) {
-				continue
+	if r.container.PluginActivation != nil {
+		activated, actErr := r.container.PluginActivation.ActivateResidentOnEnable(ctx, extensionID, modules, gameHostOwnedModules, candidateGeneration)
+		if actErr != nil {
+			var rtErr *runtime_supervisor.RuntimeError
+			if errors.As(actErr, &rtErr) {
+				r.recordRuntimeOperation(ctx, extID, "enable", rtErr)
 			}
-			if mod.Runtime != nil && mod.Runtime.Type != "" && mod.Runtime.Type != domain.RuntimeTypeBuiltin {
-				spec := buildModuleInstanceSpec(extID, mod.ID, mod.Runtime, candidateGeneration)
-				result := r.container.RuntimeSupervisor.Reconcile(ctx, runtime_supervisor.ReconcileRequest{
-					DefinitionID: spec.DefinitionID,
-					Desired:      runtime_supervisor.DesiredRunning,
-					Spec:         spec,
-				})
-				if result.Error != nil || result.Actual != runtime_supervisor.ActualReady {
-					stopErr := r.stopInstances(ctx, startedInstanceIDs)
-					if stopErr != nil {
-						r.markRequiresRecovery(ctx, extID, prevInst)
-						r.logEnableStep(operationID, extensionID, "stop_runtime_on_failure", "failed", stopErr)
-					}
-					rtErr := runtime_supervisor.ClassifyReconcileError(result)
-					if rtErr == nil {
-						rtErr = runtime_supervisor.NewRuntimeError(
-							runtime_supervisor.CodeRuntimeReconcileFailed,
-							fmt.Sprintf("extension=%s module=%s actual=%s", extensionID, mod.ID, result.Actual),
-							result.Error,
-						)
-					}
-					r.recordRuntimeOperation(ctx, extID, "enable", rtErr)
-					r.logEnableStep(operationID, extensionID, "start_runtime", "failed", rtErr)
-					r.persistLifecycleStep(ctx, operationID, "start_runtime", LifecycleStepFailed, rtErr)
-					r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "start_runtime", rtErr)
-					return errors.Join(fmt.Errorf("kernel: enable extension %s: runtime reconcile failed: %w", extensionID, rtErr), stopErr)
-				}
-				if result.InstanceID != "" {
-					startedInstanceIDs = append(startedInstanceIDs, result.InstanceID)
-				}
-			}
+			r.logEnableStep(operationID, extensionID, "start_runtime", "failed", actErr)
+			r.persistLifecycleStep(ctx, operationID, "start_runtime", LifecycleStepFailed, actErr)
+			r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "start_runtime", actErr)
+			return fmt.Errorf("kernel: enable extension %s: runtime reconcile failed: %w", extensionID, actErr)
 		}
+		startedInstanceIDs = activated
 	}
 	tx.startedInstanceIDs = startedInstanceIDs
 	r.logEnableStep(operationID, extensionID, "start_runtime", "succeeded", nil)
@@ -287,6 +263,14 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	}
 	r.logEnableStep(operationID, extensionID, "commit_enablement", "succeeded", nil)
 	r.persistLifecycleStep(ctx, operationID, "commit_enablement", LifecycleStepSucceeded, nil)
+	if r.container.PluginActivation != nil {
+		if err := r.container.PluginActivation.SetEnabled(ctx, extensionID, true); err != nil {
+			tx.extEnablementCommitted = true
+			rbErr := tx.rollback(ctx)
+			r.logEnableStep(operationID, extensionID, "commit_enablement", "failed", err)
+			return errors.Join(fmt.Errorf("kernel: sync plugin activation metadata: %w", err), rbErr)
+		}
+	}
 	r.logEnableStep(operationID, extensionID, "promote_generation", "succeeded", nil)
 	r.persistLifecycleStep(ctx, operationID, "promote_generation", LifecycleStepSucceeded, nil)
 
@@ -798,6 +782,12 @@ func (r *Runtime) Disable(ctx context.Context, extensionID string) error {
 		}
 	}
 
+	if r.container.PluginActivation != nil {
+		if err := r.container.PluginActivation.SetEnabled(ctx, extensionID, false); err != nil {
+			disableErrs = append(disableErrs, fmt.Errorf("sync plugin activation metadata: %w", err))
+		}
+	}
+
 	r.container.UIHost.DisableExtension(ui_contribution.ExtensionID(extensionID))
 	r.container.PageHost.HandleExtensionDisabled(ctx, extension_page_host.ExtensionID(extensionID))
 
@@ -926,6 +916,12 @@ func (r *Runtime) Uninstall(ctx context.Context, extensionID string) error {
 				}
 				return fmt.Errorf("kernel: uninstall %s blocked: runtime stop failed with %d error(s): %v", extensionID, len(stopErrs), stopErrs)
 			}
+		}
+	}
+
+	if r.container.PluginActivation != nil {
+		if err := r.container.PluginActivation.SetEnabled(ctx, extensionID, false); err != nil {
+			log.Printf("[uninstall-tx] failed to detach plugin activation for %s: %v", extensionID, err)
 		}
 	}
 
@@ -1127,22 +1123,6 @@ func (r *Runtime) ResumeUninstall(ctx context.Context, extensionID string) error
 		return fmt.Errorf("kernel: cannot resume uninstall: installation state is %s, expected %s", inst.InstallationState, domain.InstallationStateUninstallFailed)
 	}
 	return r.Uninstall(ctx, extensionID)
-}
-
-func (r *Runtime) stopInstances(ctx context.Context, instanceIDs []string) error {
-	if r.container == nil || r.container.RuntimeSupervisor == nil {
-		return nil
-	}
-	var errs []error
-	for _, sid := range instanceIDs {
-		if err := r.container.RuntimeSupervisor.Stop(ctx, sid, runtime_supervisor.StopReasonRollback); err != nil {
-			errs = append(errs, fmt.Errorf("stop instance %s: %w", sid, err))
-		}
-	}
-	if len(errs) > 0 {
-		return fmt.Errorf("stop instances failed with %d errors: %v", len(errs), errs)
-	}
-	return nil
 }
 
 func (r *Runtime) seedExtensionScopeBindings(ctx context.Context, extensionID string, modules []domain.ModuleDefinition) error {

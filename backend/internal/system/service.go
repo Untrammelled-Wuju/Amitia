@@ -101,6 +101,7 @@ type Service interface {
 	UpdateTheme(body map[string]interface{}) map[string]interface{}
 	UpdateUpdateConfig(body map[string]interface{}) map[string]interface{}
 	AttachTemporalService(temporalSvc *temporal.Service)
+	AttachSettingsCatalog(catalog *SettingsCatalog)
 	SetDataPortabilityCoordinator(coord *dataportability.Coordinator)
 	GetDataPortabilityCoordinator() (*dataportability.Coordinator, bool)
 	CreateDataPortabilityBackup(context.Context, string) (map[string]interface{}, error)
@@ -128,6 +129,7 @@ type service struct {
 	privacyMessages      map[string]coordination.PrivacyMessage
 	privacyMemoryEntries map[string]business.MemoryConsumerEntry
 	safetyRepository     *safety.Repository
+	settingsCatalog      *SettingsCatalog
 }
 
 func NewService(ctx *app.AppContext, profile runtimeprofile.Profile) Service {
@@ -142,6 +144,15 @@ func NewService(ctx *app.AppContext, profile runtimeprofile.Profile) Service {
 
 func (s *service) AttachTemporalService(temporalSvc *temporal.Service) {
 	s.temporalSvc = temporalSvc
+}
+
+// AttachSettingsCatalog shares the process-wide settings catalog with the
+// service so batch writes notify real consumers through the same authority as
+// RSI-driven writes.
+func (s *service) AttachSettingsCatalog(catalog *SettingsCatalog) {
+	if catalog != nil {
+		s.settingsCatalog = catalog
+	}
 }
 
 func (s *service) SetDataPortabilityCoordinator(coord *dataportability.Coordinator) {

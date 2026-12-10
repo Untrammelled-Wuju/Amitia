@@ -160,20 +160,8 @@ func (c *extensionKernelComponent) Stop(ctx context.Context) error {
 	}
 	svc := c.services
 	if svc != nil && svc.KernelContainer != nil {
-		container := svc.KernelContainer
-		if container.ArtifactMaintenance != nil {
-			container.ArtifactMaintenance.Stop()
-		}
-		if container.ScheduleService != nil {
-			container.ScheduleService.Shutdown(ctx)
-		}
-		if container.EventService != nil {
-			container.EventService.Stop()
-		}
-		if container.TrustedServiceSupervisor != nil {
-			if err := container.TrustedServiceSupervisor.StopAll(ctx, "host_shutdown"); err != nil {
-				return fmt.Errorf("stop extension services: %w", err)
-			}
+		if err := svc.KernelContainer.Close(); err != nil {
+			return fmt.Errorf("close extension kernel: %w", err)
 		}
 	}
 	if svc != nil && svc.Extension != nil {

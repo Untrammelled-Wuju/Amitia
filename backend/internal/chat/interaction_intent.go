@@ -196,6 +196,10 @@ func ClassifyInteraction(ctx context.Context, input InteractionInput) (Interacti
 		intent.Class = ClassEvolve
 		intent.Confidence = 0.85
 		intent.Reason = "text asks to improve the assistant itself"
+	case strings.Contains(lowered, "能力") && containsAny(lowered, "给自己", "增加", "获得", "拥有", "新增", "掌握", "习得", "学会"):
+		intent.Class = ClassEvolve
+		intent.Confidence = 0.78
+		intent.Reason = "text asks to add or acquire a capability for the assistant"
 	case containsAny(lowered, "创建插件", "生成插件", "新建插件", "写一个插件", "create plugin", "generate plugin") || (strings.Contains(lowered, "插件") && containsAny(lowered, "创建", "生成", "新建")):
 		intent.Class = ClassCreate
 		intent.Target = input.TargetHint

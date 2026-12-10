@@ -11,44 +11,45 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/chat"
 	coreexec "github.com/u-ai/backend/internal/execution"
+	approvalexec "github.com/u-ai/backend/internal/extension/kernel/execution"
+	"github.com/u-ai/backend/internal/interaction"
+	promotioncore "github.com/u-ai/backend/internal/promotion/core"
 	coresystem "github.com/u-ai/backend/internal/system"
 	"github.com/u-ai/backend/internal/workspace"
 	"github.com/u-ai/backend/log"
-	"gorm.io/gorm"
 )
 
 var (
-	ErrRSISettingUnknown    = errors.New("rsi: setting is not available in dynamic catalog")
-	ErrRSISettingNoConsumer = errors.New("rsi: setting has no verified runtime consumer")
-	ErrRSIApprovalInvalid   = errors.New("rsi: approval missing, expired, mismatched or already consumed")
+	ErrRSISettingUnknown        = errors.New("rsi: setting is not available in dynamic catalog")
+	ErrRSISettingNoConsumer     = errors.New("rsi: setting has no verified runtime consumer")
+	ErrRSIApprovalInvalid       = errors.New("rsi: approval missing, expired, mismatched or already consumed")
+	ErrRSIPreAuthUnavailable    = errors.New("rsi: 无可用预授权")
+	ErrRSIPreAuthHighRisk       = errors.New("rsi: 高风险晋升不适用预授权自动签发")
+	ErrRSIPreAuthGrantForbidden = errors.New("rsi: 候选主体不得授予或撤销预授权")
+	ErrRSIPreAuthNotFound       = errors.New("rsi: 预授权不存在")
 )
 
 type RSIApprovalRecord struct {
-	ID             string    `gorm:"column:id;primaryKey" json:"id"`
-	SpaceID        string    `gorm:"column:space_id;not null;index" json:"spaceId"`
-	Action         string    `gorm:"column:action;not null" json:"action"`
-	Target         string    `gorm:"column:target;not null" json:"target"`
-	ArgumentsHash  string    `gorm:"column:arguments_hash;not null" json:"argumentsHash"`
-	PromotionJSON  string    `gorm:"column:promotion_json" json:"-"`
-	PromotionState string    `gorm:"column:promotion_state" json:"promotionState,omitempty"`
-	PromotionError string    `gorm:"column:promotion_error" json:"promotionError,omitempty"`
-	Summary        string    `gorm:"column:summary" json:"summary,omitempty"`
-	RequestedBy    string    `gorm:"column:requested_by;not null" json:"requestedBy"`
-	Status         string    `gorm:"column:status;not null" json:"status"`
-	ResolvedBy     string    `gorm:"column:resolved_by" json:"resolvedBy,omitempty"`
-	ResolvedByType string    `gorm:"column:resolved_by_type" json:"resolvedByType,omitempty"`
-	SessionID      string    `gorm:"column:session_id" json:"sessionId,omitempty"`
-	Consumed       bool      `gorm:"column:consumed;not null;default:false" json:"consumed"`
-	ExpiresAt      time.Time `gorm:"column:expires_at;not null" json:"expiresAt"`
-	CreatedAt      time.Time `gorm:"column:created_at;not null" json:"createdAt"`
-	UpdatedAt      time.Time `gorm:"column:updated_at;not null" json:"updatedAt"`
-}
-
-func (RSIApprovalRecord) TableName() string {
-	return "rsi_approvals"
+	ID             string    `json:"id"`
+	SpaceID        string    `json:"spaceId"`
+	Action         string    `json:"action"`
+	Target         string    `json:"target"`
+	ArgumentsHash  string    `json:"argumentsHash"`
+	PromotionJSON  string    `json:"-"`
+	PromotionState string    `json:"promotionState,omitempty"`
+	PromotionError string    `json:"promotionError,omitempty"`
+	Summary        string    `json:"summary,omitempty"`
+	RequestedBy    string    `json:"requestedBy"`
+	Status         string    `json:"status"`
+	ResolvedBy     string    `json:"resolvedBy,omitempty"`
+	ResolvedByType string    `json:"resolvedByType,omitempty"`
+	SessionID      string    `json:"sessionId,omitempty"`
+	Consumed       bool      `json:"consumed"`
+	ExpiresAt      time.Time `json:"expiresAt"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type RSISelfSettingView struct {
@@ -240,46 +241,103 @@ func (o *rsiOrchestrator) inspectSelfControlLocked(key string) ([]RSISelfSetting
 	return views, nil
 }
 
+func (o *rsiOrchestrator) approvalBroker() (*approvalexec.ApprovalBroker, error) {
+	if o == nil || o.approvalBrokerRef == nil {
+		return nil, errors.New("rsi: unified approval broker unavailable")
+	}
+	return o.approvalBrokerRef, nil
+}
+
+func rsiApprovalFromRequest(request approvalexec.ApprovalRequest) RSIApprovalRecord {
+	promotionJSON := ""
+	if request.Payload != nil {
+		if raw, ok := request.Payload["promotion"].(string); ok {
+			promotionJSON = raw
+		}
+	}
+	expiresAt, _ := time.Parse(time.RFC3339Nano, request.ExpiresAt)
+	createdAt, _ := time.Parse(time.RFC3339Nano, request.CreatedAt)
+	resolvedAt, _ := time.Parse(time.RFC3339Nano, request.ResolvedAt)
+	return RSIApprovalRecord{
+		ID:             request.ID,
+		SpaceID:        request.SpaceID,
+		Action:         request.Action,
+		Target:         request.TargetID,
+		ArgumentsHash:  request.ArgumentsHash,
+		PromotionJSON:  promotionJSON,
+		PromotionState: request.PromotionState,
+		PromotionError: request.PromotionError,
+		Summary:        request.CandidateSummary,
+		RequestedBy:    request.RequestedBy,
+		Status:         string(request.Status),
+		ResolvedBy:     request.ResolvedBy,
+		ResolvedByType: request.ResolvedByType,
+		SessionID:      request.SessionID,
+		Consumed:       request.Consumed,
+		ExpiresAt:      expiresAt,
+		CreatedAt:      createdAt,
+		UpdatedAt:      resolvedAt,
+	}
+}
+
 func (o *rsiOrchestrator) createPendingApproval(ctx context.Context, spaceID, action, target, argumentsHash, summary, requestedBy string, promotion ...RSIPendingPromotion) (RSIApprovalRecord, error) {
-	now := time.Now().UTC()
-	rec := RSIApprovalRecord{
-		ID:            "rsi-appr-" + uuid.NewString(),
-		SpaceID:       strings.TrimSpace(spaceID),
-		Action:        strings.TrimSpace(action),
-		Target:        strings.TrimSpace(target),
-		ArgumentsHash: strings.TrimSpace(argumentsHash),
-		Summary:       strings.TrimSpace(summary),
-		RequestedBy:   strings.TrimSpace(requestedBy),
-		Status:        "pending",
-		Consumed:      false,
-		ExpiresAt:     now.Add(10 * time.Minute),
-		CreatedAt:     now,
-		UpdatedAt:     now,
+	broker, err := o.approvalBroker()
+	if err != nil {
+		return RSIApprovalRecord{}, err
 	}
-	if rec.SpaceID == "" {
-		rec.SpaceID = "default"
+	spaceID = strings.TrimSpace(spaceID)
+	action = strings.TrimSpace(action)
+	target = strings.TrimSpace(target)
+	if spaceID == "" {
+		spaceID = "default"
 	}
+	payload := map[string]any{
+		"argumentsHash": strings.TrimSpace(argumentsHash),
+		"requestedBy":   strings.TrimSpace(requestedBy),
+	}
+	promotionState := ""
 	if len(promotion) > 0 {
-		rec.PromotionState = "ready"
+		if strings.TrimSpace(promotion[0].Candidate.ID) != "" || len(promotion[0].ArtifactFiles) > 0 {
+			promotion[0].fillPendingPromotionIdentity()
+			if err := validatePendingPromotionPlan(promotion[0]); err != nil {
+				return RSIApprovalRecord{}, err
+			}
+		}
+		promotionState = "ready"
+		data, err := json.Marshal(promotion[0])
+		if err != nil {
+			return RSIApprovalRecord{}, fmt.Errorf("rsi: encode pending promotion: %w", err)
+		}
+		payload["promotion"] = string(data)
+	}
+	request, err := broker.Create(ctx, approvalexec.ApprovalRequest{
+		SpaceID:          spaceID,
+		Action:           action,
+		TargetID:         target,
+		CandidateSummary: strings.TrimSpace(summary),
+		ArgumentsHash:    strings.TrimSpace(argumentsHash),
+		RequestedBy:      strings.TrimSpace(requestedBy),
+		Scope:            spaceID,
+		RiskLevel:        "high",
+		Payload:          payload,
+		PromotionState:   promotionState,
+	})
+	if err != nil {
+		return RSIApprovalRecord{}, fmt.Errorf("rsi: create approval: %w", err)
+	}
+	rec := rsiApprovalFromRequest(request)
+	if len(promotion) > 0 {
 		promotion[0].CycleRecord.ApprovalID = rec.ID
 		promotion[0].CycleRecord.WaitingApproval = true
 		data, err := json.Marshal(promotion[0])
 		if err != nil {
 			return RSIApprovalRecord{}, fmt.Errorf("rsi: encode pending promotion: %w", err)
 		}
-		rec.PromotionJSON = string(data)
-	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.db != nil {
-		if err := o.db.WithContext(ctx).Create(&rec).Error; err != nil {
-			return RSIApprovalRecord{}, fmt.Errorf("rsi: persist approval: %w", err)
+		payload["promotion"] = string(data)
+		if err := broker.SetPayload(ctx, rec.ID, payload); err != nil {
+			return RSIApprovalRecord{}, fmt.Errorf("rsi: update approval payload: %w", err)
 		}
 	}
-	if o.memApprovals == nil {
-		o.memApprovals = make(map[string]RSIApprovalRecord)
-	}
-	o.memApprovals[rec.ID] = rec
 	return rec, nil
 }
 
@@ -298,88 +356,54 @@ func (o *rsiOrchestrator) ResolveApproval(ctx context.Context, approvalID, space
 	if strings.EqualFold(strings.TrimSpace(actorType), "candidate") {
 		return RSIApprovalRecord{}, fmt.Errorf("%w: candidate principal cannot approve promotion", ErrRSIApprovalInvalid)
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	rec, err := o.loadApprovalLocked(ctx, approvalID)
+	broker, err := o.approvalBroker()
 	if err != nil {
 		return RSIApprovalRecord{}, err
 	}
+	current, err := broker.Get(approvalID)
+	if err != nil {
+		return RSIApprovalRecord{}, fmt.Errorf("%w: %s", ErrRSIApprovalInvalid, approvalID)
+	}
+	rec := rsiApprovalFromRequest(current)
 	if rec.SpaceID != spaceID {
 		return RSIApprovalRecord{}, fmt.Errorf("%w: approval belongs to different space", ErrRSIApprovalInvalid)
 	}
+	if strings.EqualFold(strings.TrimSpace(actorType), "candidate") {
+		return RSIApprovalRecord{}, fmt.Errorf("%w: candidate principal cannot approve promotion", ErrRSIApprovalInvalid)
+	}
 	if rec.Action == "evolution.promote" && approved && rec.Status == "approved" && !rec.Consumed && rec.PromotionState == "ready" && rec.ResolvedBy == strings.TrimSpace(actorID) && rec.ResolvedByType == strings.TrimSpace(actorType) && rec.SessionID == strings.TrimSpace(sessionID) {
-		if time.Now().UTC().After(rec.ExpiresAt) {
-			return RSIApprovalRecord{}, fmt.Errorf("%w: approval expired", ErrRSIApprovalInvalid)
-		}
 		return rec, nil
 	}
-	if rec.Consumed || rec.Status != "pending" {
-		return RSIApprovalRecord{}, fmt.Errorf("%w: approval status=%s consumed=%t promotionState=%s promotionError=%s", ErrRSIApprovalInvalid, rec.Status, rec.Consumed, rec.PromotionState, rec.PromotionError)
+	if err := broker.ResolveWithActor(approvalID, approved, approvalexec.ApprovalActor{ID: strings.TrimSpace(actorID), PrincipalType: strings.TrimSpace(actorType), SessionID: strings.TrimSpace(sessionID)}); err != nil {
+		return RSIApprovalRecord{}, fmt.Errorf("%w: %v", ErrRSIApprovalInvalid, err)
 	}
-	if time.Now().UTC().After(rec.ExpiresAt) {
-		return RSIApprovalRecord{}, fmt.Errorf("%w: approval expired", ErrRSIApprovalInvalid)
+	resolved, err := broker.Get(approvalID)
+	if err != nil {
+		return RSIApprovalRecord{}, fmt.Errorf("%w: %s", ErrRSIApprovalInvalid, approvalID)
 	}
-	status := "denied"
-	if approved {
-		status = "approved"
-	}
-	now := time.Now().UTC()
-	rec.Status = status
-	rec.ResolvedBy = strings.TrimSpace(actorID)
-	rec.ResolvedByType = strings.TrimSpace(actorType)
-	rec.SessionID = strings.TrimSpace(sessionID)
-	rec.UpdatedAt = now
-	if o.db != nil {
-		res := o.db.WithContext(ctx).Model(&RSIApprovalRecord{}).
-			Where("id = ? AND space_id = ? AND status = ? AND consumed = ?", rec.ID, spaceID, "pending", false).
-			Updates(map[string]any{
-				"status":           rec.Status,
-				"resolved_by":      rec.ResolvedBy,
-				"resolved_by_type": rec.ResolvedByType,
-				"session_id":       rec.SessionID,
-				"updated_at":       now,
-			})
-		if res.Error != nil {
-			return RSIApprovalRecord{}, fmt.Errorf("rsi: update approval: %w", res.Error)
-		}
-		if res.RowsAffected != 1 {
-			return RSIApprovalRecord{}, fmt.Errorf("%w: approval already decided", ErrRSIApprovalInvalid)
+	updated := rsiApprovalFromRequest(resolved)
+	if !approved && strings.EqualFold(strings.TrimSpace(updated.Action), "evolution.promote") {
+		if cleanupErr := o.discardPluginCandidateForRejectedApproval(ctx, updated); cleanupErr != nil {
+			return updated, fmt.Errorf("rsi: cleanup rejected plugin candidate: %w", cleanupErr)
 		}
 	}
-	if o.memApprovals == nil {
-		o.memApprovals = make(map[string]RSIApprovalRecord)
-	}
-	o.memApprovals[rec.ID] = rec
-	return rec, nil
+	return updated, nil
 }
 
 func (o *rsiOrchestrator) setPromotionState(ctx context.Context, approval RSIApprovalRecord, expected, next, originalError string) (RSIApprovalRecord, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	current, err := o.loadApprovalLocked(ctx, approval.ID)
+	broker, err := o.approvalBroker()
 	if err != nil {
 		return RSIApprovalRecord{}, err
 	}
-	if current.SpaceID != approval.SpaceID || current.Action != "evolution.promote" || current.Status != "approved" || current.Consumed || current.PromotionState != expected {
-		return current, fmt.Errorf("rsi: promotion state conflict: state=%s, error=%s", current.PromotionState, current.PromotionError)
+	if err := broker.SetPromotionOutcome(ctx, approval.ID, expected, next, originalError); err != nil {
+		current, _ := broker.Get(approval.ID)
+		return rsiApprovalFromRequest(current), err
 	}
-	now := time.Now().UTC()
-	if o.db != nil {
-		result := o.db.WithContext(ctx).Model(&RSIApprovalRecord{}).
-			Where("id = ? AND space_id = ? AND action = ? AND status = ? AND consumed = ? AND promotion_state = ?", current.ID, current.SpaceID, "evolution.promote", "approved", false, expected).
-			Updates(map[string]any{"promotion_state": next, "promotion_error": originalError, "updated_at": now})
-		if result.Error != nil {
-			return current, fmt.Errorf("rsi: persist promotion state: %w", result.Error)
-		}
-		if result.RowsAffected != 1 {
-			return current, errors.New("rsi: promotion state compare-and-swap conflict")
-		}
+	updated, err := broker.Get(approval.ID)
+	if err != nil {
+		return RSIApprovalRecord{}, err
 	}
-	current.PromotionState = next
-	current.PromotionError = originalError
-	current.UpdatedAt = now
-	o.memApprovals[current.ID] = current
-	return current, nil
+	return rsiApprovalFromRequest(updated), nil
 }
 
 func (o *rsiOrchestrator) executeApprovedPromotion(ctx context.Context, approval RSIApprovalRecord) (RSICycleRecord, RSIApprovalRecord, error) {
@@ -420,6 +444,142 @@ func (o *rsiOrchestrator) executeApprovedPromotion(ctx context.Context, approval
 	return cycle, updated, promotionErr
 }
 
+// recoverInterruptedPromotions 在启动时对账所有停留在 applying 的已批准晋升。
+// 只有在权威绑定回读确认计划已实际生效时，才放行幂等提交路径完成 CAS 与
+// Champion 切换；否则把审批显式标记为 unknown 并保留「进程重启」原始原因。
+// 不依赖内存会话推断结果，也不会重复应用已生效的绑定。
+func (o *rsiOrchestrator) recoverInterruptedPromotions(ctx context.Context) {
+	if o == nil {
+		return
+	}
+	broker, err := o.approvalBroker()
+	if err != nil {
+		o.initializationError = errors.Join(o.initializationError, err)
+		return
+	}
+	for _, item := range broker.All("") {
+		if item.Action != "evolution.promote" || item.Status != approvalexec.ApprovalStatusApproved || item.Consumed || item.PromotionState != "applying" {
+			continue
+		}
+		rec := rsiApprovalFromRequest(item)
+		var pending RSIPendingPromotion
+		if parseErr := json.Unmarshal([]byte(rec.PromotionJSON), &pending); parseErr != nil {
+			o.markInterruptedPromotionUnknown(ctx, broker, rec, fmt.Errorf("rsi: decode interrupted promotion plan: %w", parseErr))
+			continue
+		}
+		pending.fillPendingPromotionIdentity()
+		if !o.interruptedPromotionObservedApplied(pending) {
+			o.markInterruptedPromotionUnknown(ctx, broker, rec, errors.New("rsi: process restarted while promotion was applying; outcome requires verification"))
+			continue
+		}
+		storedCandidate, getErr := o.evolutionStore.Get(pending.Candidate.ID)
+		if getErr == nil && storedCandidate.State == interaction.EvolutionPromoted {
+			if convergeErr := o.convergeAppliedInterruptedPromotion(ctx, broker, rec, pending); convergeErr != nil {
+				o.markInterruptedPromotionUnknown(ctx, broker, rec, fmt.Errorf("rsi: process restarted while promotion was applying; converge failed: %w", convergeErr))
+			}
+			continue
+		}
+		// 绑定已回读确认生效但 candidate CAS 尚未落盘：放行幂等提交路径补完。
+		if rearmed := broker.SetPromotionOutcome(ctx, rec.ID, "applying", "ready", ""); rearmed != nil {
+			o.initializationError = errors.Join(o.initializationError, fmt.Errorf("rsi: rearm interrupted promotion %s: %w", rec.ID, rearmed))
+			continue
+		}
+		armed, getErr := broker.Get(rec.ID)
+		if getErr != nil {
+			o.initializationError = errors.Join(o.initializationError, fmt.Errorf("rsi: reload interrupted promotion %s: %w", rec.ID, getErr))
+			continue
+		}
+		if _, _, execErr := o.executeApprovedPromotion(ctx, rsiApprovalFromRequest(armed)); execErr != nil {
+			o.markInterruptedPromotionUnknown(ctx, broker, rec, fmt.Errorf("rsi: process restarted while promotion was applying; resume failed: %w", execErr))
+		}
+	}
+}
+
+// convergeAppliedInterruptedPromotion 处理「绑定与 candidate CAS 都已落盘、
+// 只差审批收尾」的中断：对齐 Champion 后直接把审批置为 applied_unverified，
+// 不再重放绑定。
+func (o *rsiOrchestrator) convergeAppliedInterruptedPromotion(ctx context.Context, broker *approvalexec.ApprovalBroker, rec RSIApprovalRecord, pending RSIPendingPromotion) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if pending.UserOverrideGeneration != o.userOverrideGeneration[pending.TargetID] {
+		return fmt.Errorf("%w: 用户已显式回退目标 %s，中断晋升 %s 不得继续收敛", interaction.ErrEvolutionVersion, pending.TargetID, pending.Candidate.ID)
+	}
+	expectedRev := uint64(0)
+	if pending.ExpectedRevision != nil {
+		expectedRev = *pending.ExpectedRevision
+	}
+	current, aligned := o.championTable.Lookup(pending.TargetID)
+	if !aligned || current.Version != pending.SourceRev || current.Digest != pending.Candidate.SnapshotHash {
+		if o.championTable.CurrentRevision() != expectedRev {
+			return fmt.Errorf("%w: champion revision changed after interrupted apply: expected %d, actual %d", interaction.ErrEvolutionVersion, expectedRev, o.championTable.CurrentRevision())
+		}
+		next := promotioncore.Champion{
+			ID:         pending.TargetID,
+			Version:    pending.SourceRev,
+			Digest:     pending.Candidate.SnapshotHash,
+			Generation: fmt.Sprintf("gen-%d", expectedRev+1),
+		}
+		if err := o.championTable.Switch(expectedRev, next); err != nil {
+			return err
+		}
+		if err := o.recordChampionVersion(pending.TargetID, next.Version, next.Digest); err != nil {
+			return err
+		}
+	}
+	if err := o.persistStateLocked(); err != nil {
+		return err
+	}
+	armed, err := broker.Get(rec.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := o.setPromotionState(ctx, rsiApprovalFromRequest(armed), "applying", "applied_unverified", ""); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (o *rsiOrchestrator) markInterruptedPromotionUnknown(ctx context.Context, broker *approvalexec.ApprovalBroker, rec RSIApprovalRecord, cause error) {
+	if err := broker.SetPromotionOutcome(ctx, rec.ID, "applying", "unknown", cause.Error()); err != nil {
+		o.initializationError = errors.Join(o.initializationError, fmt.Errorf("rsi: mark interrupted promotion %s unknown: %w", rec.ID, err))
+	}
+}
+
+// interruptedPromotionObservedApplied 按冻结计划声明的绑定类别回读权威状态。
+// 任一类别无法确认已生效都返回 false，由调用方落入明确失败而不是猜测成功。
+func (o *rsiOrchestrator) interruptedPromotionObservedApplied(pending RSIPendingPromotion) bool {
+	if o == nil {
+		return false
+	}
+	kind := strings.ToLower(strings.TrimSpace(pending.BindingKind))
+	if kind == "" {
+		kind = strings.ToLower(strings.TrimSpace(pending.Candidate.TargetKind))
+	}
+	switch kind {
+	case interaction.EvolutionTargetKindStrategy:
+		if pending.TargetID == interaction.ToolRankingStrategyTarget && o.kernelContainer != nil && o.kernelContainer.ToolFacade != nil && o.kernelContainer.ToolFacade.RankingPolicy() != nil {
+			want := strings.TrimSpace(pending.Candidate.ID) + "@" + strings.TrimSpace(pending.Candidate.TargetRevision)
+			if got := o.kernelContainer.ToolFacade.RankingPolicy().Snapshot().Version; got == want {
+				return true
+			}
+		}
+		if cfg, ok := o.strategyLoader.Active(pending.TargetID); ok && cfg.Version == strings.TrimSpace(pending.SourceRev) {
+			return true
+		}
+		return false
+	case interaction.EvolutionTargetKindPlugin:
+		o.mu.Lock()
+		active, ok := o.pluginActiveBindings[pending.TargetID]
+		o.mu.Unlock()
+		return ok && strings.TrimSpace(active.CandidateID) == strings.TrimSpace(pending.Candidate.ID) && strings.TrimSpace(active.RuntimeInstanceID) != ""
+	case interaction.EvolutionTargetKindSkill:
+		binding, ok := o.skillBindingSnapshot(pending.TargetID)
+		return ok && binding.InstalledByRSI && strings.TrimSpace(binding.CandidateID) == strings.TrimSpace(pending.Candidate.ID) && strings.TrimSpace(binding.ExtensionID) != ""
+	default:
+		return false
+	}
+}
+
 func (o *rsiOrchestrator) ListApprovals(ctx context.Context, spaceID string) ([]RSIApprovalRecord, error) {
 	if o == nil {
 		return nil, errors.New("rsi: orchestrator unavailable")
@@ -427,66 +587,43 @@ func (o *rsiOrchestrator) ListApprovals(ctx context.Context, spaceID string) ([]
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.db != nil {
-		var rows []RSIApprovalRecord
-		q := o.db.WithContext(ctx).Order("created_at DESC")
-		if strings.TrimSpace(spaceID) != "" {
-			q = q.Where("space_id = ?", strings.TrimSpace(spaceID))
-		}
-		if err := q.Limit(100).Find(&rows).Error; err != nil {
-			return nil, fmt.Errorf("rsi: list approvals: %w", err)
-		}
-		return rows, nil
+	broker, err := o.approvalBroker()
+	if err != nil {
+		return nil, err
 	}
-	return o.listPendingApprovalsLocked(spaceID)
+	items := broker.List(strings.TrimSpace(spaceID), "")
+	out := make([]RSIApprovalRecord, 0, len(items))
+	for _, item := range items {
+		out = append(out, rsiApprovalFromRequest(item))
+	}
+	return out, nil
 }
 
 func (o *rsiOrchestrator) listPendingApprovalsLocked(spaceID string) ([]RSIApprovalRecord, error) {
-	if o.db != nil {
-		var rows []RSIApprovalRecord
-		q := o.db.Where("status = ? AND consumed = ?", "pending", false).Order("created_at DESC")
-		if strings.TrimSpace(spaceID) != "" {
-			q = q.Where("space_id = ?", strings.TrimSpace(spaceID))
-		}
-		if err := q.Limit(50).Find(&rows).Error; err != nil {
-			return nil, err
-		}
-		return rows, nil
+	broker, err := o.approvalBroker()
+	if err != nil {
+		return nil, err
 	}
-	out := make([]RSIApprovalRecord, 0, len(o.memApprovals))
-	for _, item := range o.memApprovals {
-		if spaceID != "" && item.SpaceID != spaceID {
-			continue
-		}
-		if item.Status == "pending" && !item.Consumed {
-			out = append(out, item)
+	items := broker.List(strings.TrimSpace(spaceID), "")
+	out := make([]RSIApprovalRecord, 0, len(items))
+	for _, item := range items {
+		if item.Status == approvalexec.ApprovalStatusPending && !item.Consumed {
+			out = append(out, rsiApprovalFromRequest(item))
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].CreatedAt.After(out[j].CreatedAt)
-	})
 	return out, nil
 }
 
 func (o *rsiOrchestrator) loadApprovalLocked(ctx context.Context, approvalID string) (RSIApprovalRecord, error) {
-	if o.db != nil {
-		var rec RSIApprovalRecord
-		err := o.db.WithContext(ctx).Where("id = ?", approvalID).Take(&rec).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return RSIApprovalRecord{}, fmt.Errorf("%w: %s: %w", ErrRSIApprovalInvalid, approvalID, err)
-		}
-		if err != nil {
-			return RSIApprovalRecord{}, fmt.Errorf("rsi: load approval %s: %w", approvalID, err)
-		}
-		return rec, nil
+	broker, err := o.approvalBroker()
+	if err != nil {
+		return RSIApprovalRecord{}, err
 	}
-	rec, ok := o.memApprovals[approvalID]
-	if !ok {
+	request, err := broker.Get(approvalID)
+	if err != nil {
 		return RSIApprovalRecord{}, fmt.Errorf("%w: %s", ErrRSIApprovalInvalid, approvalID)
 	}
-	return rec, nil
+	return rsiApprovalFromRequest(request), nil
 }
 
 func (o *rsiOrchestrator) consumeVerifiedApproval(ctx context.Context, approvalID, spaceID, action, target, argumentsHash string) (RSIApprovalRecord, error) {
@@ -495,39 +632,26 @@ func (o *rsiOrchestrator) consumeVerifiedApproval(ctx context.Context, approvalI
 	if spaceID == "" {
 		spaceID = "default"
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	rec, err := o.loadApprovalLocked(ctx, approvalID)
+	broker, err := o.approvalBroker()
 	if err != nil {
 		return RSIApprovalRecord{}, err
 	}
+	current, err := broker.Get(approvalID)
+	if err != nil {
+		return RSIApprovalRecord{}, fmt.Errorf("%w: %s", ErrRSIApprovalInvalid, approvalID)
+	}
+	rec := rsiApprovalFromRequest(current)
 	if rec.SpaceID != spaceID || rec.Action != action || rec.Target != target || rec.ArgumentsHash != argumentsHash {
 		return RSIApprovalRecord{}, fmt.Errorf("%w: approval context mismatch", ErrRSIApprovalInvalid)
 	}
 	if rec.Status != "approved" || rec.Consumed || strings.TrimSpace(rec.ResolvedBy) == "" {
 		return RSIApprovalRecord{}, fmt.Errorf("%w: status=%s consumed=%t", ErrRSIApprovalInvalid, rec.Status, rec.Consumed)
 	}
-	if time.Now().UTC().After(rec.ExpiresAt) {
-		return RSIApprovalRecord{}, fmt.Errorf("%w: approval expired", ErrRSIApprovalInvalid)
+	consumed, err := broker.Consume(ctx, approvalID, approvalexec.ApprovalActor{ID: rec.ResolvedBy, PrincipalType: rec.ResolvedByType})
+	if err != nil {
+		return RSIApprovalRecord{}, fmt.Errorf("%w: %v", ErrRSIApprovalInvalid, err)
 	}
-	now := time.Now().UTC()
-	if o.db != nil {
-		res := o.db.WithContext(ctx).Model(&RSIApprovalRecord{}).
-			Where("id = ? AND status = ? AND consumed = ?", rec.ID, "approved", false).
-			Updates(map[string]any{"consumed": true, "updated_at": now})
-		if res.Error != nil {
-			return RSIApprovalRecord{}, fmt.Errorf("rsi: consume approval %s: %w", rec.ID, res.Error)
-		}
-		if res.RowsAffected != 1 {
-			return RSIApprovalRecord{}, fmt.Errorf("%w: approval already consumed", ErrRSIApprovalInvalid)
-		}
-	}
-	rec.Consumed = true
-	rec.UpdatedAt = now
-	if o.memApprovals != nil {
-		o.memApprovals[rec.ID] = rec
-	}
-	return rec, nil
+	return rsiApprovalFromRequest(consumed), nil
 }
 
 func (o *rsiOrchestrator) ExecuteSelfControl(ctx context.Context, req RSISelfControlRequest) (RSISelfControlResponse, error) {
@@ -712,32 +836,25 @@ func (o *rsiOrchestrator) ExecuteSelfControl(ctx context.Context, req RSISelfCon
 	if req.ExpectedRevision != nil {
 		targetRevision = *req.ExpectedRevision
 	}
-	applyResult, err := coresystem.ApplySettingPlan(ctx, o.settingsStore, coresystem.SettingPlan{
+	var hooks coresystem.SettingApplyHooks
+	if o.settingsCatalog != nil {
+		hooks = coresystem.SettingApplyHooks{
+			NotifyApplied:     o.settingsCatalog.NotifyApplied,
+			ReadConsumerState: o.settingsCatalog.ReadConsumerState,
+		}
+	}
+	applyResult, err := coresystem.ApplySettingPlanAndConsume(ctx, o.settingsStore, coresystem.SettingPlan{
 		Key:              key,
 		ExpectedRevision: targetRevision,
 		TargetValue:      normalizedValue,
-	})
+	}, hooks)
 	response := RSISelfControlResponse{WriteStatus: applyResult.WriteStatus, ApplyResult: applyResult, Intent: intent, UtteranceDecision: utterDecision}
 	if err != nil {
 		return response, err
 	}
-
-	if o.settingsCatalog != nil {
-		if notifyErr := o.settingsCatalog.NotifyApplied(ctx, applyResult.Key, applyResult.Value); notifyErr != nil {
-			response.WriteStatus = "applied_unverified"
-			return response, notifyErr
-		}
-		consumerState, hasState, stateErr := o.settingsCatalog.ReadConsumerState(ctx, applyResult.Key)
-		if stateErr != nil {
-			response.WriteStatus = "applied_unverified"
-			return response, stateErr
-		}
-		if hasState {
-			response.ConsumerState = consumerState
-			if consumerState != applyResult.Value {
-				response.WriteStatus = "applied_unverified"
-				return response, fmt.Errorf("%w: consumer state for %q got=%q want=%q", coresystem.ErrSettingVerifyFailed, applyResult.Key, consumerState, applyResult.Value)
-			}
+	if o.settingsCatalog != nil && applyResult.WriteStatus == "verified" {
+		if state, ok, stateErr := o.settingsCatalog.ReadConsumerState(ctx, key); stateErr == nil && ok {
+			response.ConsumerState = state
 		}
 	}
 
@@ -919,6 +1036,13 @@ func (o *rsiOrchestrator) UndoSelfControl(ctx context.Context, req RSISelfUndoRe
 			if notifyErr := o.settingsCatalog.NotifyApplied(ctx, effect.Target, consumerTarget); notifyErr != nil {
 				return workspace.UndoOutcomeUnknown, notifyErr
 			}
+			consumerState, hasState, stateErr := o.settingsCatalog.ReadConsumerState(ctx, effect.Target)
+			if stateErr != nil {
+				return workspace.UndoOutcomeUnknown, stateErr
+			}
+			if hasState && consumerState != consumerTarget {
+				return workspace.UndoOutcomeUnknown, fmt.Errorf("%w: key=%q consumer state=%q restored=%q", coresystem.ErrSettingVerifyFailed, effect.Target, consumerState, consumerTarget)
+			}
 		}
 		response.WriteStatus = "verified"
 		return workspace.UndoApplied, nil
@@ -950,4 +1074,140 @@ func (o *rsiOrchestrator) UndoSelfControl(ctx context.Context, req RSISelfUndoRe
 		return response, err
 	}
 	return response, nil
+}
+
+// RSIPreAuthorizationRequest 是用户或可信服务授予预授权的请求。Target 支持 "*"，
+// Scope 为空时按进化周期写操作的 scope（strategy）处理。
+type RSIPreAuthorizationRequest struct {
+	SpaceID     string    `json:"spaceId"`
+	TargetKind  string    `json:"targetKind,omitempty"`
+	Target      string    `json:"target"`
+	Permissions []string  `json:"permissions,omitempty"`
+	MaxBudget   int       `json:"maxBudget"`
+	Scope       string    `json:"scope"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+}
+
+func (o *rsiOrchestrator) rejectCandidatePrincipal(actorType, action string) error {
+	if strings.EqualFold(strings.TrimSpace(actorType), "candidate") {
+		return fmt.Errorf("%w: %s", ErrRSIPreAuthGrantForbidden, action)
+	}
+	return nil
+}
+
+// GrantPreAuthorization 由用户或可信服务签发预授权。候选主体一律拒绝，且不允许
+// 通过伪造 actorType 绕过：NewPreAuthorization 会再次校验授予主体类型。
+func (o *rsiOrchestrator) GrantPreAuthorization(ctx context.Context, req RSIPreAuthorizationRequest, actorID, actorType, sessionID string) (interaction.PreAuthorization, error) {
+	if o == nil {
+		return interaction.PreAuthorization{}, errors.New("rsi: orchestrator unavailable")
+	}
+	if err := ctx.Err(); err != nil {
+		return interaction.PreAuthorization{}, err
+	}
+	actorID = strings.TrimSpace(actorID)
+	if actorID == "" {
+		return interaction.PreAuthorization{}, fmt.Errorf("%w: actorId is required", ErrRSIApprovalInvalid)
+	}
+	if err := o.rejectCandidatePrincipal(actorType, "grant"); err != nil {
+		return interaction.PreAuthorization{}, err
+	}
+	spaceID := strings.TrimSpace(req.SpaceID)
+	if spaceID == "" {
+		return interaction.PreAuthorization{}, fmt.Errorf("%w: spaceId is required", ErrRSIApprovalInvalid)
+	}
+	target := strings.TrimSpace(req.Target)
+	if target == "" {
+		return interaction.PreAuthorization{}, fmt.Errorf("%w: target is required", ErrRSIApprovalInvalid)
+	}
+	scope := strings.TrimSpace(req.Scope)
+	if scope == "" {
+		scope = rsiPromotionScopeKey
+	}
+	targetKind := strings.ToLower(strings.TrimSpace(req.TargetKind))
+	activatedAt := time.Now().UTC()
+	expiresAt := req.ExpiresAt
+	session := strings.TrimSpace(sessionID)
+	if session == "" {
+		session = "unset"
+	}
+	id := fmt.Sprintf("preauth-%s-%d", session, activatedAt.UnixNano())
+	preAuth, err := interaction.NewPreAuthorization(id, spaceID, targetKind, target, scope, actorID, actorType, req.Permissions, req.MaxBudget, activatedAt, expiresAt)
+	if err != nil {
+		return interaction.PreAuthorization{}, err
+	}
+	o.mu.Lock()
+	if o.preAuthorizations == nil {
+		o.preAuthorizations = make(map[string]interaction.PreAuthorization)
+	}
+	o.preAuthorizations[preAuth.ID] = preAuth
+	persistErr := o.persistStateLocked()
+	o.mu.Unlock()
+	if persistErr != nil {
+		o.mu.Lock()
+		delete(o.preAuthorizations, preAuth.ID)
+		o.mu.Unlock()
+		return interaction.PreAuthorization{}, fmt.Errorf("rsi: persist pre-authorization: %w", persistErr)
+	}
+	return preAuth, nil
+}
+
+// RevokePreAuthorization 立即撤销预授权。撤销后 Allows 会对新晋升返回
+// ErrPreAuthorizationRevoked；已发生的晋升不受影响。
+func (o *rsiOrchestrator) RevokePreAuthorization(ctx context.Context, preAuthID, spaceID, actorID, actorType, reason string) (interaction.PreAuthorization, error) {
+	if o == nil {
+		return interaction.PreAuthorization{}, errors.New("rsi: orchestrator unavailable")
+	}
+	if err := ctx.Err(); err != nil {
+		return interaction.PreAuthorization{}, err
+	}
+	preAuthID = strings.TrimSpace(preAuthID)
+	spaceID = strings.TrimSpace(spaceID)
+	actorID = strings.TrimSpace(actorID)
+	if preAuthID == "" || spaceID == "" || actorID == "" {
+		return interaction.PreAuthorization{}, fmt.Errorf("%w: preAuthId, spaceId and actorId are required", ErrRSIPreAuthNotFound)
+	}
+	if err := o.rejectCandidatePrincipal(actorType, "revoke"); err != nil {
+		return interaction.PreAuthorization{}, err
+	}
+	o.mu.Lock()
+	current, ok := o.preAuthorizations[preAuthID]
+	if !ok || current.SpaceID != spaceID {
+		o.mu.Unlock()
+		return interaction.PreAuthorization{}, fmt.Errorf("%w: preAuthId=%s spaceId=%s", ErrRSIPreAuthNotFound, preAuthID, spaceID)
+	}
+	previous := current
+	if !current.Revoked {
+		current = current.RevokedCopy(reason, time.Now().UTC())
+		o.preAuthorizations[preAuthID] = current
+	}
+	persistErr := o.persistStateLocked()
+	if persistErr != nil {
+		// 持久化失败时回滚内存状态，避免重启后已被撤销的授权死而复生。
+		o.preAuthorizations[preAuthID] = previous
+	}
+	o.mu.Unlock()
+	if persistErr != nil {
+		return interaction.PreAuthorization{}, fmt.Errorf("rsi: persist pre-authorization revocation: %w", persistErr)
+	}
+	return current, nil
+}
+
+// ListPreAuthorizations 返回指定空间内的全部预授权（含已撤销），按 ID 排序。
+func (o *rsiOrchestrator) ListPreAuthorizations(ctx context.Context, spaceID string) ([]interaction.PreAuthorization, error) {
+	if o == nil {
+		return nil, errors.New("rsi: orchestrator unavailable")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]interaction.PreAuthorization, 0)
+	for _, item := range o.preAuthorizations {
+		if item.SpaceID == strings.TrimSpace(spaceID) {
+			out = append(out, item)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }

@@ -76,9 +76,6 @@ func NewSettingsCatalog() *SettingsCatalog {
 	for _, d := range defaults {
 		catalog.descriptors[d.Key] = d
 	}
-	for _, key := range []string{"language", "timezone", "theme", "theme_mode", "theme_accent_color", "onboarding_completed", "setup_step", "task_runtime_max_concurrent", "mood_detection_enabled", "mood_detection_threshold"} {
-		catalog.consumers[key] = SettingConsumerFuncs{}
-	}
 	return catalog
 }
 

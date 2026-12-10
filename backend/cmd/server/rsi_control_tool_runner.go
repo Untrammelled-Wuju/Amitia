@@ -492,45 +492,50 @@ func (r *serverRSIControlToolRunner) handleRSIStatus(ctx context.Context, actor 
 }
 
 func (r *serverRSIControlToolRunner) handleRSIGoalCreate(ctx context.Context, execCtx tool.ToolExecutionContext, actor *auth.ActorContext, args map[string]interface{}) (map[string]interface{}, error) {
-	if r.services.EvolutionStore == nil {
-		return nil, errors.New("evolution store unavailable")
+	if r.services.RSIRuntime == nil || r.services.EvolutionStore == nil {
+		return nil, errors.New("evolution runtime unavailable")
 	}
 	objective := argString(args, "objective")
 	if objective == "" {
 		return nil, errors.New("objective is required")
 	}
-	targetKind := argString(args, "targetKind")
-	if targetKind == "" {
-		targetKind = interaction.EvolutionTargetKindStrategy
-	}
-	scope := argString(args, "scope")
-	if scope == "" {
-		scope = "space:" + actor.SpaceID.String()
+	scope := "space:" + actor.SpaceID.String()
+	if requested := strings.TrimSpace(argString(args, "scope")); requested != "" && requested != scope {
+		return nil, errors.New("goal scope must match authenticated space")
 	}
 	reqID := strings.TrimSpace(execCtx.RequestID)
 	if reqID == "" {
 		reqID = uuid.NewString()
 	}
-	goal, created, err := r.services.EvolutionStore.UpsertGoalFromOrigin(ctx, interaction.EvolutionGoal{
-		OriginType:      "user_explicit",
-		SpaceID:         actor.SpaceID.String(),
-		CharacterID:     execCtx.CharacterID,
-		ConversationID:  execCtx.ConversationID,
-		SourceRequestID: reqID,
-		TargetKind:      targetKind,
-		TargetID:        argString(args, "targetId"),
-		Objective:       objective,
-		Scope:           scope,
+	result, err := r.services.RSIRuntime.submitResolvedGoal(ctx, rsiGoalSubmission{
+		SpaceID:        actor.SpaceID.String(),
+		CharacterID:    execCtx.CharacterID,
+		ConversationID: execCtx.ConversationID,
+		RequestID:      reqID,
+		OriginType:     "user_explicit",
+		Objective:      objective,
+		Scope:          scope,
+		TargetKindHint: argString(args, "targetKind"),
+		TargetIDHint:   argString(args, "targetId"),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]interface{}{
-		"goal":    goal,
-		"goalId":  goal.ID,
-		"created": created,
-		"status":  string(goal.Status),
-	}, nil
+	out := map[string]interface{}{
+		"goal":            result.Goal,
+		"goalId":          result.Goal.ID,
+		"created":         result.GoalCreated,
+		"status":          string(result.Goal.Status),
+		"targetKind":      result.Goal.TargetKind,
+		"targetId":        result.Goal.TargetID,
+		"queued":          result.Campaign != nil,
+		"campaignCreated": result.CampaignCreated,
+	}
+	if result.Campaign != nil {
+		out["campaignId"] = result.Campaign.ID
+		out["campaignStatus"] = result.Campaign.Status
+	}
+	return out, nil
 }
 
 func (r *serverRSIControlToolRunner) handleRSIGoalControl(ctx context.Context, actor *auth.ActorContext, args map[string]interface{}) (map[string]interface{}, error) {
@@ -715,10 +720,16 @@ func (r *serverRSIControlToolRunner) handleRSIRollback(ctx context.Context, acto
 	if targetID == "" {
 		targetID = rsiProviderDefault
 	}
+	var expectedRevision *uint64
+	if raw, ok := argInt64(args, "expectedRevision"); ok && raw >= 0 {
+		rev := uint64(raw)
+		expectedRevision = &rev
+	}
 	res, err := r.services.RSIRuntime.RollbackChampion(ctx, RSIRollbackRequest{
-		TargetID: targetID,
-		Reason:   argString(args, "reason"),
-		ActorID:  actor.DeviceID.String(),
+		TargetID:         targetID,
+		Reason:           argString(args, "reason"),
+		ActorID:          actor.DeviceID.String(),
+		ExpectedRevision: expectedRevision,
 	})
 	if err != nil {
 		return nil, err

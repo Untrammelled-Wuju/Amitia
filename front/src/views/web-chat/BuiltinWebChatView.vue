@@ -227,6 +227,7 @@ SPDX-License-Identifier: AGPL-3.0-only
       render-fallback-while-scope-pending
     >
     <div ref="composerRegionRef" class="composer-region" data-amitia-ui="chat.composer">
+      <RsiEvolutionTaskTray v-if="!group" />
       <QueuedMessages :items="queuedMessages" :messages="persistedMessages" :busy="queueBusy" :can-steer="sending || isSubmitting" :error="queueError"
         :editing-id="editingQueue?.requestId || ''"
         @reorder="ids => runQueueAction(() => queue.reorder(ids))"
@@ -356,6 +357,7 @@ import type { OwnedChatResponse, OwnedExecutionScope } from "../../runtime/devic
 import { conversationReference, parseConversationReference } from "../../runtime/device-owned-conversation-reference";
 import { prepareOwnedChatRequest } from "../../runtime/owned-chat-management";
 import MessagesArea from "../../components/MessagesArea.vue";
+import RsiEvolutionTaskTray from "../../components/chat/RsiEvolutionTaskTray.vue";
 import ChatInput from "../../components/ChatInput.vue";
 import CharacterPickerDialog from "../../components/CharacterPickerDialog.vue";
 import DeviceOwnedMemoryPanel from "../../components/DeviceOwnedMemoryPanel.vue";

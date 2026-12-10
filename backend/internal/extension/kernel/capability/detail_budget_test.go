@@ -122,7 +122,7 @@ func TestDetailTopKTokensDoNotGrowWithRegistrySize(t *testing.T) {
 	tokens := map[int]int{}
 	reads := map[int]int64{}
 	counts := map[int]int{}
-	for _, total := range []int{100, 1000, 2000} {
+	for _, total := range []int{100, 500, 1000, 2000} {
 		defs := make([]capability.ToolDefinition, 0, total)
 		for i := 0; i < total; i++ {
 			id := fmt.Sprintf("tool-detail-%05d", i)
@@ -154,10 +154,10 @@ func TestDetailTopKTokensDoNotGrowWithRegistrySize(t *testing.T) {
 		reads[total] = page.SchemaReads
 		counts[total] = len(page.Views)
 	}
-	if tokens[100] != tokens[1000] || tokens[1000] != tokens[2000] {
+	if tokens[100] != tokens[500] || tokens[500] != tokens[1000] || tokens[1000] != tokens[2000] {
 		t.Fatalf("schema tokens grew with registry size: %v", tokens)
 	}
-	detailLog(t, fmt.Sprintf("tokens_n100=%d tokens_n1000=%d tokens_n2000=%d reads=%d equal=true", tokens[100], tokens[1000], tokens[2000], reads[2000]))
+	detailLog(t, fmt.Sprintf("tokens_n100=%d tokens_n500=%d tokens_n1000=%d tokens_n2000=%d reads=%d equal=true", tokens[100], tokens[500], tokens[1000], tokens[2000], reads[2000]))
 }
 
 func TestDetailCursorPaginatesWithoutDuplicates(t *testing.T) {

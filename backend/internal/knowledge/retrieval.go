@@ -22,12 +22,36 @@ import (
 const rrfK = 60.0
 
 type RetrievalRuntime struct {
-	repo          *Repository
-	embedding     *embedding.Service
-	reranker      Reranker
-	rerankTimeout time.Duration
-	settings      runtimeSettings
-	onlineGate    *resourceGate
+	repo           *Repository
+	embedding      *embedding.Service
+	reranker       Reranker
+	rerankTimeout  time.Duration
+	settings       runtimeSettings
+	onlineGate     *resourceGate
+	strategySource KnowledgeSearchStrategySource
+}
+
+// SetStrategySource 注入 active 策略快照提供者；传 nil 恢复默认检索行为。
+func (r *RetrievalRuntime) SetStrategySource(source KnowledgeSearchStrategySource) {
+	if r == nil {
+		return
+	}
+	r.strategySource = source
+}
+
+// StrategySource 返回当前策略提供者，便于生产接线核查。
+func (r *RetrievalRuntime) StrategySource() KnowledgeSearchStrategySource {
+	if r == nil {
+		return nil
+	}
+	return r.strategySource
+}
+
+func (r *RetrievalRuntime) activeKnowledgeSearchStrategy(ctx context.Context) (KnowledgeSearchStrategy, bool) {
+	if r == nil || r.strategySource == nil {
+		return KnowledgeSearchStrategy{}, false
+	}
+	return r.strategySource.ActiveKnowledgeSearchStrategy(ctx)
 }
 
 func NewRetrievalRuntime(repo *Repository, embeddingSvc *embedding.Service, runtime ...runtimeSettings) *RetrievalRuntime {
@@ -205,6 +229,11 @@ func (r *RetrievalRuntime) Search(ctx context.Context, tenantID string, req Sear
 	if limit > maxResultLimit {
 		limit = maxResultLimit
 	}
+	strategy, strategyActive := r.activeKnowledgeSearchStrategy(ctx)
+	req, limit, strategyVersion := ResolveKnowledgeSearchStrategy(req, limit, strategy, strategyActive)
+	if strategyVersion != "" {
+		resp.TraceStrategyVersion = strategyVersion
+	}
 	plan, err := buildQueryPlan(req, limit, r.settings)
 	if err != nil {
 		return resp, err
@@ -301,6 +330,10 @@ func (r *RetrievalRuntime) Search(ctx context.Context, tenantID string, req Sear
 	}
 	denseWeight := clampWeight(req.DenseWeight, 1)
 	sparseWeight := clampWeight(req.SparseWeight, 1)
+	if strategyVersion != "" {
+		denseWeight = clampStrategyWeight(strategy.VectorWeight)
+		sparseWeight = clampStrategyWeight(strategy.KeywordWeight)
+	}
 	for i, result := range results {
 		if result.err != nil {
 			if i == 0 {
@@ -381,6 +414,9 @@ func (r *RetrievalRuntime) Search(ctx context.Context, tenantID string, req Sear
 	prepared := prepareEvidenceCandidates(fused, chunkMap, minScore, plan.ParentExpansionTokenBudget, func(parentID string) (*Chunk, error) {
 		return r.repo.GetParentChunkAtContext(searchCtx, tenantID, parentID, temporal)
 	})
+	if strategyVersion != "" {
+		applyStrategyRecency(prepared, strategy.RecencyWeight)
+	}
 	deduped := dedupeEvidenceCandidates(prepared)
 	resolved := applySupersession(deduped, temporal)
 	reranked := resolved

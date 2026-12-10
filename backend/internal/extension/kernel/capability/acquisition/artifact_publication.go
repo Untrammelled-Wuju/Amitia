@@ -1,11 +1,13 @@
 package acquisition
 
 import (
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -23,6 +25,12 @@ var (
 type SigningKey struct {
 	ID     string
 	Public ed25519.PublicKey
+
+	// Private is optional key material owned by the authoritative host (the
+	// plugin kernel). When present the registry can sign on behalf of trusted
+	// callers; it never acts as a trust root on its own and rejects unknown or
+	// missing key ids instead of falling back to ad-hoc keys.
+	Private ed25519.PrivateKey `json:"-"`
 }
 
 type ReleaseSignature struct {
@@ -40,9 +48,12 @@ type ReleaseRecord struct {
 }
 
 type ReleaseRegistry struct {
-	trusted map[string]ed25519.PublicKey
-	records map[string]ReleaseRecord
-	now     func() time.Time
+	mu          sync.RWMutex
+	trusted     map[string]ed25519.PublicKey
+	signers     map[string]ed25519.PrivateKey
+	records     map[string]ReleaseRecord
+	now         func() time.Time
+	persistence ReleasePersistence
 }
 
 func releaseKey(identity ArtifactIdentity) string {
@@ -52,6 +63,7 @@ func releaseKey(identity ArtifactIdentity) string {
 func NewReleaseRegistry(keys []SigningKey) (*ReleaseRegistry, error) {
 	registry := &ReleaseRegistry{
 		trusted: make(map[string]ed25519.PublicKey, len(keys)),
+		signers: make(map[string]ed25519.PrivateKey, len(keys)),
 		records: make(map[string]ReleaseRecord),
 		now:     time.Now,
 	}
@@ -66,6 +78,9 @@ func NewReleaseRegistry(keys []SigningKey) (*ReleaseRegistry, error) {
 			return nil, fmt.Errorf("%w: duplicate key id %q", ErrReleaseInvalid, key.ID)
 		}
 		registry.trusted[key.ID] = append(ed25519.PublicKey(nil), key.Public...)
+		if len(key.Private) == ed25519.PrivateKeySize {
+			registry.signers[key.ID] = append(ed25519.PrivateKey(nil), key.Private...)
+		}
 	}
 	if len(registry.trusted) == 0 {
 		return nil, fmt.Errorf("%w: no trusted signing keys", ErrReleaseInvalid)
@@ -90,10 +105,50 @@ func SignArtifact(identity ArtifactIdentity, keyID string, private ed25519.Priva
 	return signature, nil
 }
 
-func (r *ReleaseRegistry) Register(identity ArtifactIdentity, signature ReleaseSignature) (ReleaseRecord, error) {
+// Sign produces a release signature with the private material of a trusted key.
+// It fails closed when the registry has no such key material; callers must not
+// fall back to locally generated keys.
+func (r *ReleaseRegistry) Sign(identity ArtifactIdentity, keyID string) (ReleaseSignature, error) {
+	if r == nil {
+		return ReleaseSignature{}, fmt.Errorf("%w: registry is nil", ErrReleaseInvalid)
+	}
+	if strings.TrimSpace(keyID) == "" {
+		return ReleaseSignature{}, fmt.Errorf("%w: signing key id is empty", ErrReleaseInvalid)
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	private, ok := r.signers[keyID]
+	if !ok || len(private) != ed25519.PrivateKeySize {
+		return ReleaseSignature{}, fmt.Errorf("%w: key=%q has no trusted private key material", ErrReleaseUntrustedKey, keyID)
+	}
+	return SignArtifact(identity, keyID, private)
+}
+
+// DefaultKeyID returns a stable identifier for the first trusted key, or an
+// empty string when the registry carries no trusted key material.
+func (r *ReleaseRegistry) DefaultKeyID() string {
+	if r == nil {
+		return ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.trusted) == 0 {
+		return ""
+	}
+	ids := make([]string, 0, len(r.trusted))
+	for id := range r.trusted {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids[0]
+}
+
+func (r *ReleaseRegistry) Register(ctx context.Context, identity ArtifactIdentity, signature ReleaseSignature) (ReleaseRecord, error) {
 	if r == nil {
 		return ReleaseRecord{}, fmt.Errorf("%w: registry is nil", ErrReleaseInvalid)
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if strings.TrimSpace(identity.Namespace) == "" || strings.TrimSpace(identity.Name) == "" || strings.TrimSpace(identity.Version) == "" {
 		return ReleaseRecord{}, fmt.Errorf("%w: incomplete artifact identity", ErrReleaseInvalid)
 	}
@@ -127,6 +182,10 @@ func (r *ReleaseRegistry) Register(identity ArtifactIdentity, signature ReleaseS
 		RegisteredAt: r.now().UTC(),
 	}
 	r.records[key] = record
+	if err := r.persistLocked(ctx); err != nil {
+		delete(r.records, key)
+		return ReleaseRecord{}, err
+	}
 	return record, nil
 }
 
@@ -134,15 +193,19 @@ func (r *ReleaseRegistry) Lookup(namespace, name, version string) (ReleaseRecord
 	if r == nil {
 		return ReleaseRecord{}, false
 	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	record, found := r.records[namespace+"/"+name+"@"+version]
 	return record, found
 }
 
 func (r *ReleaseRegistry) Publish(namespace, name, version string) error {
-	key := namespace + "/" + name + "@" + version
 	if r == nil {
 		return fmt.Errorf("%w: registry is nil", ErrReleaseInvalid)
 	}
+	key := namespace + "/" + name + "@" + version
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	record, found := r.records[key]
 	if !found {
 		return fmt.Errorf("%w: artifact=%s", ErrReleaseNotRegistered, key)
@@ -160,7 +223,7 @@ func (r *ReleaseRegistry) Publish(namespace, name, version string) error {
 	return nil
 }
 
-func (r *ReleaseRegistry) Revoke(namespace, name, version, reason string) error {
+func (r *ReleaseRegistry) Revoke(ctx context.Context, namespace, name, version, reason string) error {
 	if r == nil {
 		return fmt.Errorf("%w: registry is nil", ErrReleaseInvalid)
 	}
@@ -168,13 +231,20 @@ func (r *ReleaseRegistry) Revoke(namespace, name, version, reason string) error 
 		return fmt.Errorf("%w: revocation reason is empty", ErrReleaseInvalid)
 	}
 	key := namespace + "/" + name + "@" + version
-	record, found := r.records[key]
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	original, found := r.records[key]
 	if !found {
 		return fmt.Errorf("%w: artifact=%s", ErrReleaseNotRegistered, key)
 	}
+	record := original
 	record.Revoked = true
 	record.RevocationReason = reason
 	r.records[key] = record
+	if err := r.persistLocked(ctx); err != nil {
+		r.records[key] = original
+		return err
+	}
 	return nil
 }
 
@@ -183,6 +253,8 @@ func (r *ReleaseRegistry) Versions(namespace, name string) []string {
 		return nil
 	}
 	prefix := namespace + "/" + name + "@"
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	versions := make([]string, 0, len(r.records))
 	for key := range r.records {
 		if strings.HasPrefix(key, prefix) {

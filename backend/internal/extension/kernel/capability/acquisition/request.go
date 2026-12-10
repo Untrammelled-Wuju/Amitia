@@ -41,6 +41,12 @@ type AcquisitionRequest struct {
 	AllowGeneratedSkill bool `json:"allowGeneratedSkill"`
 	AutoInstallAllowed  bool `json:"autoInstallAllowed"`
 
+	// Provisioning carries a caller-declared candidate specification that must
+	// be built, independently verified, published and bound through the single
+	// authoritative acquisition lifecycle. It is nil for normal discovery-based
+	// acquisitions, which keep the existing search/install path unchanged.
+	Provisioning *CandidateProvisioningSpec `json:"provisioning,omitempty"`
+
 	Context AcquisitionContext `json:"context,omitempty"`
 }
 

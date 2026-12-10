@@ -16,7 +16,7 @@ export const RECEIPT_FILE = 'backend/internal/extension/kernel/providerrouter/re
 export const CONTRACT_FILE = 'backend/internal/extension/kernel/providerrouter/contract/contract.go'
 export const TRACE_FILE = 'backend/internal/extension/kernel/providerrouter/trace.go'
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
-export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/orchestrator.go'
+export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/intent.go'
 export const EXECUTOR_FILE = 'backend/internal/uiagent/executor.go'
 export const PROBE_PACKAGE = 'internal/extension/kernel/providerrouter'
 export const PROBE_TAG = 'rsi_b37'
@@ -36,11 +36,11 @@ export const SOURCE_GUARDS = [
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
       'pending := Receipt{',
       'State:          ReceiptInvoked,',
       'invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '派发必须按 invoked 回执落库 → 调用 invoker → 前进 receipted 的顺序推进'
   },
@@ -81,8 +81,8 @@ export const SOURCE_GUARDS = [
   },
   {
     file: ORCHESTRATOR_FILE,
-    patterns: ['func Execute(ctx context.Context, plan UIChangePlan, executor *UIExecutor) (*UIResult, error) {'],
-    why: 'UI Agent 编排入口保留在 internal/uiagent/orchestrator.go'
+    patterns: ['type UIIntent struct {', 'type UITarget struct {'],
+    why: 'UI Agent 意图/目标定义保留在 internal/uiagent/intent.go（原 orchestrator.go 已按规范删除）'
   },
   {
     file: SPEC_FILE,
@@ -110,7 +110,7 @@ export const ABSENT_GUARDS = [
   {
     file: ORCHESTRATOR_FILE,
     patterns: ['os.WriteFile(', 'os.Remove('],
-    why: 'UI Agent 编排器不得直接写盘'
+    why: 'UI Agent 意图层不得直接写盘'
   }
 ]
 
@@ -335,7 +335,7 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }

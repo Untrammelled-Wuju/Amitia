@@ -183,6 +183,9 @@ func (h *InboundHandler) Handle(c *gin.Context) {
 	if result != nil {
 		response["interactionId"] = result.InteractionID
 		response["outcome"] = result.Outcome
+		if len(result.Extensions) > 0 {
+			response["extensions"] = result.Extensions
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"code": http.StatusOK, "msg": "ok", "data": response})
 }
@@ -267,6 +270,7 @@ func buildUnifiedEntryRequest(extensionID, moduleID string, request InboundReque
 		PeerID:              request.PeerID,
 		SpaceID:             request.SpaceID,
 		Source:              source,
+		SourceTrust:         string(channelInboundSourceTrust()),
 		AdmissionTrigger:    strings.TrimSpace(request.TriggerMode),
 		AdmissionExplicit:   strings.TrimSpace(request.TriggerMode) == "direct" || strings.TrimSpace(request.TriggerMode) == "mention" || strings.TrimSpace(request.TriggerMode) == "prefix" || strings.TrimSpace(request.TriggerMode) == "reply",
 		CharacterID:         request.CharacterID,
@@ -292,6 +296,14 @@ func buildUnifiedEntryRequest(extensionID, moduleID string, request InboundReque
 		FileName:            strings.TrimSpace(request.FileName),
 	}
 	return entryRequest
+}
+
+// channelInboundSourceTrust 是绑定渠道入口的可信来源分级。
+// /api/channels/inbound 只承载渠道对端文字，统一记为引用文本；provider 通过
+// InboundRequest.Source 自报的来源不参与分级，避免对端或 provider 把文字升级成
+// 用户直接指令。本地 UI、语音与可信设备输入走 web/device-mesh 入口，不经过这里。
+func channelInboundSourceTrust() interaction.EntryTrust {
+	return interaction.EntryTrustPeerText
 }
 
 func derivedConversationID(request InboundRequest) string {

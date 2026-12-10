@@ -46,11 +46,11 @@ export const SOURCE_GUARDS = [
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
       'pending := Receipt{',
       'State:          ReceiptInvoked,',
       'invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '派发必须按 invoked 回执落库 → 调用 invoker → 前进 receipted 的顺序推进'
   },
@@ -315,7 +315,7 @@ func TestB31RouterProbe(t *testing.T) {
 	invokedRouter := b31Router(t, []plugincontract.ServiceDescriptor{device}, invokedInvoker, invokedStore)
 	_, invokedErr := invokedRouter.Dispatch(ctx, b31Request(hash, "idem-invoked"))
 	fmt.Printf("b31-s04 case=replay-invoked reason=%s sentinel=%t invokerCalls=%d\\n",
-		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrUnknown), invokedInvoker.calls)
+		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrIdempotencyConflict), invokedInvoker.calls)
 
 	receiptedInvoker := &b31Invoker{}
 	receiptedRouter := b31Router(t, []plugincontract.ServiceDescriptor{device}, receiptedInvoker, nil)
@@ -412,7 +412,7 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }
@@ -451,7 +451,7 @@ export function evaluate({ root }) {
   if (noBuiltin.traceService !== DOMAIN_SERVICE_ID) problems.push(`无 provider 时 Trace 仍应携带 service=${DOMAIN_SERVICE_ID}，实际 ${noBuiltin.traceService ?? '缺失'}`)
   if (noMatch.reason !== 'no_builtin') problems.push(`契约哈希不匹配期望 no_builtin，实际 ${noMatch.reason ?? '缺失'}`)
   if (noMatch.invokerCalls !== '0') problems.push(`契约哈希不匹配时不得调用 invoker，实际 ${noMatch.invokerCalls ?? '缺失'}`)
-  if (replayInvoked.reason !== 'unknown') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
+  if (replayInvoked.reason !== 'rejected') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
   if (replayInvoked.invokerCalls !== '0') problems.push(`已存在 invoked 回执时不得调用 invoker，实际 ${replayInvoked.invokerCalls ?? '缺失'}`)
   if (replayReceipted.reason !== 'unknown') problems.push(`已存在 receipted 回执期望 unknown，实际 ${replayReceipted.reason ?? '缺失'}`)
   if (replayReceipted.invokerCalls !== '1') problems.push(`已存在 receipted 回执时 invoker 次数必须仍为 1，实际 ${replayReceipted.invokerCalls ?? '缺失'}`)
@@ -494,7 +494,7 @@ export function evaluate({ root }) {
     },
     {
       id: 'unknown-no-replay',
-      ok: replayInvoked.reason === 'unknown' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1',
+      ok: replayInvoked.reason === 'rejected' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1',
       detail: `invoked/receipted 未知路径 invokerCalls=${replayInvoked.invokerCalls}/${replayReceipted.invokerCalls}`
     },
     { id: 'reject-invalid', ok: rejected.reason === 'rejected' && rejected.invokerCalls === '0', detail: `缺 serviceId 请求 reason=${rejected.reason ?? '缺失'} invokerCalls=${rejected.invokerCalls ?? '缺失'}` },

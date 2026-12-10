@@ -226,12 +226,12 @@ func TestToolFacadeModelToolsForTaskBoundsLargeCatalog(t *testing.T) {
 	}
 
 	facade := NewToolFacade(reg, nil)
-	all, err := facade.ModelToolsForTask(ctx, InvocationScope{SpaceID: "space-1"}, "", 0, 0)
+	empty, err := facade.ModelToolsForTask(ctx, InvocationScope{SpaceID: "space-1"}, "", 0, 0)
 	if err != nil {
 		t.Fatalf("ModelToolsForTask empty query: %v", err)
 	}
-	if len(all) != 120 {
-		t.Fatalf("expected all 120 tools on empty query, got %d", len(all))
+	if len(empty) != 0 {
+		t.Fatalf("empty query must not inject the catalog, got %d tools", len(empty))
 	}
 
 	bounded, err := facade.ModelToolsForTask(ctx, InvocationScope{SpaceID: "space-1"}, "搜索记忆 query memory", 0, 0)

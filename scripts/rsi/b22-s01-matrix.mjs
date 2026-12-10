@@ -80,7 +80,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: INVENTORY_FILE,
-    patterns: ['"domains"', '"routes": 1201', '"domain": "extension"'],
+    patterns: ['"domains"', '"routes": 1199', '"domain": "extension"'],
     why: '路由级盘点必须存在且含 extension 域，交叉校验才有依据'
   }
 ]

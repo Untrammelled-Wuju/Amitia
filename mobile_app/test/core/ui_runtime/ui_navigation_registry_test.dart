@@ -269,12 +269,6 @@ void main() {
         items.singleWhere((item) => item.route == '/vendor-import').placement,
         UINavigationPlacement.contextual,
       );
-      expect(
-        UINavigationRegistry.resolvePrimary(
-          snapshot,
-        ).where((item) => item.extensionId != null).map((item) => item.route),
-        ['/hub'],
-      );
     },
   );
 

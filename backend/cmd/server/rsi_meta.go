@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,34 @@ import (
 	"github.com/u-ai/backend/internal/migration"
 	"gorm.io/gorm"
 )
+
+func cloneMetric(metric *float64) *float64 {
+	if metric == nil {
+		return nil
+	}
+	value := *metric
+	return &value
+}
+
+func traceOutcomeMean(trace metapolicy.SearchTrace) (float64, bool) {
+	sum := 0.0
+	count := 0
+	for _, node := range trace.Nodes {
+		if node.OutcomeMetric == nil {
+			continue
+		}
+		value := *node.OutcomeMetric
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			continue
+		}
+		sum += value
+		count++
+	}
+	if count == 0 {
+		return 0, false
+	}
+	return sum / float64(count), true
+}
 
 type RSIMetaStateRecord struct {
 	ID                   string    `gorm:"column:id;primaryKey"`
@@ -42,15 +71,26 @@ type RSIMetaSnapshot struct {
 }
 
 type RSIMetaController struct {
-	mu               sync.Mutex
-	db               *gorm.DB
-	activePolicy     metapolicy.MetaPolicy
-	baselinePolicy   metapolicy.MetaPolicy
-	trace            metapolicy.SearchTrace
-	lastPlan         *metapolicy.MetaSearchPlan
-	lastAdjudication *metameasure.Adjudication
-	rollbacksCount   int
-	revision         int64
+	mu                 sync.Mutex
+	db                 *gorm.DB
+	activePolicy       metapolicy.MetaPolicy
+	baselinePolicy     metapolicy.MetaPolicy
+	trace              metapolicy.SearchTrace
+	lastPlan           *metapolicy.MetaSearchPlan
+	lastAdjudication   *metameasure.Adjudication
+	rollbacksCount     int
+	revision           int64
+	promotionObserved  *float64
+	lastPromotedDigest string
+	vetoedPolicies     map[string]string
+}
+
+type RSIMetaMaintenanceResult struct {
+	Proposal     *metapolicy.PolicyProposal
+	Adjudication *metameasure.Adjudication
+	Applied      bool
+	RolledBack   bool
+	Vetoed       string
 }
 
 func NewRSIMetaController(db *gorm.DB) (*RSIMetaController, error) {
@@ -65,7 +105,8 @@ func NewRSIMetaController(db *gorm.DB) (*RSIMetaController, error) {
 				{ID: "meta-root", Attempt: 1, Order: 1, CostMicro: 0},
 			},
 		},
-		revision: 1,
+		revision:       1,
+		vetoedPolicies: make(map[string]string),
 	}
 	if db != nil {
 		if err := migration.ValidateModels(db, &RSIMetaStateRecord{}); err != nil {
@@ -155,8 +196,15 @@ func (m *RSIMetaController) persistLocked(ctx context.Context) error {
 }
 
 func (m *RSIMetaController) RecordSearchOutcome(ctx context.Context, parentID, candidateID string, attempt int, costMicro int64, failureReason string, unexplored ...string) error {
+	return m.RecordSearchOutcomeWithMetric(ctx, parentID, candidateID, attempt, costMicro, nil, failureReason, unexplored...)
+}
+
+func (m *RSIMetaController) RecordSearchOutcomeWithMetric(ctx context.Context, parentID, candidateID string, attempt int, costMicro int64, outcomeMetric *float64, failureReason string, unexplored ...string) error {
 	if m == nil {
 		return fmt.Errorf("rsi meta: controller unavailable")
+	}
+	if outcomeMetric != nil && (math.IsNaN(*outcomeMetric) || math.IsInf(*outcomeMetric, 0)) {
+		return fmt.Errorf("%w: 结果指标 %v 非有限值", meta.ErrMetaInput, *outcomeMetric)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -190,6 +238,7 @@ func (m *RSIMetaController) RecordSearchOutcome(ctx context.Context, parentID, c
 		Attempt:       attempt,
 		Order:         nextOrder,
 		CostMicro:     costMicro,
+		OutcomeMetric: cloneMetric(outcomeMetric),
 		FailureReason: strings.TrimSpace(failureReason),
 		Unexplored:    unexplored,
 	}
@@ -276,6 +325,108 @@ func (m *RSIMetaController) ObserveMetaPerformance(ctx context.Context, baseline
 		return false, err
 	}
 	return true, nil
+}
+
+func (m *RSIMetaController) MaintainMetaPolicy(ctx context.Context, adjudicatorID, candidateID string) (RSIMetaMaintenanceResult, error) {
+	if m == nil {
+		return RSIMetaMaintenanceResult{}, fmt.Errorf("rsi meta: controller unavailable")
+	}
+	m.mu.Lock()
+	trace := metapolicy.SearchTrace{RootID: m.trace.RootID, Nodes: append([]metapolicy.SearchNode(nil), m.trace.Nodes...)}
+	active := m.activePolicy.Clone()
+	observed := cloneMetric(m.promotionObserved)
+	lastDigest := m.lastPromotedDigest
+	vetoed := make(map[string]string, len(m.vetoedPolicies))
+	for digest, reason := range m.vetoedPolicies {
+		vetoed[digest] = reason
+	}
+	m.mu.Unlock()
+
+	result := RSIMetaMaintenanceResult{}
+	if observed != nil {
+		current, known := traceOutcomeMean(trace)
+		if known && current+1e-6 < *observed {
+			rolled, err := m.ObserveMetaPerformance(ctx, *observed, current)
+			if err != nil {
+				return result, err
+			}
+			m.mu.Lock()
+			m.promotionObserved = nil
+			if lastDigest != "" {
+				if m.vetoedPolicies == nil {
+					m.vetoedPolicies = make(map[string]string)
+				}
+				m.vetoedPolicies[lastDigest] = "rolled_back"
+				result.Vetoed = lastDigest
+			}
+			m.lastPromotedDigest = ""
+			m.mu.Unlock()
+			result.RolledBack = rolled
+			return result, nil
+		}
+	}
+	if len(trace.Nodes) < 2 {
+		return result, nil
+	}
+	proposal, err := metapolicy.SelectProposalFromHistory([]metapolicy.SearchTrace{trace}, active)
+	if err != nil {
+		return result, fmt.Errorf("rsi meta: propose next policy: %w", err)
+	}
+	if proposal == nil {
+		return result, nil
+	}
+	if _, blocked := vetoed[proposal.Candidate.Digest()]; blocked {
+		result.Vetoed = proposal.Candidate.Digest()
+		return result, nil
+	}
+	candidate := strings.TrimSpace(candidateID)
+	if candidate == "" {
+		candidate = proposal.Candidate.Digest()
+	}
+	adj, applied, err := m.AdjudicateAndApplyPolicy(ctx, adjudicatorID, candidate, proposal.Candidate, proposal.BaselineScore, proposal.CandidateScore, true, true, 0)
+	if err != nil {
+		return result, err
+	}
+	result.Proposal = proposal
+	result.Adjudication = &adj
+	result.Applied = applied
+	if applied {
+		m.mu.Lock()
+		if observed, ok := traceOutcomeMean(trace); ok {
+			m.promotionObserved = &observed
+		}
+		m.lastPromotedDigest = proposal.Candidate.Digest()
+		m.mu.Unlock()
+	}
+	return result, nil
+}
+
+// RSIMetaExplorationEvidence 汇总自主探索可复用的搜索证据。R06-04 在
+// RequireMetaEvidence 打开时用它作为额外门槛，避免仅凭主题目录空转。
+type RSIMetaExplorationEvidence struct {
+	TraceNodes int `json:"traceNodes"`
+	Outcomes   int `json:"outcomes"`
+	Rollbacks  int `json:"rollbacks"`
+}
+
+// ExplorationEvidence 返回当前搜索轨迹的规模与已产生结果的节点数。
+func (m *RSIMetaController) ExplorationEvidence() RSIMetaExplorationEvidence {
+	if m == nil {
+		return RSIMetaExplorationEvidence{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	outcomes := 0
+	for _, node := range m.trace.Nodes {
+		if node.OutcomeMetric != nil || strings.TrimSpace(node.FailureReason) != "" {
+			outcomes++
+		}
+	}
+	return RSIMetaExplorationEvidence{
+		TraceNodes: len(m.trace.Nodes),
+		Outcomes:   outcomes,
+		Rollbacks:  m.rollbacksCount,
+	}
 }
 
 func (m *RSIMetaController) Snapshot() RSIMetaSnapshot {

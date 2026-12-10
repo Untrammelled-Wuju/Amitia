@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/composables/useApi", () => ({ apiClient: {} }));
 
-import { extractRawError } from "@/views/kernel/rsi-api";
+import { extractRawError, parseEvolutionReceipt, parseOwnedChatExtensions } from "@/views/kernel/rsi-api";
 
 describe("RSI error details", () => {
   it("retains the original failure and the partial write status", () => {
@@ -32,5 +32,42 @@ describe("RSI retry 错误原文透传", () => {
     expect(extractRawError({ message: unsupported })).toBe(unsupported);
     expect(extractRawError({ message: cas })).toBe(cas);
     expect(extractRawError({ message: notFound })).toBe(notFound);
+  });
+});
+
+describe("R09-02 正常聊天进化回执解析", () => {
+  it("接受真实回执字段且保留 campaignStatus 供核验判定", () => {
+    const receipt = parseEvolutionReceipt({
+      goalId: "goal-1",
+      goalStatus: "active",
+      targetKind: "strategy",
+      targetId: "core.strategy",
+      campaignId: "cmp-1",
+      campaignStatus: "completed",
+      status: "applied",
+      queued: false,
+      created: true,
+      campaignCreated: true,
+    });
+    expect(receipt?.campaignId).toBe("cmp-1");
+    expect(receipt?.campaignStatus).toBe("completed");
+    expect(receipt?.status).toBe("applied");
+    expect(receipt?.created).toBe(true);
+  });
+
+  it("缺少 goalId 或 status 的回执被拒绝，不伪造任务引用", () => {
+    expect(parseEvolutionReceipt({ campaignId: "cmp-1", status: "accepted" })).toBeNull();
+    expect(parseEvolutionReceipt({ goalId: "goal-1" })).toBeNull();
+    expect(parseEvolutionReceipt({ goalId: "goal-1", status: "made-up-status" })).toBeNull();
+    expect(parseEvolutionReceipt(null)).toBeNull();
+  });
+
+  it("扩展包装层只接受 evolutionReceipt，未知扩展报错不吞掉", () => {
+    expect(parseOwnedChatExtensions(undefined)).toBeNull();
+    expect(parseOwnedChatExtensions({})).toBeNull();
+    const parsed = parseOwnedChatExtensions({ evolutionReceipt: { goalId: "g", status: "accepted" } });
+    expect(parsed?.evolutionReceipt?.goalId).toBe("g");
+    expect(() => parseOwnedChatExtensions({ evolutionReceipt: { status: "accepted" } })).toThrow(/evolutionReceipt/);
+    expect(() => parseOwnedChatExtensions({ somethingElse: {} })).toThrow(/somethingElse/);
   });
 });

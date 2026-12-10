@@ -39,6 +39,13 @@ const (
 var ErrTaskSelectorInvalid = errors.New("task selector is invalid")
 var ErrTaskContractInvalid = errors.New("task contract declaration is invalid")
 
+const (
+	boundedDomainCandidateLimit  = 64
+	boundedSummaryCandidateLimit = 192
+	boundedFallbackCandidateRoof = 512
+	boundedSearchCandidateRoof   = 1024
+)
+
 type taskDomainEntry struct {
 	domain TaskDomain
 	terms  []string
@@ -134,7 +141,11 @@ type TaskSelector struct {
 }
 
 func NewTaskSelector(registry *ToolRegistry, availability AvailabilityEvaluator) *TaskSelector {
-	return &TaskSelector{registry: registry, availability: availability}
+	var descriptors *DescriptorIndex
+	if registry != nil {
+		descriptors = registry.DescriptorIndex()
+	}
+	return &TaskSelector{registry: registry, availability: availability, descriptors: descriptors}
 }
 
 func (s *TaskSelector) WithDescriptorIndex(index *DescriptorIndex) *TaskSelector {
@@ -184,7 +195,9 @@ type SelectionReport struct {
 	Selected            []SelectedTool
 	Rejected            []RejectedTool
 	IndexedCandidates   int
+	IndexRevision       uint64
 	UsedDescriptorIndex bool
+	BoundedFallback     bool
 }
 
 func (r SelectionReport) SelectedIDs() []string {
@@ -272,7 +285,11 @@ func (s *TaskSelector) selectWithCandidateBudget(ctx context.Context, invocation
 		if candidateVersion != nil {
 			return report, fmt.Errorf("%w: exact routes cannot be reranked", ErrTaskSelectorInvalid)
 		}
-		return s.selectExact(ctx, report.Profile, invocation, ids, limit)
+		exactReport, err := s.selectExact(ctx, report.Profile, invocation, ids, limit)
+		if err == nil && s.descriptors != nil {
+			exactReport.IndexRevision = s.descriptors.Revision()
+		}
+		return exactReport, err
 	}
 	lowered := strings.ToLower(query)
 	candidates := make([]RankCandidate, 0, 8)
@@ -301,11 +318,18 @@ func (s *TaskSelector) selectWithCandidateBudget(ctx context.Context, invocation
 	}
 	if s.descriptors != nil {
 		seen := make(map[string]bool)
-		budgets := []int{64, 256, 1024}
+		budgets := []int{64, 256, boundedSearchCandidateRoof}
 		if candidateBudget > 0 {
 			budgets = []int{candidateBudget}
 		}
+		ceiling := boundedSearchCandidateRoof
+		if candidateBudget > 0 {
+			ceiling = candidateBudget
+		}
 		for _, budget := range budgets {
+			if report.IndexedCandidates >= ceiling {
+				break
+			}
 			ids := s.descriptors.SearchCandidates(query, budget)
 			if len(ids) == 0 {
 				break
@@ -313,6 +337,9 @@ func (s *TaskSelector) selectWithCandidateBudget(ctx context.Context, invocation
 			report.UsedDescriptorIndex = true
 			relevant := false
 			for _, id := range ids {
+				if report.IndexedCandidates >= ceiling {
+					break
+				}
 				if err := ctx.Err(); err != nil {
 					return SelectionReport{Profile: report.Profile}, err
 				}
@@ -335,10 +362,28 @@ func (s *TaskSelector) selectWithCandidateBudget(ctx context.Context, invocation
 		}
 	}
 	if !report.UsedDescriptorIndex {
-		for _, tool := range s.registry.List(ctx, ToolFilter{}) {
-			if _, err := addTool(tool); err != nil {
-				return SelectionReport{Profile: report.Profile}, err
+		if s.descriptors != nil {
+			report.BoundedFallback = true
+			seen := make(map[string]bool)
+			for _, id := range s.boundedFallbackCandidates(query, report.Profile) {
+				if err := ctx.Err(); err != nil {
+					return SelectionReport{Profile: report.Profile}, err
+				}
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				tool, ok := s.registry.Get(ctx, id)
+				if !ok || tool.Internal {
+					continue
+				}
+				report.IndexedCandidates++
+				if _, err := addTool(tool); err != nil {
+					return SelectionReport{Profile: report.Profile}, err
+				}
 			}
+		} else {
+			return SelectionReport{Profile: report.Profile}, fmt.Errorf("%w: descriptor index is required", ErrTaskSelectorInvalid)
 		}
 	}
 	if s.ranking != nil {
@@ -400,7 +445,67 @@ func (s *TaskSelector) selectWithCandidateBudget(ctx context.Context, invocation
 	if limit > 0 && len(report.Selected) > limit {
 		report.Selected = report.Selected[:limit]
 	}
+	if s.descriptors != nil {
+		report.IndexRevision = s.descriptors.Revision()
+	}
 	return report, nil
+}
+
+func (s *TaskSelector) boundedFallbackCandidates(query string, profile TaskProfile) []string {
+	if s == nil || s.descriptors == nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	ids := make([]string, 0, boundedFallbackCandidateRoof)
+	add := func(candidates []string) {
+		for _, id := range candidates {
+			if len(ids) >= boundedFallbackCandidateRoof {
+				return
+			}
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	domains := []TaskDomain{profile.Domain}
+	domains = append(domains, fallbackDomains(query)...)
+	for _, domain := range domains {
+		if domain == "" || domain == TaskDomainUnknown {
+			continue
+		}
+		if len(ids) >= boundedFallbackCandidateRoof {
+			break
+		}
+		limit := boundedDomainCandidateLimit
+		if remaining := boundedFallbackCandidateRoof - len(ids); limit > remaining {
+			limit = remaining
+		}
+		add(s.descriptors.DomainCandidates(domain, limit))
+	}
+	add(s.descriptors.SummaryCandidates(query, boundedSummaryCandidateLimit))
+	return ids
+}
+
+func fallbackDomains(text string) []TaskDomain {
+	lowered := strings.ToLower(text)
+	domains := make([]TaskDomain, 0, 2)
+	seen := make(map[TaskDomain]bool)
+	for _, entry := range taskDomainLexicon {
+		matched := false
+		for _, term := range entry.terms {
+			if strings.Contains(lowered, term) {
+				matched = true
+				break
+			}
+		}
+		if matched && !seen[entry.domain] {
+			seen[entry.domain] = true
+			domains = append(domains, entry.domain)
+		}
+	}
+	return domains
 }
 
 func (s *TaskSelector) hardFilter(ctx context.Context, tool ToolDefinition, invocation ToolInvocationContext) ([]AvailabilityReason, error, error) {

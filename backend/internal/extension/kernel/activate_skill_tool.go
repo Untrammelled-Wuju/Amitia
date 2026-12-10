@@ -4,19 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/u-ai/backend/internal/agent/tool"
+	"github.com/u-ai/backend/internal/extension/kernel/agent_skill"
 )
 
 const ActivateSkillToolName = "activate_skill"
+
+// MaxActivateSkillEnumEntries bounds the activate_skill name enum. The enum is
+// a suggestion subset only: candidates are ranked by task keyword match and
+// then activation priority, and capped so a large installed-skill catalog
+// cannot bloat the model tool schema (each entry costs roughly len(name)/4
+// tokens). Explicit activation of any other installed skill stays available.
+const MaxActivateSkillEnumEntries = 32
 
 func buildActivateSkillTool(names []string) tool.Tool {
 	return tool.Tool{
 		Type: "function",
 		Function: tool.Function{
 			Name:        ActivateSkillToolName,
-			Description: "Activate an Agent Skill by name. Use this tool when you need specialized capabilities from an available skill.",
+			Description: "Activate an Agent Skill by name. The enum lists task-relevant suggestions bounded to a small set; any other installed skill name may still be passed explicitly.",
 			Parameters: tool.Parameters{
 				Type: "object",
 				Properties: map[string]tool.Property{
@@ -90,14 +99,28 @@ func (f *ToolFacade) handleActivateSkill(ctx context.Context, input json.RawMess
 	}, nil
 }
 
-func (f *ToolFacade) resolveVisibleSkillNames(ctx context.Context, scope InvocationScope) ([]string, error) {
+func (f *ToolFacade) resolveVisibleSkillNames(ctx context.Context, scope InvocationScope, query string) ([]string, error) {
 	if f.agentSkillRuntime == nil {
 		return nil, nil
 	}
-	catalog := f.agentSkillRuntime.Available(ctx, scope)
-	names := make([]string, 0, len(catalog))
-	for _, entry := range catalog {
-		names = append(names, entry.Name)
+	items := f.agentSkillRuntime.Available(ctx, scope)
+	trimmed := strings.TrimSpace(query)
+	ranked := append([]agent_skill.AgentSkillDefinition(nil), items...)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		return agentSkillKeywordMatch(ranked[i].Activation.Keywords, trimmed) && !agentSkillKeywordMatch(ranked[j].Activation.Keywords, trimmed)
+	})
+	if len(ranked) > MaxActivateSkillEnumEntries {
+		ranked = ranked[:MaxActivateSkillEnumEntries]
+	}
+	names := make([]string, 0, len(ranked))
+	seen := make(map[string]bool, len(ranked))
+	for _, entry := range ranked {
+		name := strings.TrimSpace(entry.Name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
 	}
 	return names, nil
 }

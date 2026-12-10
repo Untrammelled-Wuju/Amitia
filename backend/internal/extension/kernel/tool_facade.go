@@ -15,7 +15,6 @@ import (
 	"github.com/u-ai/backend/internal/agentpermission"
 	"github.com/u-ai/backend/internal/auth"
 	coreexec "github.com/u-ai/backend/internal/execution"
-	"github.com/u-ai/backend/internal/extension/kernel/agent_skill"
 	"github.com/u-ai/backend/internal/extension/kernel/agentcontext"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
@@ -53,7 +52,6 @@ type ToolFacade struct {
 	executionKernel       *execution.ExecutionPipeline
 	capabilityResolver    capability.CapabilityResolver
 	hookService           *hook.Service
-	agentSkillCatalog     *agent_skill.AgentSkillCatalog
 	agentSkillRuntime     *AgentSkillRuntime
 	runSkillScriptHandler RunSkillScriptHandler
 	skillResourceHandler  SkillResourceHandler
@@ -352,10 +350,6 @@ func (f *ToolFacade) SetHookService(svc *hook.Service) {
 	f.hookService = svc
 }
 
-func (f *ToolFacade) SetAgentSkillCatalog(catalog *agent_skill.AgentSkillCatalog) {
-	f.agentSkillCatalog = catalog
-}
-
 func (f *ToolFacade) SetAgentSkillRuntime(runtime *AgentSkillRuntime) {
 	f.agentSkillRuntime = runtime
 }
@@ -397,13 +391,10 @@ func (f *ToolFacade) TryRecoverMissingCapability(ctx context.Context, err error,
 
 func (f *ToolFacade) PrepareAgentSkillPrompt(ctx context.Context, scope InvocationScope, message string) (string, []ActivatedSkill, []string) {
 	f.counters.IncPrepareAgentSkillPrompt()
-	if f.agentSkillRuntime != nil {
-		return f.agentSkillRuntime.PreparePrompt(ctx, scope, message)
+	if f.agentSkillRuntime == nil {
+		return "", nil, []string{"agent skill runtime unavailable"}
 	}
-	if f.agentSkillCatalog == nil {
-		return "", nil, nil
-	}
-	return f.buildAgentSkillPrompt(ctx, scope, message)
+	return f.agentSkillRuntime.PreparePrompt(ctx, scope, message)
 }
 
 func (f *ToolFacade) EndAgentSkillRound(scope InvocationScope) {
@@ -550,28 +541,21 @@ func stringMetadata(metadata map[string]any, key, fallback string) string {
 	return fallback
 }
 
-func (f *ToolFacade) ModelTools(ctx context.Context, scope InvocationScope) ([]tool.Tool, error) {
-	f.counters.IncModelTools()
-	if f.toolRegistry == nil {
-		return nil, nil
-	}
-	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
-	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
-}
-
 func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScope, query string, tokenBudget int, limit int) ([]tool.Tool, error) {
 	f.counters.IncModelTools()
 	if f.toolRegistry == nil {
 		return nil, nil
 	}
 	trimmedQuery := strings.TrimSpace(query)
-	visibleCount := f.toolRegistry.CountVisibleEnabled()
-	if f.exposureManager != nil && f.agentContext != nil && trimmedQuery != "" && (limit > 0 || tokenBudget > 0 || visibleCount > 64) {
+	if trimmedQuery == "" {
+		return []tool.Tool{}, nil
+	}
+	if f.exposureManager != nil && f.agentContext != nil {
 		if limit < 0 || tokenBudget < 0 {
 			return nil, fmt.Errorf("%w: limit=%d token budget=%d", agentcontext.ErrAgentContextInvalid, limit, tokenBudget)
 		}
 		effectiveLimit := limit
-		if effectiveLimit <= 0 && visibleCount > 64 {
+		if effectiveLimit <= 0 {
 			effectiveLimit = 12
 		}
 		effectiveBudget := tokenBudget
@@ -595,20 +579,9 @@ func (f *ToolFacade) ModelToolsForTask(ctx context.Context, scope InvocationScop
 			def.InputSchema = page.Views[index].InputSchema
 			visible = append(visible, def)
 		}
-		return f.modelToolsFromOrderedKernelDefsWithBudget(ctx, scope, visible, effectiveBudget-page.UsedTokens, tokenBudget > 0), nil
+		return f.modelToolsFromOrderedKernelDefsWithBudget(ctx, scope, trimmedQuery, visible, effectiveBudget-page.UsedTokens, tokenBudget > 0), nil
 	}
-	defs := f.toolRegistry.List(ctx, capability.ToolFilter{Enabled: boolPtr(true)})
-	if trimmedQuery != "" {
-		filtered := make([]capability.ToolDefinition, 0, len(defs))
-		for _, def := range defs {
-			if !def.ModelExposure.ExposedByDefault && !definitionMatchesQuery(def, trimmedQuery) {
-				continue
-			}
-			filtered = append(filtered, def)
-		}
-		return f.modelToolsFromKernelDefs(ctx, scope, filtered), nil
-	}
-	return f.modelToolsFromKernelDefs(ctx, scope, defs), nil
+	return nil, fmt.Errorf("%w: task-scoped tool discovery is not configured", agentcontext.ErrAgentContextInvalid)
 }
 
 func (f *ToolFacade) ModelToolByName(ctx context.Context, scope InvocationScope, modelName string) (tool.Tool, bool) {
@@ -711,26 +684,6 @@ func capabilityDiscoverIntArg(raw interface{}, fallback int) int {
 	return fallback
 }
 
-func definitionMatchesQuery(def capability.ToolDefinition, query string) bool {
-	lowered := strings.ToLower(strings.TrimSpace(query))
-	if lowered == "" {
-		return false
-	}
-	for _, cat := range def.ModelExposure.Categories {
-		token := strings.ToLower(strings.TrimSpace(cat))
-		if token != "" && strings.Contains(lowered, token) {
-			return true
-		}
-	}
-	for _, field := range []string{def.ModelName, def.Name} {
-		token := strings.ToLower(strings.TrimSpace(field))
-		if token != "" && strings.Contains(lowered, token) {
-			return true
-		}
-	}
-	return false
-}
-
 func (f *ToolFacade) BuildAgentContext(ctx context.Context, scope InvocationScope, query string, tokenBudget int, limit int, detail bool) (agentcontext.AgentContext, error) {
 	if f == nil || f.agentContext == nil {
 		return agentcontext.AgentContext{}, fmt.Errorf("%w: agent context builder unavailable", agentcontext.ErrAgentContextInvalid)
@@ -796,29 +749,15 @@ func buildToolInvocationContext(scope InvocationScope, userMessage string) capab
 	return invocation
 }
 
-func (f *ToolFacade) modelToolsFromKernelDefs(ctx context.Context, scope InvocationScope, defs []capability.ToolDefinition) []tool.Tool {
-	sort.SliceStable(defs, func(i, j int) bool {
-		if defs[i].ModelExposure.Priority != defs[j].ModelExposure.Priority {
-			return defs[i].ModelExposure.Priority > defs[j].ModelExposure.Priority
-		}
-		return defs[i].ID < defs[j].ID
-	})
-	return f.modelToolsFromOrderedKernelDefs(ctx, scope, defs)
-}
-
-func (f *ToolFacade) modelToolsFromOrderedKernelDefs(ctx context.Context, scope InvocationScope, defs []capability.ToolDefinition) []tool.Tool {
-	return f.modelToolsFromOrderedKernelDefsWithBudget(ctx, scope, defs, 0, false)
-}
-
 func estimateExtraToolTokens(item tool.Tool) int {
 	raw, err := json.Marshal(item.Function.Parameters)
 	if err != nil {
 		return (len(item.Function.Name) + len(item.Function.Description)) / 4
 	}
-	return (len(item.Function.Name)+len(item.Function.Description)+len(raw)+3)/4
+	return (len(item.Function.Name) + len(item.Function.Description) + len(raw) + 3) / 4
 }
 
-func (f *ToolFacade) modelToolsFromOrderedKernelDefsWithBudget(ctx context.Context, scope InvocationScope, defs []capability.ToolDefinition, remainingBudget int, enforceBudget bool) []tool.Tool {
+func (f *ToolFacade) modelToolsFromOrderedKernelDefsWithBudget(ctx context.Context, scope InvocationScope, query string, defs []capability.ToolDefinition, remainingBudget int, enforceBudget bool) []tool.Tool {
 	tools := buildModelToolsFromDefinitions(defs, scope)
 	appendIfBudgetAllows := func(extra ...tool.Tool) {
 		for _, item := range extra {
@@ -833,7 +772,7 @@ func (f *ToolFacade) modelToolsFromOrderedKernelDefsWithBudget(ctx context.Conte
 		}
 	}
 	if f.agentSkillRuntime != nil {
-		names, namesErr := f.resolveVisibleSkillNames(ctx, scope)
+		names, namesErr := f.resolveVisibleSkillNames(ctx, scope, query)
 		if namesErr == nil && len(names) > 0 {
 			appendIfBudgetAllows(buildActivateSkillTool(names))
 		}

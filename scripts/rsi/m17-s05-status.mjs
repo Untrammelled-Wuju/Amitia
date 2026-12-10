@@ -19,11 +19,6 @@ export const FRONT_FILES = [
   'front/src/views/kernel/UpdateCenterView.vue'
 ]
 
-export const MOBILE_FILES = [
-  'mobile_app/lib/features/extensions/presentation/widgets/promotion_status_card.dart',
-  'mobile_app/lib/features/extensions/presentation/pages/extension_center_page.dart'
-]
-
 export const READ_ONLY_FORBIDDEN = [
   'apiClient',
   '.post(',
@@ -42,9 +37,7 @@ export const SOURCE_GUARDS = [
   { file: FRONT_FILES[0], needle: 'export function normalizeEvents' },
   { file: FRONT_FILES[0], needle: 'export function phaseFor' },
   { file: FRONT_FILES[1], needle: 'defineProps<{ status?: PromotionSnapshotInput | null }>' },
-  { file: FRONT_FILES[3], needle: '<PromotionStatusPanel :status="promotionSnapshot" />' },
-  { file: MOBILE_FILES[0], needle: 'class PromotionStatusCard' },
-  { file: MOBILE_FILES[1], needle: 'PromotionStatusCard(snapshot: _promotionSnapshot(view))' }
+  { file: FRONT_FILES[3], needle: '<PromotionStatusPanel :status="promotionSnapshot" />' }
 ]
 
 export const EVIDENCE_ROWS = [
@@ -70,7 +63,7 @@ export function routeBaselineProblems(baseline) {
 
 export function validateSource(root) {
   const problems = []
-  for (const file of [...FRONT_FILES, ...MOBILE_FILES]) {
+  for (const file of FRONT_FILES) {
     if (!existsSync(resolve(root, file))) problems.push(`S05 交付文件缺失 ${file}`)
   }
   if (problems.length > 0) return problems

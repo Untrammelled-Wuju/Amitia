@@ -39,14 +39,14 @@ type IdleReport struct {
 }
 
 type IdleReaper struct {
-	installer *Installer
-	policy    IdlePolicy
-	drainer   SupervisorDrainer
-	resolve   InstanceResolver
-	now       func() time.Time
-	hotCheck  func(string) bool
-	mu        sync.Mutex
-	last      map[string]time.Time
+	installer     *Installer
+	policy        IdlePolicy
+	drainer       SupervisorDrainer
+	resolve       InstanceResolver
+	now           func() time.Time
+	residentCheck func(string) bool
+	mu            sync.Mutex
+	last          map[string]time.Time
 }
 
 func NewIdleReaper(installer *Installer, policy IdlePolicy, drainer SupervisorDrainer, resolve InstanceResolver) (*IdleReaper, error) {
@@ -78,6 +78,41 @@ func NewIdleReaperWithClock(installer *Installer, policy IdlePolicy, drainer Sup
 		reaper.now = now
 	}
 	return reaper, nil
+}
+
+func (r *IdleReaper) WithResidentCheck(check func(string) bool) *IdleReaper {
+	r.residentCheck = check
+	return r
+}
+
+// StartSweeper 启动周期性空闲回收，返回停止函数。
+func (r *IdleReaper) StartSweeper(ctx context.Context, interval time.Duration) (stop func()) {
+	if r == nil || interval <= 0 {
+		return func() {}
+	}
+	var once sync.Once
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				if _, err := r.Sweep(ctx); err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+				}
+			}
+		}
+	}()
+	return func() {
+		once.Do(func() { close(done) })
+	}
 }
 
 func (r *IdleReaper) Observe(pluginID string) {
@@ -141,7 +176,7 @@ func (r *IdleReaper) Sweep(ctx context.Context) (IdleReport, error) {
 			report.Skipped = append(report.Skipped, candidate.id)
 			continue
 		}
-		if r.hotCheck != nil && r.hotCheck(candidate.id) {
+		if r.residentCheck != nil && r.residentCheck(candidate.id) {
 			report.Skipped = append(report.Skipped, candidate.id)
 			continue
 		}

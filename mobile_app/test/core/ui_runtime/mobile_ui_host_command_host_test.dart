@@ -187,6 +187,8 @@ class RecordingExtensionService implements ExtensionService {
     required String route,
     required String error,
     String deviceId = '',
+    int revision = 0,
+    String restoredRoute = '',
   }) async {
     responses.add(<String, dynamic>{
       'requestId': requestId,
@@ -195,6 +197,8 @@ class RecordingExtensionService implements ExtensionService {
       'route': route,
       'error': error,
       if (deviceId.trim().isNotEmpty) 'deviceId': deviceId,
+      if (revision > 0) 'revision': '$revision',
+      if (restoredRoute.trim().isNotEmpty) 'restoredRoute': restoredRoute,
     });
   }
 

@@ -93,10 +93,34 @@ func (t *fakeRateLimitTimer) Stop() bool {
 func (t *fakeRateLimitTimer) isStopped() bool { return atomic.LoadInt32(&t.stopped) == 1 }
 func (t *fakeRateLimitTimer) markFired()      { atomic.StoreInt32(&t.fired, 1) }
 
+func rateLimitWaiters(r *RateLimiter) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.waiters
+}
+
+func rateLimitBucketCount(r *RateLimiter) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.buckets)
+}
+
+func rateLimitDimensionBuckets(r *RateLimiter, dim RateLimitDimension) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for k := range r.buckets {
+		if k.dim == dim {
+			count++
+		}
+	}
+	return count
+}
+
 func waitForWaiters(r *RateLimiter, n int, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if r.Snapshot().Waiters == n {
+		if rateLimitWaiters(r) == n {
 			return true
 		}
 		time.Sleep(time.Millisecond)
@@ -385,12 +409,11 @@ func TestRateLimiter_MultiDimension_AtomicAdmission(t *testing.T) {
 		t.Fatalf("second: expected rejected (tool exhausted), got %s", adm.Decision)
 	}
 
-	snap := r.Snapshot()
-	if snap.BucketsByDimension[RateLimitGlobal] != 1 {
-		t.Fatalf("expected global bucket to exist, got %d buckets", snap.BucketCount)
+	if got := rateLimitDimensionBuckets(r, RateLimitGlobal); got != 1 {
+		t.Fatalf("expected global bucket to exist, got %d buckets", got)
 	}
-	if snap.BucketsByDimension[RateLimitTool] != 1 {
-		t.Fatal("expected tool bucket to exist")
+	if got := rateLimitDimensionBuckets(r, RateLimitTool); got != 1 {
+		t.Fatalf("expected tool bucket to exist, got %d buckets", got)
 	}
 }
 
@@ -496,7 +519,7 @@ func TestRateLimiter_BackpressureWait_TokenRefills(t *testing.T) {
 	}()
 
 	if !waitForWaiters(r, 1, 2*time.Second) {
-		t.Fatalf("expected 1 waiter, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 1 waiter, got %d", rateLimitWaiters(r))
 	}
 
 	clock.Add(2 * time.Second)
@@ -511,7 +534,7 @@ func TestRateLimiter_BackpressureWait_TokenRefills(t *testing.T) {
 	}
 
 	if !waitForWaiters(r, 0, 2*time.Second) {
-		t.Fatalf("expected 0 waiters after wake, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 0 waiters after wake, got %d", rateLimitWaiters(r))
 	}
 }
 
@@ -582,7 +605,7 @@ func TestRateLimiter_Wait_MaxWaitersGlobal(t *testing.T) {
 	}()
 
 	if !waitForWaiters(r, 1, 2*time.Second) {
-		t.Fatalf("expected 1 waiter, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 1 waiter, got %d", rateLimitWaiters(r))
 	}
 
 	adm, err = r.Admit(context.Background(), tool, inv)
@@ -639,7 +662,7 @@ func TestRateLimiter_Wait_PerKeyLimit(t *testing.T) {
 	}()
 
 	if !waitForWaiters(r, 1, 2*time.Second) {
-		t.Fatalf("expected 1 waiter before 2nd call, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 1 waiter before 2nd call, got %d", rateLimitWaiters(r))
 	}
 
 	adm, err = r.Admit(context.Background(), tool, inv)
@@ -697,7 +720,7 @@ func TestRateLimiter_Wait_ContextCancel_CleansUp(t *testing.T) {
 	}()
 
 	if !waitForWaiters(r, 1, 2*time.Second) {
-		t.Fatalf("expected 1 waiter before cancel, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 1 waiter before cancel, got %d", rateLimitWaiters(r))
 	}
 
 	cancel()
@@ -712,7 +735,7 @@ func TestRateLimiter_Wait_ContextCancel_CleansUp(t *testing.T) {
 	}
 
 	if !waitForWaiters(r, 0, 2*time.Second) {
-		t.Fatalf("expected 0 waiters after cancel, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 0 waiters after cancel, got %d", rateLimitWaiters(r))
 	}
 }
 
@@ -772,15 +795,13 @@ func TestRateLimiter_BucketPrune_OnlyWhenFull(t *testing.T) {
 
 	r.Admit(context.Background(), toolA, inv)
 	r.Admit(context.Background(), toolB, inv)
-	_ = r.Snapshot()
 
 	clock.Add(1 * time.Second)
 
 	r.Admit(context.Background(), toolA, inv)
 
-	snap := r.Snapshot()
-	if snap.BucketCount != 2 {
-		t.Fatalf("expected 2 buckets (pruned stale toolB bucket), got %d", snap.BucketCount)
+	if got := rateLimitBucketCount(r); got != 2 {
+		t.Fatalf("expected 2 buckets (pruned stale toolB bucket), got %d", got)
 	}
 }
 
@@ -840,7 +861,7 @@ func TestRateLimiter_EmptyIDs_SkipPerX(t *testing.T) {
 	}
 }
 
-func TestRateLimiter_Snapshot_Accuracy(t *testing.T) {
+func TestRateLimiter_BucketDimensionAccounting(t *testing.T) {
 	clock := newFakeRateLimitClock(time.Unix(1_000_000, 0))
 	r, err := NewRateLimiterWithClock(RateLimitPolicy{
 		Enabled:      true,
@@ -858,21 +879,20 @@ func TestRateLimiter_Snapshot_Accuracy(t *testing.T) {
 
 	r.Admit(context.Background(), tool, inv)
 
-	snap := r.Snapshot()
-	if !snap.Enabled {
+	if !r.policy.Enabled {
 		t.Fatal("expected enabled")
 	}
-	if snap.BucketCount != 3 {
-		t.Fatalf("expected 3 buckets, got %d", snap.BucketCount)
+	if got := rateLimitBucketCount(r); got != 3 {
+		t.Fatalf("expected 3 buckets, got %d", got)
 	}
-	if snap.BucketsByDimension[RateLimitGlobal] != 1 {
-		t.Fatal("expected 1 global")
+	if got := rateLimitDimensionBuckets(r, RateLimitGlobal); got != 1 {
+		t.Fatalf("expected 1 global, got %d", got)
 	}
-	if snap.BucketsByDimension[RateLimitTool] != 1 {
-		t.Fatal("expected 1 tool")
+	if got := rateLimitDimensionBuckets(r, RateLimitTool); got != 1 {
+		t.Fatalf("expected 1 tool, got %d", got)
 	}
-	if snap.BucketsByDimension[RateLimitExtension] != 1 {
-		t.Fatal("expected 1 extension")
+	if got := rateLimitDimensionBuckets(r, RateLimitExtension); got != 1 {
+		t.Fatalf("expected 1 extension, got %d", got)
 	}
 }
 
@@ -1173,7 +1193,7 @@ func TestRateLimiter_WaiterCleanup_OnContextCancel(t *testing.T) {
 	}()
 
 	if !waitForWaiters(r, 1, 2*time.Second) {
-		t.Fatalf("expected 1 waiter, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 1 waiter, got %d", rateLimitWaiters(r))
 	}
 
 	cancel()
@@ -1185,7 +1205,7 @@ func TestRateLimiter_WaiterCleanup_OnContextCancel(t *testing.T) {
 	}
 
 	if !waitForWaiters(r, 0, 2*time.Second) {
-		t.Fatalf("expected 0 waiters after cancel, got %d", r.Snapshot().Waiters)
+		t.Fatalf("expected 0 waiters after cancel, got %d", rateLimitWaiters(r))
 	}
 
 	clock.Add(2 * time.Second)
@@ -1222,9 +1242,8 @@ func TestRateLimiter_ZeroTokensSpec_Skipped(t *testing.T) {
 		t.Fatalf("all specs zero should admit, got %s", adm.Decision)
 	}
 
-	snap := r.Snapshot()
-	if snap.BucketCount != 0 {
-		t.Fatalf("expected 0 buckets for zero-token specs, got %d", snap.BucketCount)
+	if got := rateLimitBucketCount(r); got != 0 {
+		t.Fatalf("expected 0 buckets for zero-token specs, got %d", got)
 	}
 }
 
@@ -1259,8 +1278,8 @@ func TestRateLimiter_Wait_CtxCancelDuringWait(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
-	if r.Snapshot().Waiters != 0 {
-		t.Fatalf("expected 0 waiters after cancel, got %d", r.Snapshot().Waiters)
+	if rateLimitWaiters(r) != 0 {
+		t.Fatalf("expected 0 waiters after cancel, got %d", rateLimitWaiters(r))
 	}
 }
 

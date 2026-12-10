@@ -35,39 +35,6 @@ func (m *ToolExposureManager) TaskSelector() *TaskSelector {
 	return m.taskSelector
 }
 
-func (m *ToolExposureManager) GetModelTools(
-	ctx context.Context,
-	sessionCtx ToolInvocationContext,
-	tokenBudget int,
-) []ModelToolView {
-	all := m.registry.List(ctx, ToolFilter{})
-	views := make([]ModelToolView, 0, len(all))
-	totalTokens := 0
-
-	for _, tool := range all {
-		if tool.Internal {
-			continue
-		}
-
-		if m.availabilityEval != nil {
-			avail := m.availabilityEval.Evaluate(ctx, tool, sessionCtx)
-			if !avail.Visible {
-				continue
-			}
-		}
-
-		estimated := estimateToolTokens(tool)
-		if tokenBudget > 0 && totalTokens+estimated > tokenBudget {
-			continue
-		}
-
-		views = append(views, tool.ModelToolView())
-		totalTokens += estimated
-	}
-
-	return views
-}
-
 func (m *ToolExposureManager) GetModelToolsForTask(
 	ctx context.Context,
 	sessionCtx ToolInvocationContext,
@@ -76,7 +43,7 @@ func (m *ToolExposureManager) GetModelToolsForTask(
 	limit int,
 ) ([]ModelToolView, error) {
 	if m.taskSelector == nil {
-		return m.GetModelTools(ctx, sessionCtx, tokenBudget), nil
+		return nil, fmt.Errorf("%w: exposure manager has no task selector", ErrTaskSelectorInvalid)
 	}
 	report, err := m.taskSelector.Select(ctx, sessionCtx, query, limit)
 	if err != nil {
@@ -115,24 +82,7 @@ func (m *ToolExposureManager) SelectDefinitionsForTask(
 	limit int,
 ) ([]ToolDefinition, error) {
 	if m.taskSelector == nil {
-		all := m.registry.List(ctx, ToolFilter{})
-		selected := make([]ToolDefinition, 0, len(all))
-		totalTokens := 0
-		for _, tool := range all {
-			if !tool.Enabled || tool.Internal {
-				continue
-			}
-			if m.availabilityEval != nil && !m.availabilityEval.Evaluate(ctx, tool, sessionCtx).Visible {
-				continue
-			}
-			estimated := estimateToolTokens(tool)
-			if tokenBudget > 0 && totalTokens+estimated > tokenBudget {
-				continue
-			}
-			selected = append(selected, tool)
-			totalTokens += estimated
-		}
-		return selected, nil
+		return nil, fmt.Errorf("%w: exposure manager has no task selector", ErrTaskSelectorInvalid)
 	}
 	report, err := m.taskSelector.Select(ctx, sessionCtx, query, limit)
 	if err != nil {

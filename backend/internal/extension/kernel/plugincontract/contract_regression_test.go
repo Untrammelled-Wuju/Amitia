@@ -11,8 +11,8 @@ const (
 	regressionEmoteSnapshotSHA = "98b60bf1d46d271d51a3c33063c6d9b3414fd793b3b90ac39ffee7257390a74e"
 	regressionEmoteListingSHA  = "7016a5c2df81450409fed64e3bbe75c482a359fbc5c64571717e052d04d1af4b"
 	regressionEmoteAIContract  = "9d304e7b440103b58582b7cf620b2e6ef55ef103016a5131f2b27f2d23e71815"
-	regressionCoreSnapshotSHA  = "ad1c49d32d7309ec831acc9376b36d0132d05a1fd30b7b43192b1f49cffabecb"
-	regressionCoreMemorySearch = "15a85f82de71eb57bafcef70bd45140becc9ca138b6f0f9e54717ba2799a9237"
+	regressionCoreSnapshotSHA  = "9c31d7f82468388fa11f352b73aacebe38878dbaea34af6af04142bda7e0abc6"
+	regressionCoreMemorySearch = "454b8e6b754e85ac1342a63064a283c174ddff20592709d5301ac81421f0be87"
 )
 
 func digestBytes(body []byte) string {
@@ -81,8 +81,8 @@ func TestContractRegressionCoreCatalogSnapshotIsPinned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("core snapshot: %v", err)
 	}
-	if len(snapshot) != 7934 {
-		t.Fatalf("core snapshot bytes = %d, want 7934", len(snapshot))
+	if len(snapshot) != 8006 {
+		t.Fatalf("core snapshot bytes = %d, want 8006", len(snapshot))
 	}
 	if digestBytes(snapshot) != regressionCoreSnapshotSHA {
 		t.Fatalf("core snapshot sha = %s, want %s", digestBytes(snapshot), regressionCoreSnapshotSHA)

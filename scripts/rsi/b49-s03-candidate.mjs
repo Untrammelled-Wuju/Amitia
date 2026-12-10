@@ -90,7 +90,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: ROUTE_SURFACE_FILE,
-    patterns: ['UIPageProviderRegistry.resolve(', 'fallback: child,'],
+    patterns: ['UIPageProviderRegistry.resolve(', 'fallback: widget.child,'],
     why: '设置 Surface 候选解析必须以内建 child 作为 fallback'
   },
   {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,30 @@ func seedStrategyVersion(t *testing.T, orch *rsiOrchestrator, version, hash stri
 	if err := orch.strategyLoader.Activate(cfg); err != nil {
 		t.Fatalf("activate strategy candidate: %v", err)
 	}
+	// 该夹具没有真实知识/记忆业务入口，注入 loader 回声消费者以隔离验证 campaign
+	// 状态机；R04-04 的真实消费回执由 rsi_r0404_consumption_test.go 覆盖。
+	orch.SetStrategyBusinessConsumer(targetID, loaderEchoStrategyConsumer{loader: orch.strategyLoader})
 	return candidateID
+}
+
+// loaderEchoStrategyConsumer 只回声 StrategyCandidateLoader 当前 active 版本，
+// 用于与业务消费无关的 campaign 状态机测试；真实消费证明不得使用该实现。
+type loaderEchoStrategyConsumer struct {
+	loader *interaction.StrategyCandidateLoader
+}
+
+func (c loaderEchoStrategyConsumer) ConsumeStrategy(_ context.Context, targetID, _ string) (RSIStrategyConsumptionEvidence, error) {
+	cfg, ok := c.loader.Active(targetID)
+	if !ok {
+		return RSIStrategyConsumptionEvidence{}, fmt.Errorf("%w: loader has no active strategy for %s", ErrRSIStrategyNotConsumed, targetID)
+	}
+	return RSIStrategyConsumptionEvidence{
+		Target:          targetID,
+		ConsumerKey:     "test.loader-echo",
+		ConsumedVersion: cfg.Version,
+		Result:          "activeBindingRead=1",
+		Receipt:         "verified:business:" + targetID + ":" + cfg.Version + ":source=test.loader-echo",
+	}, nil
 }
 
 func switchChampionTo(t *testing.T, orch *rsiOrchestrator, champion promotioncore.Champion) {
@@ -70,8 +94,28 @@ func switchChampionTo(t *testing.T, orch *rsiOrchestrator, champion promotioncor
 func setPromotedProvider(t *testing.T, orch *rsiOrchestrator, targetID, value string) {
 	t.Helper()
 	orch.mu.Lock()
-	orch.promotedProviders[targetID] = value
-	orch.mu.Unlock()
+	defer orch.mu.Unlock()
+	switch {
+	case strings.HasPrefix(value, "toolranking:"):
+		orch.toolRankingActive = &RSIToolRankingBindingState{Version: strings.TrimPrefix(value, "toolranking:")}
+	case strings.HasPrefix(value, "strategy:"):
+		cfg := interaction.StrategyCandidateConfig{
+			Target:          targetID,
+			Version:         strings.TrimPrefix(value, "strategy:"),
+			ContractVersion: "core.strategy.candidate/v1",
+			VectorWeight:    0.7,
+			KeywordWeight:   0.2,
+			RecencyWeight:   0.1,
+			TopK:            8,
+		}
+		if err := orch.strategyLoader.Activate(cfg); err != nil {
+			t.Fatalf("activate strategy binding %s: %v", targetID, err)
+		}
+	case strings.HasPrefix(value, "plugin:"):
+		orch.pluginActiveBindings[targetID] = RSIPluginBindingState{HasPrevious: true, CandidateID: strings.TrimPrefix(value, "plugin:"), TargetID: targetID}
+	default:
+		t.Fatalf("unsupported promoted provider value %q", value)
+	}
 }
 
 func seedProposedGoal(t *testing.T, orch *rsiOrchestrator, goalID, spaceID string) {
@@ -170,7 +214,7 @@ func TestRSIApplicationVerifyDetectsBindingDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify drifted application: %v", err)
 	}
-	if res.Verified || !strings.Contains(res.Reason, "strategy binding") {
+	if res.Verified || !strings.Contains(res.Reason, "not consumed") || !strings.Contains(res.Reason, `consumed="v8"`) {
 		t.Fatalf("expected unverified drift reason: %+v", res)
 	}
 }

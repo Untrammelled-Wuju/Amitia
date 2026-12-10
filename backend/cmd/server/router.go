@@ -208,6 +208,9 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 	})
 
 	systemSvc := system.NewService(ctx, services.RuntimeProfile)
+	if services.SettingsCatalog != nil {
+		systemSvc.AttachSettingsCatalog(services.SettingsCatalog)
+	}
 	if services.KernelContainer != nil && services.KernelContainer.RuntimeMaintenance != nil {
 		services.KernelContainer.RuntimeMaintenance.SetProvider(kernelRuntimeMaintenanceAdapter{service: systemSvc})
 	}
@@ -731,6 +734,9 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 			systemRouterOptions = append(systemRouterOptions, system.WithSafetyCoordination(services.DeviceMesh.Coordination))
 		}
 		system.RegisterSystemRouter(apiGroup, ctx, systemSvc, services.Chat, services.UnifiedEntry, services.Reconciliation, services.MemoryConsumers, services.Temporal, services.DataPortability, services.Artifact.Service, channelAccess, systemRouterOptions...)
+		if services.Reconciliation != nil {
+			system.RegisterHealthRouter(apiGroup, services.Reconciliation)
+		}
 		tts.RegisterTtsRouter(apiGroup, ctx)
 		asr.RegisterAsrRouter(apiGroup, ctx)
 		registerMeshRealtimePublicRoutes(r, services)
@@ -740,7 +746,6 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 		imageintelligence.RegisterRouter(apiGroup, services.ImageIntelligence)
 		doctor.RegisterRouter(apiGroup, ctx.DB, services.Extension)
 		readiness.RegisterRouter(apiGroup, services.Readiness)
-		system.RegisterHealthRouter(apiGroup, services.CircuitBreakers, services.Reconciliation)
 		if services.DeviceMesh != nil {
 			safety.RegisterSafetyRouter(apiGroup, ctx.DB, services.DeviceMesh.Coordination)
 		} else {

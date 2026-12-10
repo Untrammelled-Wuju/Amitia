@@ -30,6 +30,7 @@ func setupTestRSIEvalRouter(t *testing.T) (*gin.Engine, *rsiOrchestrator, *exten
 		ToolRegistry:        toolReg,
 		CapabilityProviders: provReg,
 	}
+	container.ReleaseRegistry = testReleaseRegistry(t)
 	orch := newRSIOrchestrator(db, nil, nil, nil, nil, nil, nil, nil, nil, container)
 	orch.WireRuntimeConsumers()
 	orch.WireProductionEvaluator()
@@ -117,8 +118,8 @@ func TestRSIP04RejectsTargetOnlyApprovalForNewCandidate(t *testing.T) {
 	if code != http.StatusUnprocessableEntity || !strings.Contains(fmt.Sprint(body["error"]), "approval context mismatch") {
 		t.Fatalf("target-only approval must be rejected: status=%d body=%v", code, body)
 	}
-	var stored RSIApprovalRecord
-	if err := orch.db.Where("id = ?", approval.ID).Take(&stored).Error; err != nil {
+	stored, err := orch.loadApprovalLocked(ctx, approval.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if stored.Consumed {
@@ -159,8 +160,8 @@ func TestRSIP04ApprovalPreservesCorruptCampaignCheckpoint(t *testing.T) {
 	if stored.CheckpointJSON != "{" || stored.Status != string(CampaignStatusWaitingApproval) {
 		t.Fatalf("corrupt campaign evidence was overwritten: %+v", stored)
 	}
-	var storedApproval RSIApprovalRecord
-	if err := orch.db.Where("id = ?", approvalID).Take(&storedApproval).Error; err != nil {
+	storedApproval, err := orch.loadApprovalLocked(context.Background(), approvalID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if storedApproval.PromotionState != "unknown" || !strings.Contains(storedApproval.PromotionError, "unexpected end of JSON input") {
@@ -283,7 +284,11 @@ func TestRSIP04ProductionEvaluationTrustedApprovalAndRealBindingRollback(t *test
 	}
 }
 
-func TestRSIRollbackFailurePreservesChampionAndError(t *testing.T) {
+// TestRSIRollbackWithoutStrategyHistoryDeactivatesOrphanActive 覆盖 R04-02
+// 遗留的「strategy 首次绑定后补偿 Rollback 无历史」场景：没有历史可回退时，
+// 新增的 active 必须被显式停用，champion 正常回退，而不是让补偿失败留下孤儿
+// active 并上报误导性的 "no prior strategy"。
+func TestRSIRollbackWithoutStrategyHistoryDeactivatesOrphanActive(t *testing.T) {
 	_, orch, _ := setupTestRSIEvalRouter(t)
 	previous, ok := orch.championTable.Lookup("core.strategy")
 	if !ok {
@@ -297,21 +302,35 @@ func TestRSIRollbackFailurePreservesChampionAndError(t *testing.T) {
 	if err := orch.strategyLoader.Activate(interaction.StrategyCandidateConfig{Target: current.ID, Version: current.Version, VectorWeight: 1, TopK: 1}); err != nil {
 		t.Fatal(err)
 	}
-	orch.promotedProviders[current.ID] = "strategy:" + current.Version
-	if _, err := orch.RollbackChampion(context.Background(), RSIRollbackRequest{TargetID: current.ID}); err == nil || !strings.Contains(err.Error(), "no prior strategy") {
-		t.Fatalf("expected original binding failure, got %v", err)
+	if _, err := orch.RollbackChampion(context.Background(), RSIRollbackRequest{TargetID: current.ID}); err != nil {
+		t.Fatalf("first-bind rollback must deactivate orphan active instead of failing: %v", err)
 	}
 	active, ok := orch.championTable.Lookup(current.ID)
-	if !ok || active != current || len(orch.championHistory[current.ID]) != 1 {
-		t.Fatalf("failed rollback must preserve champion and history: %+v %v", active, orch.championHistory[current.ID])
+	if !ok || active != previous || len(orch.championHistory[current.ID]) != 0 {
+		t.Fatalf("rollback must restore previous champion and consume history: %+v %v", active, orch.championHistory[current.ID])
 	}
-	result, err := orch.RecordProductionSample(context.Background(), RSIObserveRequest{ProviderID: current.ID, Samples: []promotioncore.Observation{{Errored: true, Crashed: true, LatencyMs: 900}, {Errored: true, Crashed: true, LatencyMs: 950}}})
-	if err == nil || !strings.Contains(err.Error(), "no prior strategy") || result.AutoRolledBack {
-		t.Fatalf("automatic rollback must preserve binding failure: %+v %v", result, err)
+	if _, stillActive := orch.StrategyLoader().Active(current.ID); stillActive {
+		t.Fatal("orphan strategy active must be deactivated by rollback")
 	}
-	active, ok = orch.championTable.Lookup(current.ID)
-	if !ok || active != current {
-		t.Fatalf("automatic failure changed champion: %+v", active)
+
+	orphan := promotioncore.Champion{ID: previous.ID, Version: "3.0.0", Digest: "orphan-digest", Generation: "orphan-generation"}
+	if err := orch.championTable.Switch(orch.championTable.CurrentRevision(), orphan); err != nil {
+		t.Fatal(err)
+	}
+	orch.championHistory[orphan.ID] = []promotioncore.Champion{previous}
+	if err := orch.strategyLoader.Activate(interaction.StrategyCandidateConfig{Target: orphan.ID, Version: orphan.Version, VectorWeight: 1, TopK: 1}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := orch.RecordProductionSample(context.Background(), RSIObserveRequest{ProviderID: orphan.ID, Samples: []promotioncore.Observation{{Errored: true, Crashed: true, LatencyMs: 900}, {Errored: true, Crashed: true, LatencyMs: 950}}})
+	if err != nil || !result.AutoRolledBack {
+		t.Fatalf("automatic rollback must converge first-bind strategy: %+v %v", result, err)
+	}
+	if _, stillActive := orch.StrategyLoader().Active(orphan.ID); stillActive {
+		t.Fatal("automatic rollback left orphan strategy active")
+	}
+	restored, ok := orch.championTable.Lookup(orphan.ID)
+	if !ok || restored != previous {
+		t.Fatalf("automatic rollback must restore previous champion: %+v", restored)
 	}
 }
 
@@ -441,7 +460,20 @@ func TestRSIPromotionDecisionRecoveryAndExecutionFencing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.db.Model(&RSIApprovalRecord{}).Where("id = ?", corruptID).Update("promotion_json", string(raw)).Error; err != nil {
+	broker, err := restarted.approvalBroker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	corruptRequest, err := broker.Get(corruptID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{}
+	for key, value := range corruptRequest.Payload {
+		payload[key] = value
+	}
+	payload["promotion"] = string(raw)
+	if err := broker.SetPayload(ctx, corruptID, payload); err != nil {
 		t.Fatal(err)
 	}
 	_, failed, err := restarted.executeApprovedPromotion(ctx, corrupt)

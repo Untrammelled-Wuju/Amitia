@@ -153,6 +153,10 @@ func TestP10RealNodePluginCrashReadFallbackToCoreAndWriteNoDoubleExec(t *testing
 			}
 			return plugincontract.TrustVerified
 		}),
+		// 只读声明必须由可信装配注入：service.echo 在该用例中按只读语义验证回退。
+		ReadOnlyOf: func(_ context.Context, serviceID string) bool {
+			return serviceID == "service.echo"
+		},
 	})
 	if err != nil {
 		t.Fatalf("NewRouter failed: %v", err)

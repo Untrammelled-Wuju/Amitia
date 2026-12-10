@@ -27,6 +27,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/event"
 	"github.com/u-ai/backend/internal/extension/kernel/eventbridge"
 	"github.com/u-ai/backend/internal/extension/kernel/execution"
+	approvalexec "github.com/u-ai/backend/internal/extension/kernel/execution"
 	"github.com/u-ai/backend/internal/extension/kernel/extension_center"
 	"github.com/u-ai/backend/internal/extension/kernel/extension_detail"
 	"github.com/u-ai/backend/internal/extension/kernel/extension_page_host"
@@ -146,6 +147,7 @@ type Container struct {
 	WorkflowModelGenerator    WorkshopModelGenerator
 	EnablementService         *enablement.EnablementService
 	EnablementResolver        enablement.EffectiveStateResolver
+	PluginActivation          *PluginActivationCoordinator
 
 	ToolRegistry           *capability.ToolRegistry
 	AdapterRegistry        *capability.RuntimeAdapterRegistry
@@ -163,7 +165,6 @@ type Container struct {
 	ToolFacade             *ToolFacade
 
 	ExecutionService *coreexec.ExecutionService
-	RuntimeState     *RuntimeState
 
 	HostCommandRegistry *HostCommandRegistry
 
@@ -305,8 +306,69 @@ type Container struct {
 	ResourceGovernor    *resource.Governor
 	CreationChain       *acquisition.CreationChain
 	CandidateCatalog    *acquisition.CandidateCatalog
-	ReplayRegistry      *acquisition.ReplayRegistry
 	ReleaseRegistry     *acquisition.ReleaseRegistry
+
+	AcquisitionProvisioner    *acquisition.ProvisionedInstaller
+	PromotedProviderRegistrar capability.PromotedProviderRegistrar
+}
+
+func (c *Container) SetAcquisitionProvisioner(port acquisition.CandidateProvisioningPort) {
+	if c == nil || c.AcquisitionProvisioner == nil {
+		return
+	}
+	c.AcquisitionProvisioner.SetPort(port)
+}
+
+// EnsureAcquisitionAuthority assembles the single acquisition authority for a
+// container that was built without the full kernel builder. It only wires the
+// explicit-source discovery path plus the delegated provisioning installer, so
+// hosts that drive capability acquisition through declared candidate specs get
+// the same lifecycle as the full builder.
+func EnsureAcquisitionAuthority(c *Container) error {
+	if c == nil {
+		return errors.New("kernel: container is required")
+	}
+	if c.ApprovalBroker == nil {
+		c.ApprovalBroker = approvalexec.NewApprovalBroker()
+	}
+	if c.CapabilityProviders != nil && c.PromotedProviderRegistrar == nil {
+		c.PromotedProviderRegistrar = capability.NewPromotedProviderRegistrar(nil, c.CapabilityProviders)
+	}
+	if c.AcquisitionService != nil {
+		return nil
+	}
+	if c.CapabilityProviders == nil {
+		return errors.New("kernel: provider registry is required to assemble acquisition authority")
+	}
+	installer := acquisition.NewProvisionedInstaller(nil)
+	sourceRegistry := acquisition.NewSourceRegistry()
+	sourceRegistry.Register(acquisition.NewExplicitSource())
+	if c.CreationChain == nil {
+		c.CreationChain = acquisition.NewCreationChain()
+	}
+	if c.CandidateCatalog == nil {
+		c.CandidateCatalog = acquisition.NewCandidateCatalog()
+	}
+	service, err := acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{
+		CapabilityService: capability.NewCapabilityService(c.CapabilityProviders),
+		ProviderRegistry:  c.CapabilityProviders,
+		SourceRegistry:    sourceRegistry,
+		InstallerRegistry: acquisition.NewMinimalInstallerRegistry(installer),
+		PolicyEngine:      acquisition.NewPolicyEngine(),
+		DeploymentPlanner: acquisition.NewDeploymentPlanner(),
+	})
+	if err != nil {
+		return fmt.Errorf("kernel: assemble acquisition authority: %w", err)
+	}
+	c.AcquisitionService = service
+	c.AcquisitionProvisioner = installer
+	if c.ApprovalBroker == nil {
+		c.ApprovalBroker = approvalexec.NewApprovalBroker()
+	}
+	if c.PromotedProviderRegistrar == nil {
+		c.PromotedProviderRegistrar = capability.NewPromotedProviderRegistrar(nil, c.CapabilityProviders)
+	}
+	return nil
 }
 
 func (c *Container) InvalidateRouteState() {
@@ -326,6 +388,28 @@ func (c *Container) Close() error {
 		return nil
 	}
 	var firstErr error
+	if c.PluginActivation != nil {
+		c.PluginActivation.Stop()
+	}
+	if c.RuntimeSupervisor != nil {
+		if stopper, ok := c.RuntimeSupervisor.(interface {
+			StopAll(context.Context, runtime_supervisor.StopReason) error
+		}); ok {
+			if err := stopper.StopAll(context.Background(), runtime_supervisor.StopReasonManual); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	if c.JSRuntimeFactory != nil {
+		if errs := c.JSRuntimeFactory.StopAll(context.Background(), "host_shutdown"); len(errs) > 0 && firstErr == nil {
+			firstErr = errors.Join(errs...)
+		}
+	}
+	if c.TrustedServiceSupervisor != nil {
+		if err := c.TrustedServiceSupervisor.StopAll(context.Background(), "host_shutdown"); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	if c.ArtifactMaintenance != nil {
 		c.ArtifactMaintenance.Stop()
 	}
@@ -406,6 +490,17 @@ func (c *Container) Recover(ctx context.Context) error {
 	if c.DevModeReloader != nil {
 		if cleaned := c.DevModeReloader.RecoverStaleInstances(ctx); cleaned > 0 {
 			fmt.Printf("kernel: recovered %d stale runtime instances from cleanup failures\n", cleaned)
+		}
+	}
+
+	// RSI 候选晋升的产物在激活时写入权威 ContributionRepository；进程重启后在此
+	// 重放，保证普通聊天仍能发现这些工具/Skill。已安装扩展仍走下方安装链路。
+	if c.ContributionInstaller != nil {
+		recovered, err := c.ContributionInstaller.RecoverPromotedContributions(ctx)
+		if err != nil {
+			recoverErrs = append(recoverErrs, fmt.Errorf("kernel: recover promoted contributions: %w", err))
+		} else if len(recovered) > 0 {
+			fmt.Printf("kernel: recovered %d promoted contribution set(s): %v\n", len(recovered), recovered)
 		}
 	}
 
@@ -528,7 +623,7 @@ func (c *Container) Recover(ctx context.Context) error {
 
 			runtimeFailed := false
 			runtimeResults := make(map[domain.ModuleID]capability.RuntimeReadyResult)
-			if c.RuntimeSupervisor != nil {
+			if c.RuntimeSupervisor != nil && (c.PluginActivation == nil || c.PluginActivation.Resident(string(inst.ExtensionID))) {
 				for _, mod := range modules {
 					if isGameHostOwnedRuntimeModule(gameHostOwned, mod.ID) {
 						continue

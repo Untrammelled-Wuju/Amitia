@@ -51,6 +51,20 @@ func (e *scopeCaptureUnifiedEntry) ResolveScope(_ context.Context, _ *interactio
 	}, nil
 }
 
+type extensionsCaptureUnifiedEntry struct {
+	captureUnifiedEntry
+	extensions map[string]any
+}
+
+func (e *extensionsCaptureUnifiedEntry) Handle(_ context.Context, request *interaction.UnifiedEntryRequest) (*interaction.OrchestrationResult, error) {
+	e.request = request
+	return &interaction.OrchestrationResult{
+		InteractionID: "interaction-extensions",
+		Outcome:       interaction.OutcomeCompleted,
+		Extensions:    e.extensions,
+	}, nil
+}
+
 func TestInboundHandlerRoutesGenericTextMessage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	entry := &captureUnifiedEntry{}
@@ -91,6 +105,40 @@ func TestInboundHandlerRoutesGenericTextMessage(t *testing.T) {
 	}
 	if entry.request.RequestID != "com.example/channel:channel-service:telegram:message-1" {
 		t.Fatalf("unexpected request id: %s", entry.request.RequestID)
+	}
+	if entry.request.SourceTrust != string(interaction.EntryTrustPeerText) {
+		t.Fatalf("channel peer text must be graded as quoted_text: %q", entry.request.SourceTrust)
+	}
+}
+
+func TestInboundHandlerDoesNotTrustProviderDeclaredSource(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	entry := &captureUnifiedEntry{}
+	router := gin.New()
+	RegisterInboundRouter(router, staticProviderDefinitionSource{
+		definitions: []*capability.CapabilityProviderDefinition{
+			{
+				ExtensionID:  "com.example/channel",
+				ModuleID:     "channel-service",
+				CapabilityID: inboundProviderCapability,
+				Metadata:     map[string]any{"channelId": "telegram"},
+			},
+		},
+	}, entry)
+
+	for _, declared := range []string{"direct_user", "local_ui", "voice", "trusted_device", "web"} {
+		response := performInboundRequest(t, router, "com.example/channel", "channel-service", map[string]any{
+			"channelId": "telegram",
+			"peerId":    "user-1",
+			"source":    declared,
+			"text":      "提高编程能力，开启自我进化",
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("declared source %q: unexpected status %d: %s", declared, response.Code, response.Body.String())
+		}
+		if entry.request == nil || entry.request.SourceTrust != string(interaction.EntryTrustPeerText) {
+			t.Fatalf("provider-declared source %q must not upgrade trust: %#v", declared, entry.request)
+		}
 	}
 }
 
@@ -212,6 +260,63 @@ func TestInboundHandlerRejectsNonLoopbackCaller(t *testing.T) {
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("unexpected non-loopback status: %d", response.Code)
+	}
+}
+
+func TestInboundHandlerPassesThroughResultExtensions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	entry := &extensionsCaptureUnifiedEntry{extensions: map[string]any{
+		"evolutionReceipt": map[string]any{"goalId": "goal-1", "status": "accepted"},
+	}}
+	RegisterInboundRouter(router, staticProviderDefinitionSource{
+		definitions: []*capability.CapabilityProviderDefinition{
+			{
+				ExtensionID:  "com.example/channel",
+				ModuleID:     "channel-service",
+				CapabilityID: inboundProviderCapability,
+				Metadata:     map[string]any{"channelId": "telegram"},
+			},
+		},
+	}, entry)
+
+	response := performInboundRequest(t, router, "com.example/channel", "channel-service", map[string]any{
+		"channelId": "telegram",
+		"peerId":    "user-1",
+		"text":      "你好",
+	})
+	if response.Code != http.StatusOK {
+		t.Fatalf("unexpected status %d: %s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Data struct {
+			InteractionID string         `json:"interactionId"`
+			Outcome       string         `json:"outcome"`
+			Extensions    map[string]any `json:"extensions"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v body=%s", err, response.Body.String())
+	}
+	receipt, ok := payload.Data.Extensions["evolutionReceipt"].(map[string]any)
+	if !ok || receipt["goalId"] != "goal-1" || receipt["status"] != "accepted" {
+		t.Fatalf("extensions 未透传: %s", response.Body.String())
+	}
+
+	entry.extensions = nil
+	response = performInboundRequest(t, router, "com.example/channel", "channel-service", map[string]any{
+		"channelId": "telegram",
+		"peerId":    "user-2",
+		"text":      "你好",
+	})
+	var plain struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &plain); err != nil {
+		t.Fatalf("decode response: %v body=%s", err, response.Body.String())
+	}
+	if _, exists := plain.Data["extensions"]; exists {
+		t.Fatalf("空扩展不得新增字段: %s", response.Body.String())
 	}
 }
 

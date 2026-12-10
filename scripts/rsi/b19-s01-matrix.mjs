@@ -26,7 +26,7 @@ export const EXPECTED_SPECS = ['CoreMemorySearchSpec']
 export const ACQUISITION_TOOL_IDS = ['acquisition/capability/find', 'acquisition/capability/acquire']
 export const ACQUISITION_MODEL_NAMES = ['find_capability', 'acquire_capability']
 export const EXPECTED_TAGGED_FILES = 0
-export const EXPECTED_TEST_FILE_SKIPS = 20
+export const EXPECTED_TEST_FILE_SKIPS = 24
 
 export const WIRING_POINTS = [
   'acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{',
@@ -109,7 +109,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: INVENTORY_FILE,
-    patterns: ['"routes": 1201', '"routes": 468'],
+    patterns: ['"routes": 1199', '"routes": 468'],
     why: '路由级盘点必须存在且可对齐，能力获取面是否经 HTTP 路由暴露才有依据'
   }
 ]

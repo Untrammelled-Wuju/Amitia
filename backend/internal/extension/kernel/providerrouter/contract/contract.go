@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
 )
 
 type InvokeRequest struct {
@@ -34,6 +36,7 @@ type DispatchRequest struct {
 	Placement           string
 	ApprovalToken       string
 	PreferredProviderID string
+	Scope               plugincontract.ServiceScope
 	ReadOnly            bool
 	ExpectedGeneration  uint64
 	RootID              string
@@ -43,11 +46,27 @@ type DispatchRequest struct {
 }
 
 type DispatchResult struct {
-	ProviderID string
-	Output     json.RawMessage
-	Trace      Trace
-	Receipt    Receipt
-	Fallback   bool
+	ProviderID   string
+	Output       json.RawMessage
+	Trace        Trace
+	Receipt      Receipt
+	Fallback     bool
+	FallbackFrom string
+	Attempts     []DispatchAttempt
+}
+
+type DispatchAttempt struct {
+	ProviderID string `json:"providerId"`
+	Error      string `json:"error,omitempty"`
+}
+
+// ReceiptEvidence 是回退成功后写入最终回执 evidence 的失败链账本：既保留实际
+// 服务者的原始回执证据，也记录每个真实调用过的 provider 及其原始失败原因。
+type ReceiptEvidence struct {
+	ProviderReceipt json.RawMessage   `json:"providerReceipt,omitempty"`
+	Fallback        bool              `json:"fallback,omitempty"`
+	FallbackFrom    string            `json:"fallbackFrom,omitempty"`
+	Attempts        []DispatchAttempt `json:"attempts,omitempty"`
 }
 
 type Candidate struct {
@@ -113,6 +132,8 @@ type Receipt struct {
 	InvocationID   string
 	ServiceID      string
 	ProviderID     string
+	ContractHash   string
+	InputDigest    string
 	State          ReceiptState
 	Output         json.RawMessage
 	Receipt        json.RawMessage
@@ -139,6 +160,10 @@ var (
 	ErrUnknown     = errors.New("providerrouter: 已派发但回执未知，禁止重试")
 	ErrRejected    = errors.New("providerrouter: 前置闸拒绝派发")
 	ErrTrustOrder  = errors.New("providerrouter: 选中提供者的信任等级低于被压制的候选")
+
+	// ErrIdempotencyConflict 表示同一 scopeKey+idempotencyKey 下出现了与既有回执
+	// 不一致的 service/contractHash/scope/input 指纹；此时必须拒绝，不得复用旧结果。
+	ErrIdempotencyConflict = errors.New("providerrouter: 幂等键请求指纹冲突")
 )
 
 type Reason string
@@ -177,6 +202,7 @@ type DispatchError struct {
 	ServiceID  string
 	ProviderID string
 	Cause      error
+	Attempts   []DispatchAttempt
 }
 
 func (e *DispatchError) Error() string {

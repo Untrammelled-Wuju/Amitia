@@ -16,7 +16,6 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	acquisition "github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
 	"github.com/u-ai/backend/internal/interaction"
-	"github.com/u-ai/backend/internal/runtimeidentity"
 )
 
 var ErrProductionEvaluatorUnavailable = errors.New("rsi: production evaluator unavailable")
@@ -42,18 +41,19 @@ type RSIEvalOutcome struct {
 }
 
 type RSIProductionEvaluator struct {
-	ws                   *interaction.EvolutionBuildWorkspace
-	strategyLoader       *interaction.StrategyCandidateLoader
-	kernelContainer      *extensionkernel.Container
-	strategyBenchmarks   []StrategyBenchmarkCase
-	skillRunner          SkillVerificationRunner
-	skillExecution       SkillExecutionVerificationFunc
-	pluginRunner         PluginHarnessRunner
-	pluginContractRunner PluginContractRunner
-	pluginTrustedCases   PluginTrustedCaseSource
-	trustedCases         *RSITrustedCaseStore
-	candidateStore       *interaction.EvolutionStore
-	capabilityRegistry   *coreeval.CapabilityRegistry
+	ws                    *interaction.EvolutionBuildWorkspace
+	strategyLoader        *interaction.StrategyCandidateLoader
+	kernelContainer       *extensionkernel.Container
+	strategyBenchmarks    []StrategyBenchmarkCase
+	skillRunner           SkillVerificationRunner
+	skillExecution        SkillExecutionVerificationFunc
+	pluginRunner          PluginHarnessRunner
+	pluginContractRunner  PluginContractRunner
+	pluginTrustedCases    PluginTrustedCaseSource
+	pluginRuntimeResolver func(cand interaction.EvolutionCandidate) (candidateID string, definitionHash string, extensionID string, ok bool)
+	trustedCases          *RSITrustedCaseStore
+	candidateStore        *interaction.EvolutionStore
+	capabilityRegistry    *coreeval.CapabilityRegistry
 }
 
 func NewRSIProductionEvaluator(
@@ -320,6 +320,15 @@ func (e *RSIProductionEvaluator) evaluatePlugin(
 	if err != nil {
 		return RSIEvalOutcome{}, err
 	}
+	if e.pluginRuntimeResolver != nil {
+		if candidateID, definitionHash, extensionID, ok := e.pluginRuntimeResolver(cand); ok && strings.TrimSpace(candidateID) != "" && strings.TrimSpace(definitionHash) != "" {
+			contractReq.CandidateID = candidateID
+			contractReq.DefinitionHash = definitionHash
+			if strings.TrimSpace(extensionID) != "" {
+				contractReq.Namespace = extensionID
+			}
+		}
+	}
 	if !declared {
 		if e.pluginContractRunner != nil {
 			return RSIEvalOutcome{}, fmt.Errorf("%w: plugin manifest declares no executable contract cases", ErrProductionEvaluatorUnavailable)
@@ -436,44 +445,54 @@ func computeStrategyMetrics(rankedIDs, relevantIDs []string) (recall, mrr, ndcg 
 	return recall, mrr, ndcg
 }
 
-func registerPromotedProviderBinding(container *extensionkernel.Container, cand interaction.EvolutionCandidate) error {
-	if container == nil || container.CapabilityProviders == nil {
-		return nil
+// registerPromotedPluginProvider 只把宿主真实运行时实例登记为 promoted
+// provider。健康信号来自 RuntimeSupervisor，绝不凭空写入 Ready/Available；
+// runtimeInstanceID 必须来自 ProductionCandidateRunner / 已验证的绑定凭据。
+func (o *rsiOrchestrator) registerPromotedPluginProvider(ctx context.Context, cand interaction.EvolutionCandidate, runtimeCandidateID, runtimeInstanceID, digest, entryPoint string) (capability.ProviderID, capability.ProviderInstanceID, error) {
+	container := o.kernelContainer
+	if container == nil || container.PromotedProviderRegistrar == nil {
+		return "", "", fmt.Errorf("rsi: promoted provider registrar is not configured")
 	}
-	capID := capability.ParseCapabilityID(cand.TargetID)
-	provID := capability.ParseProviderID("rsi.promoted." + cand.TargetID)
-	def := capability.CapabilityProviderDefinition{
-		ID:           provID,
-		CapabilityID: capID,
-		Kind:         capability.ProviderKindExtension,
-		Placement:    capability.ProviderPlacementCore,
-		ExtensionID:  cand.TargetID,
-		RoutingMode:  capability.RoutingModeProviderPreferred,
-		Runtime: capability.RuntimeBinding{
-			RuntimeType: capability.RuntimeTypePluginService,
-			RuntimeID:   cand.ID,
-			HandlerName: cand.EntryPoint,
-		},
-		Metadata: map[string]any{
-			"rsiCandidateId":  cand.ID,
-			"artifactDigest":  cand.ArtifactDigest,
-			"contractVersion": cand.ContractVersion,
-		},
+	if strings.TrimSpace(runtimeInstanceID) == "" {
+		return "", "", fmt.Errorf("rsi: promoted plugin %s has no host runtime instance", cand.TargetID)
 	}
-	if err := container.CapabilityProviders.RegisterDefinition(def); err != nil {
-		return err
+	if strings.TrimSpace(runtimeCandidateID) == "" {
+		return "", "", fmt.Errorf("rsi: promoted plugin %s has no host candidate identity", cand.TargetID)
 	}
-	inst := capability.CapabilityProviderInstance{
-		ID:           capability.ParseProviderInstanceID("rsi.promoted." + cand.TargetID + "@" + cand.SnapshotHash),
-		ProviderID:   provID,
-		CapabilityID: capID,
-		Placement:    capability.ProviderPlacementCore,
-		ExtensionID:  cand.TargetID,
-		RuntimeID:    runtimeidentity.RuntimeID(cand.ID),
-		Health:       capability.HealthReady,
-		Availability: capability.ProviderAvailabilityAvailable,
+	health := capability.HealthUnknown
+	availability := capability.ProviderAvailabilityUnknown
+	if container.RuntimeSupervisor != nil {
+		snapshot, err := container.RuntimeSupervisor.GetInstance(ctx, runtimeInstanceID)
+		if err != nil {
+			return "", "", fmt.Errorf("rsi: read runtime health for %s: %w", runtimeInstanceID, err)
+		}
+		switch snapshot.Health {
+		case "healthy":
+			health = capability.HealthReady
+			availability = capability.ProviderAvailabilityAvailable
+		case "degraded":
+			health = capability.HealthDegraded
+			availability = capability.ProviderAvailabilityAvailable
+		default:
+			health = capability.HealthUnhealthy
+		}
 	}
-	return container.CapabilityProviders.RegisterInstance(inst)
+	return container.PromotedProviderRegistrar.RegisterPromoted(ctx, capability.PromotedProviderInput{
+		TargetID:          cand.TargetID,
+		CandidateID:       cand.ID,
+		RuntimeInstanceID: runtimeInstanceID,
+		EntryPoint:        entryPoint,
+		Digest:            digest,
+		ContractVersion:   cand.ContractVersion,
+	}, health, availability)
+}
+
+func (o *rsiOrchestrator) deregisterPromotedProvider(targetID string) error {
+	container := o.kernelContainer
+	if container == nil || container.PromotedProviderRegistrar == nil {
+		return fmt.Errorf("rsi: promoted provider registrar is not configured")
+	}
+	return container.PromotedProviderRegistrar.DeregisterPromoted(context.Background(), targetID)
 }
 
 func (e *RSIProductionEvaluator) evaluateToolRanking(

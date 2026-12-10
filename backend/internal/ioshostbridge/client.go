@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -115,12 +116,31 @@ func (c *Client) Call(method string, params any, target any) error {
 			c.closeLocked()
 			return errors.New("iOS 宿主安全通道响应冲突")
 		}
-		return errors.New("iOS 宿主拒绝安全存储操作")
+		return hostBridgeError(reply.Error)
 	}
 	if len(reply.Result) == 0 || string(reply.Result) == "null" || json.Unmarshal(reply.Result, target) != nil {
 		return errors.New("iOS 宿主安全通道结果无效")
 	}
 	return nil
+}
+
+func hostBridgeError(raw json.RawMessage) error {
+	text := strings.TrimSpace(string(raw))
+	var payload struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &payload) == nil {
+		if payload.Code != "" || payload.Message != "" {
+			return fmt.Errorf("iOS 宿主安全通道错误 %s: %s", payload.Code, payload.Message)
+		}
+		return fmt.Errorf("iOS 宿主安全通道错误: %s", text)
+	}
+	var message string
+	if json.Unmarshal(raw, &message) == nil {
+		return fmt.Errorf("iOS 宿主安全通道错误: %s", message)
+	}
+	return fmt.Errorf("iOS 宿主安全通道错误: %s", text)
 }
 
 var environmentState struct {

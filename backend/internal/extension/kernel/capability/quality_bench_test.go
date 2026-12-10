@@ -124,6 +124,19 @@ func qualityName(index int) string {
 	return fmt.Sprintf("capability_%02d", index)
 }
 
+func qualityRegistryViews(registry *capability.ToolRegistry) []capability.ModelToolView {
+	views := make([]capability.ModelToolView, 0)
+	for _, def := range registry.List(context.Background(), capability.ToolFilter{}) {
+		views = append(views, def.ModelToolView())
+	}
+	return views
+}
+
+func qualityLegacyViews(t *testing.T, defs []capability.ToolDefinition) []capability.ModelToolView {
+	t.Helper()
+	return qualityRegistryViews(taskGateRegistry(t, defs...))
+}
+
 type qualityMeasurement struct {
 	Tasks      int
 	Top1Hits   int
@@ -145,8 +158,8 @@ func qualityMeasure(t *testing.T, defs []capability.ToolDefinition) qualityMeasu
 	manager := qualityManager(t, defs, true, true)
 	tasks := qualityTasks()
 	measurement := qualityMeasurement{Tasks: len(tasks)}
-	legacyManager := qualityManager(t, defs, false, false)
-	legacyViews := legacyManager.GetModelTools(ctx, qualityInvocation(), 0)
+	legacyRegistry := taskGateRegistry(t, defs...)
+	legacyViews := qualityRegistryViews(legacyRegistry)
 	for _, view := range legacyViews {
 		measurement.Payload += len(view.InputSchema) + len(view.Description) + len(view.Name)
 		if view.Name == qualityName(5) {
@@ -220,7 +233,7 @@ func qualityMeasure(t *testing.T, defs []capability.ToolDefinition) qualityMeasu
 	legacyTimings := make([]time.Duration, 0, qualityTimedRuns)
 	for run := 0; run < qualityTimedRuns; run++ {
 		started := time.Now()
-		legacyManager.GetModelTools(ctx, qualityInvocation(), 0)
+		qualityRegistryViews(legacyRegistry)
 		legacyTimings = append(legacyTimings, time.Since(started))
 	}
 	sort.Slice(candidateTimings, func(left, right int) bool { return candidateTimings[left] < candidateTimings[right] })
@@ -369,26 +382,25 @@ func TestQualityInjectionNoDrift(t *testing.T) {
 	qualityLog(t, "injection adversarial=%d drift=0", qualityAdversarial)
 }
 
-func TestQualityOffStateIdentical(t *testing.T) {
+func TestQualitySelectorFreeManagerFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	defs := qualityTools()
 	plain := qualityManager(t, defs, false, false)
 	tasked := qualityManager(t, defs, true, true)
-	legacy := plain.GetModelTools(ctx, qualityInvocation(), 0)
-	off, err := plain.GetModelToolsForTask(ctx, qualityInvocation(), "打开页面00", 0, qualityTopK)
-	if err != nil {
-		t.Fatalf("off-state: %v", err)
+	if _, err := plain.GetModelToolsForTask(ctx, qualityInvocation(), "打开页面00", 0, qualityTopK); !errors.Is(err, capability.ErrTaskSelectorInvalid) {
+		t.Fatalf("selector-free GetModelToolsForTask err=%v want ErrTaskSelectorInvalid", err)
 	}
-	if strings.Join(qualityIDs(off), ",") != strings.Join(qualityIDs(legacy), ",") {
-		t.Fatal("selector-free manager returned a different tool list")
+	if _, err := plain.SelectDefinitionsForTask(ctx, qualityInvocation(), "打开页面00", 0, qualityTopK); !errors.Is(err, capability.ErrTaskSelectorInvalid) {
+		t.Fatalf("selector-free SelectDefinitionsForTask err=%v want ErrTaskSelectorInvalid", err)
 	}
+	legacy := qualityLegacyViews(t, defs)
 	if tasked == nil {
 		t.Fatal("tasked manager is nil")
 	}
 	if len(legacy) != qualityCapabilities+qualityNoise {
-		t.Fatalf("legacy views=%d want %d", len(legacy), qualityCapabilities+qualityNoise)
+		t.Fatalf("registry full views=%d want %d", len(legacy), qualityCapabilities+qualityNoise)
 	}
-	qualityLog(t, "offstate identical=true legacy_views=%d", len(legacy))
+	qualityLog(t, "selector_free_rejected=true registry_full_views=%d", len(legacy))
 }
 
 func TestQualityInvalidAndCancel(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
@@ -73,7 +74,7 @@ func RegisterProductionAdapters(registry *capability.RuntimeAdapterRegistry, dep
 	registry.Register(capability.RuntimeTypeBuiltin, builtinAdapter)
 
 	jsAdapter := capability.NewJavaScriptRuntimeAdapter(
-		makeJSCallFunc(deps.JSGlobalFactory),
+		makeJSCallFunc(deps.JSGlobalFactory, deps.Supervisor),
 		makeJSHealthFunc(deps.JSGlobalFactory),
 	)
 	registry.Register(capability.RuntimeTypeJavaScript, jsAdapter)
@@ -303,10 +304,13 @@ func encodeGray(img *image.Gray) []byte {
 	return img.Pix
 }
 
-func makeJSCallFunc(factory *javascript_main.RuntimeFactory) capability.JavaScriptCallFunc {
+func makeJSCallFunc(factory *javascript_main.RuntimeFactory, supervisor runtime_supervisor.Supervisor) capability.JavaScriptCallFunc {
 	return func(ctx context.Context, extensionID string, moduleID string, handlerName string, input json.RawMessage, invocation capability.ToolInvocationContext) (json.RawMessage, error) {
 		if factory == nil {
 			return nil, fmt.Errorf("javascript runtime factory not configured")
+		}
+		if supervisor == nil {
+			return nil, fmt.Errorf("javascript runtime supervisor not configured")
 		}
 
 		host, err := factory.GetByExtensionModule(extensionID, moduleID)
@@ -320,12 +324,56 @@ func makeJSCallFunc(factory *javascript_main.RuntimeFactory) capability.JavaScri
 			}
 		}
 
-		result, err := host.InvokeWithContext(ctx, handlerName, inputValue, invocation)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(result)
+		request := jsExternalInvocationRequest(invocation, extensionID, moduleID, handlerName)
+		result := supervisor.InvokeExternal(ctx, request, func(callCtx context.Context) runtime_supervisor.InvocationResult {
+			output, err := host.InvokeWithContext(callCtx, handlerName, inputValue, invocation)
+			if err != nil {
+				return runtime_supervisor.InvocationResult{
+					InvocationID: request.InvocationID,
+					Status:       "failed",
+					Error:        err,
+				}
+			}
+			encoded, err := json.Marshal(output)
+			if err != nil {
+				return runtime_supervisor.InvocationResult{
+					InvocationID: request.InvocationID,
+					Status:       "failed",
+					Error:        fmt.Errorf("encode javascript output: %w", err),
+				}
+			}
+			return runtime_supervisor.InvocationResult{
+				InvocationID: request.InvocationID,
+				Status:       "success",
+				Output:       encoded,
+			}
+		})
+		return result.Output, result.Error
 	}
+}
+
+// jsExternalInvocationRequest 把工具调用上下文映射为统一准入的外部调用请求。
+// Foreground 取 !IsBackground：前台聊天/交互会话中的插件工具调用（未声明后台）
+// 获得队列优先并在冷池紧张时让后台任务让行；显式后台任务（Task 运行时且
+// AllowBackground）保持 false。Deadline 由 DeadlineDuration 折算为绝对时刻，
+// 最终时限仍受实例与准入上限约束。
+func jsExternalInvocationRequest(invocation capability.ToolInvocationContext, extensionID string, moduleID string, operation string) runtime_supervisor.ExternalInvocationRequest {
+	invocationID := invocation.InvocationID
+	if invocationID == "" {
+		invocationID = invocation.ExternalCallID
+	}
+	request := runtime_supervisor.ExternalInvocationRequest{
+		ExtensionID:  extensionID,
+		ModuleID:     moduleID,
+		InvocationID: invocationID,
+		Operation:    operation,
+		Generation:   invocation.Generation,
+		Foreground:   !invocation.IsBackground,
+	}
+	if invocation.DeadlineDuration > 0 {
+		request.Deadline = time.Now().UTC().Add(invocation.DeadlineDuration)
+	}
+	return request
 }
 
 func makeJSHealthFunc(factory *javascript_main.RuntimeFactory) capability.JavaScriptHealthFunc {

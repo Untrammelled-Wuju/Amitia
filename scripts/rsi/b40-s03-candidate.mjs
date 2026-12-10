@@ -65,8 +65,8 @@ export const TEXT_GATES = [
     gate: 'schema-source-half',
     file: CLIENT_RUNTIME_FILE,
     snippet: 'requires both sourceExtensionId and sourceContributionId',
-    expected: 'client package com.example.b40@1.1.0 contribution panel requires a published schema source',
-    why: 'Schema 来源只给一半属于非法声明；实际命中的是前一条 hasSchemaSource 守卫，后一条成对校验分支在源码里不可达'
+    expected: 'client package com.example.b40@1.1.0 contribution panel requires both sourceExtensionId and sourceContributionId',
+    why: 'Schema 来源只给一半属于非法声明；B40 复核后成对校验已前移，半来源精确命中该拒绝'
   },
   {
     gate: 'schema-node-projection',
@@ -299,7 +299,7 @@ export function runCandidateProbe(root) {
   })
   reasons['schema-source-half'] = halfSource[0] ?? null
   rows.push(
-    `observe=schema-source-half actual=${reasons['schema-source-half'] ?? 'none'} note=成对校验分支被前一条 hasSchemaSource 守卫完全遮蔽，生产代码里不可达`
+    `observe=schema-source-half actual=${reasons['schema-source-half'] ?? 'none'} note=B40 复核后成对校验前移，半来源精确命中（TS 运行时与 ui-slot-model 已同口径）`
   )
 
   const badNode = declarativeContributionIssues({
@@ -423,7 +423,7 @@ export function evaluate({ root }) {
     { id: 'snippet-preserved', ok: checkSnippets(root).length === 0, detail: `${TEXT_GATES.length} 条拒绝原文片段在源文件中逐字存在` },
     { id: 'predicate-gates', ok: PREDICATE_GATES.every((gate) => gates[gate.gate]?.[gate.field] === gate.value), detail: `${PREDICATE_GATES.length} 条谓词判定符合期望` },
     { id: 'surface-gate', ok: gates['surface-mismatch']?.matched === 'false' && gates['surface-kind']?.mismatch === 'true' && gates['surface-kind-client']?.kind === 'none', detail: `错误 Surface 匹配=${gates['surface-mismatch']?.matched}，schema_page 判定=${gates['surface-kind']?.kind}（声明 sandbox=client_module），web_page 判定=${gates['surface-kind-client']?.kind}` },
-    { id: 'schema-gate', ok: ['schema-client-code', 'schema-source-missing', 'schema-source-half', 'schema-node-projection'].every((gate) => typeof probe.reasons[gate] === 'string') && probe.reasons['schema-source-half'] === 'client package com.example.b40@1.1.0 contribution panel requires a published schema source', detail: '四类动态 Schema 非法声明全部被拒，其中只给一半来源命中前置守卫（成对校验分支不可达，已记录观察）' },
+    { id: 'schema-gate', ok: ['schema-client-code', 'schema-source-missing', 'schema-source-half', 'schema-node-projection'].every((gate) => typeof probe.reasons[gate] === 'string') && probe.reasons['schema-source-half'] === 'client package com.example.b40@1.1.0 contribution panel requires both sourceExtensionId and sourceContributionId', detail: '四类动态 Schema 非法声明全部被拒，半来源精确命中成对校验（B40 复核后口径）' },
     { id: 'slot-gate', ok: ['slot-undeclared', 'slot-cross-owner', 'slot-duplicate'].every((gate) => typeof probe.reasons[gate] === 'string'), detail: '越权插槽与重复注册全部被拒' },
     { id: 'version-gate', ok: ['provider-disabled', 'entry-unavailable', 'app-version', 'runtime-version'].every((gate) => typeof probe.reasons[gate] === 'string'), detail: '四类兼容性拒绝全部有原文原因' },
     { id: 'route-gate', ok: gates['illegal-route-syntax']?.safe === 'false' && gates['illegal-route-syntax']?.kept === '0' && gates['privileged-namespace']?.shadowed === 'true' && gates['privileged-namespace']?.kept === '0', detail: '非法路由与越权命名空间均未进入候选集' },

@@ -272,7 +272,7 @@ var errTaskGateGrantStore = errors.New("grant store unavailable")
 
 func TestTaskGateGrantResolverErrorKeepsChain(t *testing.T) {
 	ctx := context.Background()
-	tool := taskGateTool("tool-grant", "grant_probe")
+	tool := taskGateTool("tool-grant", "grant_probe", "任何任务")
 	registry := taskGateRegistry(t, tool)
 	selector := capability.NewTaskSelector(registry, nil).
 		WithGrantResolver(taskGateGrants{err: fmt.Errorf("store offline: %w", errTaskGateGrantStore)})
@@ -345,7 +345,7 @@ func TestTaskGateClassificationStable(t *testing.T) {
 	taskGateLog(t, fmt.Sprintf("classified_cases=%d deterministic=true", len(cases)))
 }
 
-func TestTaskGateExposureFeatureOffUnchanged(t *testing.T) {
+func TestTaskGateExposureWithoutSelectorFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	blocked := taskGateTool("tool-blocked", "blocked_writer", "写入")
 	blocked.State.PermissionGranted = false
@@ -353,14 +353,16 @@ func TestTaskGateExposureFeatureOffUnchanged(t *testing.T) {
 	registry := taskGateRegistry(t, blocked, open)
 	invocation := capability.ToolInvocationContext{InvocationID: "inv-9"}
 
-	legacy := capability.NewToolExposureManager(registry, nil)
-	offViews, err := legacy.GetModelToolsForTask(ctx, invocation, "写入 读取", 0, 0)
-	if err != nil {
-		t.Fatalf("feature off: %v", err)
+	selectorFree := capability.NewToolExposureManager(registry, nil)
+	offViews, err := selectorFree.GetModelToolsForTask(ctx, invocation, "写入 读取", 0, 0)
+	if !errors.Is(err, capability.ErrTaskSelectorInvalid) {
+		t.Fatalf("selector-free GetModelToolsForTask err=%v want ErrTaskSelectorInvalid", err)
 	}
-	baseline := legacy.GetModelTools(ctx, invocation, 0)
-	if fmt.Sprint(modelNames(offViews)) != fmt.Sprint(modelNames(baseline)) {
-		t.Fatalf("feature off 路径改变: views=%v baseline=%v", modelNames(offViews), modelNames(baseline))
+	if len(offViews) != 0 {
+		t.Fatalf("selector-free GetModelToolsForTask returned %d views", len(offViews))
+	}
+	if _, err := selectorFree.SelectDefinitionsForTask(ctx, invocation, "写入 读取", 0, 0); !errors.Is(err, capability.ErrTaskSelectorInvalid) {
+		t.Fatalf("selector-free SelectDefinitionsForTask err=%v want ErrTaskSelectorInvalid", err)
 	}
 
 	enabled := capability.NewToolExposureManager(registry, nil).
@@ -372,7 +374,38 @@ func TestTaskGateExposureFeatureOffUnchanged(t *testing.T) {
 	if fmt.Sprint(modelNames(onViews)) != fmt.Sprint([]string{open.ModelName}) {
 		t.Fatalf("feature on 未过滤无权限工具: %v", modelNames(onViews))
 	}
-	taskGateLog(t, fmt.Sprintf("feature_off_identical=true feature_on_filtered=true"))
+	taskGateLog(t, fmt.Sprintf("selector_free_rejected=true feature_on_filtered=true"))
+}
+
+func TestNewTaskSelectorBindsRegistryDescriptorIndex(t *testing.T) {
+	ctx := context.Background()
+	registry := taskGateRegistry(t, taskGateTool("tool-auto-index", "auto_index", "部署", "deploy"))
+	selector := capability.NewTaskSelector(registry, nil)
+	report, err := selector.Select(ctx, capability.ToolInvocationContext{InvocationID: "inv-auto"}, "部署 deploy", 0)
+	if err != nil {
+		t.Fatalf("Select: %v", err)
+	}
+	if !report.UsedDescriptorIndex || report.IndexRevision != registry.DescriptorIndex().Revision() {
+		t.Fatalf("构造器未绑定 registry 索引: used=%v revision=%d", report.UsedDescriptorIndex, report.IndexRevision)
+	}
+	taskGateLog(t, "constructor_binds_registry_index=true")
+}
+
+func TestTaskGateNilDescriptorIndexFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	rejected := taskGateTool("tool-noindex-rejected", "noindex_rejected", "部署", "deploy")
+	rejected.State.PermissionGranted = false
+	registry := taskGateRegistry(t, rejected)
+	selector := capability.NewTaskSelector(registry, nil).WithDescriptorIndex(nil)
+
+	report, err := selector.Select(ctx, capability.ToolInvocationContext{InvocationID: "inv-noindex"}, "部署 deploy", 0)
+	if !errors.Is(err, capability.ErrTaskSelectorInvalid) {
+		t.Fatalf("nil descriptor err=%v want ErrTaskSelectorInvalid", err)
+	}
+	if len(report.Selected) != 0 || len(report.Rejected) != 0 {
+		t.Fatalf("nil descriptor 必须零输出且不得回退全扫: selected=%v rejected=%v", report.SelectedIDs(), report.RejectedIDs())
+	}
+	taskGateLog(t, "nil_descriptor_fail_closed=true full_scan_not_used=true")
 }
 
 func TestTaskGateCanceledContext(t *testing.T) {

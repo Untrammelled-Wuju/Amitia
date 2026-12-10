@@ -10,11 +10,10 @@ type ResourceLifecycleHooks interface {
 
 type LifecycleCoordinator struct {
 	adapter *ResourceAdmissionAdapter
-	viewer  *ResourcePolicyViewer
 }
 
-func NewLifecycleCoordinator(adapter *ResourceAdmissionAdapter, viewer *ResourcePolicyViewer) *LifecycleCoordinator {
-	return &LifecycleCoordinator{adapter: adapter, viewer: viewer}
+func NewLifecycleCoordinator(adapter *ResourceAdmissionAdapter) *LifecycleCoordinator {
+	return &LifecycleCoordinator{adapter: adapter}
 }
 
 func (c *LifecycleCoordinator) OnRuntimeStop(runtimeID string) {

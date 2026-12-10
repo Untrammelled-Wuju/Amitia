@@ -1,8 +1,8 @@
 import 'package:amitia_app/core/ui_runtime/mobile_plugin_frame_bench.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-PluginFrameCost _plugin(int index, {int build = 1500, int raster = 500, String prefix = 'com.real'}) =>
-    PluginFrameCost(pluginId: '$prefix.$index', buildMicros: build, rasterMicros: raster);
+PluginFrameCost _plugin(int index, {int build = 1500, int raster = 500, String prefix = 'com.real', bool measured = false}) =>
+    PluginFrameCost(pluginId: '$prefix.$index', buildMicros: build, rasterMicros: raster, measured: measured);
 
 void main() {
   test('1/3/5/10 rows are always produced', () {
@@ -41,10 +41,14 @@ void main() {
     expect(result.rows.first.dropped, isTrue);
   });
 
-  test('real plugin ids clear the blocked flag', () {
-    final result = MobilePluginFrameBench.run(plugins: List.generate(10, _plugin));
-    expect(result.realPluginsAvailable, isTrue);
-    expect(result.blocked, isFalse);
+  test('measured plugins clear the blocked flag but id prefix alone does not', () {
+    final measured = MobilePluginFrameBench.run(plugins: List.generate(10, (index) => _plugin(index, measured: true)));
+    expect(measured.realPluginsAvailable, isTrue);
+    expect(measured.blocked, isFalse);
+
+    final prefixOnly = MobilePluginFrameBench.run(plugins: List.generate(10, (index) => _plugin(index)));
+    expect(prefixOnly.realPluginsAvailable, isFalse);
+    expect(prefixOnly.blocked, isTrue);
   });
 
   test('synthetic ids keep the benchmark blocked', () {
@@ -68,16 +72,16 @@ void main() {
     expect(MobilePluginFrameBench.synthetic(count: 3).length, 3);
   });
 
-  test('rows keep frame milliseconds and real plugin count', () {
-    final result = MobilePluginFrameBench.run(plugins: List.generate(10, _plugin));
+  test('rows keep frame milliseconds and measured plugin count', () {
+    final result = MobilePluginFrameBench.run(plugins: List.generate(10, (index) => _plugin(index, measured: true)));
     final row = result.rows.last;
     expect(row.frameMs, row.frameMicros / 1000.0);
     expect(row.realPlugins, 10);
     expect(row.withinBudget, !row.dropped);
   });
 
-  test('fewer than ten plugins still runs the four rows with real availability', () {
-    final result = MobilePluginFrameBench.run(plugins: List.generate(3, _plugin));
+  test('fewer than ten plugins still runs the four rows with measured availability', () {
+    final result = MobilePluginFrameBench.run(plugins: List.generate(3, (index) => _plugin(index, measured: true)));
     expect(result.rows.length, 4);
     expect(result.realPluginsAvailable, isTrue);
   });

@@ -194,6 +194,13 @@
           </template>
         </template>
 
+        <RsiEvolutionTaskCard
+          v-if="evolutionReceipt"
+          class="amrp-rsi-task"
+          :receipt="evolutionReceipt"
+          @focus-approvals="focusRSIApprovals"
+        />
+
         <slot name="extension-content" :message="message" />
 
         <AmitiaCitationList
@@ -271,6 +278,7 @@ import AmitiaCitationList from "./blocks/AmitiaCitationList.vue";
 import RendererErrorBoundary from "./blocks/RendererErrorBoundary.vue";
 import MinecraftServerBlock from "./blocks/MinecraftServerBlock.vue";
 import MessageImageSlot from "./MessageImageSlot.vue";
+import RsiEvolutionTaskCard from "@/components/chat/RsiEvolutionTaskCard.vue";
 import ExtensionSlot from "@/components/extension/ExtensionSlot.vue";
 import { registerExtensionRenderer } from "./rendererRegistry";
 import { createMessageFeedback, deleteMessageFeedback, loadMessageFeedback, type MessageFeedback } from "@/runtime/message-feedback";
@@ -338,6 +346,10 @@ const message = computed<AIMessageData>(() =>
     avatar: props.charAvatar,
   }),
 );
+const evolutionReceipt = computed(() => props.message?.evolutionReceipt ?? null);
+function focusRSIApprovals() {
+  window.dispatchEvent(new CustomEvent("amitia:rsi-focus-approvals"));
+}
 const assistantTurn = computed<AssistantTurnData | null>(() => {
   const raw = props.message?.assistantTurn;
   if (!raw || typeof raw !== "object") return null;

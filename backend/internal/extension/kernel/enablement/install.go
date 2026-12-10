@@ -159,6 +159,8 @@ type Installer struct {
 	activeCalls map[string]int
 	spawner     RuntimeSpawner
 	activity    func(string)
+	triggers    map[string]TriggerKind
+	residents   map[string]bool
 	spawns      int
 }
 
@@ -176,6 +178,8 @@ func NewInstaller(spawner RuntimeSpawner) *Installer {
 		inflight:    map[string]bool{},
 		results:     map[string]ExecuteResult{},
 		activeCalls: map[string]int{},
+		triggers:    map[string]TriggerKind{},
+		residents:   map[string]bool{},
 		spawner:     spawner,
 	}
 }
@@ -274,6 +278,7 @@ func (i *Installer) Activate(ctx context.Context, id string, epoch uint64) error
 	}
 	handle, err := i.spawner.Spawn(ctx, metadata)
 	if err != nil {
+		rollbackActivatedMachine(machine)
 		return fmt.Errorf("spawn runtime for %s: %w", id, err)
 	}
 	i.handles[id] = handle
@@ -299,12 +304,55 @@ func (i *Installer) Uninstall(ctx context.Context, id string, epoch uint64) erro
 	i.index.remove(id)
 	delete(i.machines, id)
 	delete(i.handles, id)
+	delete(i.triggers, id)
+	delete(i.residents, id)
 	i.mu.Unlock()
 	if closer, ok := handle.(io.Closer); ok {
 		if err := closer.Close(); err != nil {
 			return fmt.Errorf("close runtime for %s: %w", id, err)
 		}
 	}
+	return nil
+}
+
+// DetachRuntime 丢弃运行时句柄并回退到 installed，但不停止宿主进程。内核在已经按
+// 定义停止实例后用它收敛簿记，避免重复 Stop 与陈旧句柄被再次复用。
+func (i *Installer) DetachRuntime(id string) error {
+	if i == nil {
+		return fmt.Errorf("%w: installer is nil", ErrInstallerState)
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	machine, err := i.machineFor(id)
+	if err != nil {
+		return err
+	}
+	state := machine.State()
+	if state == LifecycleWarm {
+		if _, err := machine.Apply(context.Background(), EventDeactivate, machine.Epoch()+1); err != nil {
+			return err
+		}
+		state = machine.State()
+	}
+	if state == LifecycleActivated {
+		if _, err := machine.Apply(context.Background(), EventDeactivate, machine.Epoch()+1); err != nil {
+			return err
+		}
+		state = machine.State()
+	}
+	if state == LifecycleEnabled {
+		if _, err := machine.Apply(context.Background(), EventDisable, machine.Epoch()+1); err != nil {
+			return err
+		}
+		state = machine.State()
+	}
+	switch state {
+	case LifecycleInstalled, LifecycleAbsent:
+	default:
+		return fmt.Errorf("%w: %s is %s, cannot detach runtime", ErrInstallerState, id, state)
+	}
+	delete(i.handles, id)
+	delete(i.triggers, id)
 	return nil
 }
 

@@ -3,6 +3,7 @@ import { getLocalAdminHeaders } from "./backend-session-client";
 import { getDeviceId } from "./pet/runtime-identity";
 import { IPC_CHANNELS } from "../shared/ipc";
 import { getCoreBaseURL, waitForCoreEndpoint } from "./core-endpoint";
+import { isHostCommandForLocal, normalizeHostAddress } from "./device-mesh/host-target.js";
 
 const SSE_PATH = "/api/proactive-sse";
 const CLIPBOARD_RESPONSE_PATH = "/api/extensions/ui/clipboard-response";
@@ -235,6 +236,20 @@ return null;
         eventName = line.slice(6).trim();
       } else if (line.startsWith("data:")) {
         dataStr += line.slice(5).trim();
+      }
+    }
+
+    if ((eventName === "clipboard_request" || eventName === "ui_style_command") && dataStr) {
+      let envelope: Record<string, unknown> | undefined;
+      try {
+        envelope = JSON.parse(dataStr) as Record<string, unknown>;
+      } catch (error) {
+        console.error("[original-error]", error);
+      }
+      const localHost = { hostClientId: CLIENT_ID, hostSessionId: this.hostSessionId || "" };
+      if (!isHostCommandForLocal(normalizeHostAddress(envelope), localHost)) {
+        console.warn("[ClipboardBridge] 忽略投往其他宿主的请求:", eventName);
+        return;
       }
     }
 

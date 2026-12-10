@@ -364,6 +364,8 @@ class ExtensionService {
     required String route,
     required String error,
     String deviceId = '',
+    int revision = 0,
+    String restoredRoute = '',
   }) async {
     await _api.post<Map<String, dynamic>>(
       '/api/extensions/ui/navigation-response',
@@ -374,6 +376,8 @@ class ExtensionService {
         'route': route,
         'error': error,
         if (deviceId.trim().isNotEmpty) 'deviceId': deviceId.trim(),
+        if (revision > 0) 'revision': revision,
+        if (restoredRoute.trim().isNotEmpty) 'restoredRoute': restoredRoute.trim(),
       },
     );
   }

@@ -63,6 +63,7 @@ type ReflectionService struct {
 	outbox           ReflectionOutbox
 	evidenceReader   ReflectionEvidenceReader
 	selector         *ReflectionEvidenceSelector
+	enqueuer         ImprovementProposalEnqueuer
 	now              func() time.Time
 }
 
@@ -229,6 +230,11 @@ func (s *ReflectionService) ProcessReflection(
 	result.OutboxEventID = outboxID
 	state.Trigger = mindruntime.ResetTriggerStateAt(input.Now)
 
+	if err := s.enqueueImprovementProposals(ctx, candidate, scopeKey); err != nil {
+		log.Printf("reflection: failed to enqueue improvement proposals: scope=%s candidate=%s err=%v", scopeKey.String(), candidate.ID, err)
+		return result, fmt.Errorf("reflection opportunity enqueue failed: %w", err)
+	}
+
 	return result, nil
 }
 
@@ -327,6 +333,9 @@ func (s *ReflectionService) appendApprovedEvent(
 			EvidenceRefs: proposal.EvidenceRefs,
 			Confidence:   proposal.Confidence,
 			Status:       string(proposal.Status),
+			Benefit:      proposal.Benefit,
+			Risk:         proposal.Risk,
+			Cost:         proposal.Cost,
 		})
 	}
 	payloadBytes, err := json.Marshal(payload)
@@ -374,6 +383,9 @@ type reflectionImprovementProposalPayload struct {
 	EvidenceRefs []string `json:"evidenceRefs"`
 	Confidence   float64  `json:"confidence"`
 	Status       string   `json:"status"`
+	Benefit      *float64 `json:"benefit,omitempty"`
+	Risk         *float64 `json:"risk,omitempty"`
+	Cost         *float64 `json:"cost,omitempty"`
 }
 
 type reflectionMemoryAbstractionPayload struct {

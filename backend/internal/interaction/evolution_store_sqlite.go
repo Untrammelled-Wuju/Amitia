@@ -16,25 +16,28 @@ import (
 )
 
 type EvolutionGoalRecord struct {
-	ID              string    `gorm:"column:id;primaryKey"`
-	OpportunityID   string    `gorm:"column:opportunity_id;not null"`
-	OriginType      string    `gorm:"column:origin_type;not null"`
-	SpaceID         string    `gorm:"column:space_id;not null;index"`
-	CharacterID     string    `gorm:"column:character_id;index"`
-	ConversationID  string    `gorm:"column:conversation_id;index"`
-	SourceRequestID string    `gorm:"column:source_request_id;index"`
-	SourceTurnID    string    `gorm:"column:source_turn_id"`
-	UserMessageID   string    `gorm:"column:user_message_id"`
-	TargetKind      string    `gorm:"column:target_kind"`
-	TargetID        string    `gorm:"column:target_id"`
-	Objective       string    `gorm:"column:objective;not null"`
-	Scope           string    `gorm:"column:scope;not null"`
-	EvidenceRefs    string    `gorm:"column:evidence_refs_json;not null"`
-	BudgetRef       string    `gorm:"column:budget_ref"`
-	Status          string    `gorm:"column:status;not null"`
-	Revision        int64     `gorm:"column:revision;not null"`
-	CreatedAt       time.Time `gorm:"column:created_at;not null"`
-	UpdatedAt       time.Time `gorm:"column:updated_at;not null"`
+	ID              string     `gorm:"column:id;primaryKey"`
+	OpportunityID   string     `gorm:"column:opportunity_id;not null"`
+	OriginType      string     `gorm:"column:origin_type;not null"`
+	SpaceID         string     `gorm:"column:space_id;not null;index"`
+	CharacterID     string     `gorm:"column:character_id;index"`
+	ConversationID  string     `gorm:"column:conversation_id;index"`
+	SourceRequestID string     `gorm:"column:source_request_id;index"`
+	SourceTurnID    string     `gorm:"column:source_turn_id"`
+	UserMessageID   string     `gorm:"column:user_message_id"`
+	TargetKind      string     `gorm:"column:target_kind"`
+	TargetID        string     `gorm:"column:target_id"`
+	Objective       string     `gorm:"column:objective;not null"`
+	Scope           string     `gorm:"column:scope;not null"`
+	EvidenceRefs    string     `gorm:"column:evidence_refs_json;not null"`
+	BudgetRef       string     `gorm:"column:budget_ref"`
+	LongTerm        bool       `gorm:"column:long_term;not null;default:false"`
+	CurrentRound    int        `gorm:"column:current_round;not null;default:0"`
+	CooldownUntil   *time.Time `gorm:"column:cooldown_until;index"`
+	Status          string     `gorm:"column:status;not null"`
+	Revision        int64      `gorm:"column:revision;not null"`
+	CreatedAt       time.Time  `gorm:"column:created_at;not null"`
+	UpdatedAt       time.Time  `gorm:"column:updated_at;not null"`
 }
 
 func (EvolutionGoalRecord) TableName() string {
@@ -134,6 +137,9 @@ func (s *EvolutionStore) EnablePersistence(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
+	if _, err := attachEvolutionHistoryStore(s, db); err != nil {
+		return fmt.Errorf("evolution: attach history ledger: %w", err)
+	}
 	var goalRows []EvolutionGoalRecord
 	if err := db.Order("created_at ASC, id ASC").Find(&goalRows).Error; err != nil {
 		return fmt.Errorf("evolution: load goals: %w", err)
@@ -184,6 +190,15 @@ func goalRequestDedupeKey(spaceID, requestID string) string {
 	return spaceID + "\x00" + requestID
 }
 
+func goalUserMessageDedupeKey(spaceID, messageID string) string {
+	spaceID = strings.TrimSpace(spaceID)
+	messageID = strings.TrimSpace(messageID)
+	if spaceID == "" || messageID == "" {
+		return ""
+	}
+	return spaceID + "\x00message\x00" + messageID
+}
+
 func goalFromRecord(row EvolutionGoalRecord) (EvolutionGoal, error) {
 	var refs []string
 	if strings.TrimSpace(row.EvidenceRefs) != "" {
@@ -207,6 +222,9 @@ func goalFromRecord(row EvolutionGoalRecord) (EvolutionGoal, error) {
 		Scope:           row.Scope,
 		EvidenceRefs:    refs,
 		BudgetRef:       row.BudgetRef,
+		LongTerm:        row.LongTerm,
+		CurrentRound:    row.CurrentRound,
+		CooldownUntil:   row.CooldownUntil,
 		Status:          EvolutionState(row.Status),
 		Revision:        row.Revision,
 		CreatedAt:       row.CreatedAt,
@@ -327,7 +345,7 @@ func (s *EvolutionStore) UpsertGoalFromOrigin(ctx context.Context, goal Evolutio
 	if goal.Status == "" {
 		goal.Status = EvolutionProposed
 	}
-	if !EvolutionStateKnown(goal.Status) && goal.Status != EvolutionGoalPaused {
+	if !EvolutionGoalStatusKnown(goal.Status) {
 		return EvolutionGoal{}, false, fmt.Errorf("%w: goal status %s unknown", ErrEvolutionState, goal.Status)
 	}
 	if goal.Revision < 1 {
@@ -361,6 +379,14 @@ func (s *EvolutionStore) UpsertGoalFromOrigin(ctx context.Context, goal Evolutio
 	if existing, exists := s.goals[goal.ID]; exists {
 		return existing, false, nil
 	}
+	msgKey := goalUserMessageDedupeKey(goal.SpaceID, goal.UserMessageID)
+	if msgKey != "" {
+		for _, existing := range s.goals {
+			if goalUserMessageDedupeKey(existing.SpaceID, existing.UserMessageID) == msgKey {
+				return existing, false, nil
+			}
+		}
+	}
 	if s.db != nil {
 		if reqKey != "" {
 			var existingRow EvolutionGoalRecord
@@ -376,6 +402,24 @@ func (s *EvolutionStore) UpsertGoalFromOrigin(ctx context.Context, goal Evolutio
 			}
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return EvolutionGoal{}, false, fmt.Errorf("evolution: query goal by request: %w", err)
+			}
+		}
+		if msgKey != "" {
+			var existingRow EvolutionGoalRecord
+			err := s.db.WithContext(ctx).Where("space_id = ? AND user_message_id = ?", goal.SpaceID, goal.UserMessageID).Order("created_at ASC, id ASC").Take(&existingRow).Error
+			if err == nil {
+				existing, convErr := goalFromRecord(existingRow)
+				if convErr != nil {
+					return EvolutionGoal{}, false, convErr
+				}
+				s.goals[existing.ID] = existing
+				if reqKey != "" {
+					s.goalByReq[reqKey] = existing.ID
+				}
+				return existing, false, nil
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return EvolutionGoal{}, false, fmt.Errorf("evolution: query goal by user message: %w", err)
 			}
 		}
 		refsRaw, err := json.Marshal(nonNilStrings(goal.EvidenceRefs))
@@ -398,6 +442,9 @@ func (s *EvolutionStore) UpsertGoalFromOrigin(ctx context.Context, goal Evolutio
 			Scope:           goal.Scope,
 			EvidenceRefs:    string(refsRaw),
 			BudgetRef:       goal.BudgetRef,
+			LongTerm:        goal.LongTerm,
+			CurrentRound:    goal.CurrentRound,
+			CooldownUntil:   goal.CooldownUntil,
 			Status:          string(goal.Status),
 			Revision:        goal.Revision,
 			CreatedAt:       goal.CreatedAt,
@@ -510,6 +557,7 @@ func (s *EvolutionStore) AddGoalEvidence(ctx context.Context, goalID, spaceID, r
 	next.EvidenceRefs = append(append([]string(nil), goal.EvidenceRefs...), ref)
 	next.Revision++
 	next.UpdatedAt = time.Now().UTC()
+	next.CooldownUntil = nil
 	if s.db != nil {
 		encoded, err := json.Marshal(next.EvidenceRefs)
 		if err != nil {
@@ -517,7 +565,7 @@ func (s *EvolutionStore) AddGoalEvidence(ctx context.Context, goalID, spaceID, r
 		}
 		result := s.db.WithContext(ctx).Model(&EvolutionGoalRecord{}).
 			Where("id = ? AND space_id = ? AND revision = ?", goal.ID, spaceID, goal.Revision).
-			Updates(map[string]any{"evidence_refs_json": string(encoded), "revision": next.Revision, "updated_at": next.UpdatedAt})
+			Updates(map[string]any{"evidence_refs_json": string(encoded), "cooldown_until": nil, "revision": next.Revision, "updated_at": next.UpdatedAt})
 		if result.Error != nil {
 			return EvolutionGoal{}, fmt.Errorf("evolution: persist goal evidence: %w", result.Error)
 		}
@@ -571,6 +619,191 @@ func (s *EvolutionStore) UpdateGoalStatusCAS(ctx context.Context, id string, exp
 		}
 	}
 	s.goals[id] = next
+	return next, nil
+}
+
+// CompleteGoalCAS 在一次性目标的 campaign 到达已验证终态后，把目标从 proposed
+// 收敛到指定终态枚举。row 必须是调用方刚刚读取的最新记录；状态与版本均以
+// row 为基准做 CAS，paused/abandoned 等状态不会被收敛。
+func (s *EvolutionStore) CompleteGoalCAS(ctx context.Context, row EvolutionGoalRecord, target EvolutionState) (EvolutionGoal, error) {
+	if s == nil {
+		return EvolutionGoal{}, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
+	}
+	if err := ctx.Err(); err != nil {
+		return EvolutionGoal{}, err
+	}
+	if strings.TrimSpace(row.ID) == "" || strings.TrimSpace(row.SpaceID) == "" {
+		return EvolutionGoal{}, fmt.Errorf("%w: goal id and space id are required", ErrEvolutionDomain)
+	}
+	if !EvolutionStateTerminal(target) {
+		return EvolutionGoal{}, fmt.Errorf("%w: 目标收敛状态 %s 不是终态", ErrEvolutionState, target)
+	}
+	current, err := goalFromRecord(row)
+	if err != nil {
+		return EvolutionGoal{}, err
+	}
+	if current.Status == target {
+		return current, nil
+	}
+	if current.Status != EvolutionProposed {
+		return current, fmt.Errorf("%w: 目标 %s 状态 %s 不接受收敛到 %s", ErrEvolutionState, row.ID, current.Status, target)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cached, ok := s.goals[row.ID]; ok && cached.Revision != row.Revision {
+		return current, fmt.Errorf("%w: 目标 %s 内存版本 %d 与读取版本 %d 不一致", ErrEvolutionVersion, row.ID, cached.Revision, row.Revision)
+	}
+	next := current
+	next.Status = target
+	next.Revision = row.Revision + 1
+	next.UpdatedAt = time.Now().UTC()
+	if s.db != nil {
+		res := s.db.WithContext(ctx).Model(&EvolutionGoalRecord{}).
+			Where("id = ? AND space_id = ? AND revision = ? AND status = ?", row.ID, row.SpaceID, row.Revision, string(EvolutionProposed)).
+			Updates(map[string]any{
+				"status":     string(next.Status),
+				"revision":   next.Revision,
+				"updated_at": next.UpdatedAt,
+			})
+		if res.Error != nil {
+			return current, fmt.Errorf("evolution: complete goal %s: %w", row.ID, res.Error)
+		}
+		if res.RowsAffected != 1 {
+			return current, fmt.Errorf("%w: 目标 %s 数据库版本冲突", ErrEvolutionVersion, row.ID)
+		}
+	}
+	s.goals[row.ID] = next
+	return next, nil
+}
+
+// AdvanceGoalRoundCAS 记录长期目标已完成 round 轮并写入下一轮冷却截止时间。
+// 仅 proposed 状态可推进；round 不大于当前轮次时按幂等成功返回。
+func (s *EvolutionStore) AdvanceGoalRoundCAS(ctx context.Context, row EvolutionGoalRecord, round int, cooldownUntil *time.Time) (EvolutionGoal, error) {
+	if s == nil {
+		return EvolutionGoal{}, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
+	}
+	if err := ctx.Err(); err != nil {
+		return EvolutionGoal{}, err
+	}
+	if strings.TrimSpace(row.ID) == "" || strings.TrimSpace(row.SpaceID) == "" {
+		return EvolutionGoal{}, fmt.Errorf("%w: goal id and space id are required", ErrEvolutionDomain)
+	}
+	if round < 1 {
+		return EvolutionGoal{}, fmt.Errorf("%w: 目标轮次必须为正", ErrEvolutionDomain)
+	}
+	current, err := goalFromRecord(row)
+	if err != nil {
+		return EvolutionGoal{}, err
+	}
+	if !current.LongTerm {
+		return current, fmt.Errorf("%w: 目标 %s 不是长期目标", ErrEvolutionDomain, row.ID)
+	}
+	if current.Status == EvolutionGoalPaused || EvolutionStateTerminal(current.Status) {
+		return current, fmt.Errorf("%w: 目标 %s 状态 %s 不接受轮次推进", ErrEvolutionState, row.ID, current.Status)
+	}
+	if current.Status != EvolutionProposed {
+		return current, fmt.Errorf("%w: 目标 %s 状态 %s 不接受轮次推进", ErrEvolutionState, row.ID, current.Status)
+	}
+	if round <= current.CurrentRound {
+		return current, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cached, ok := s.goals[row.ID]; ok && cached.Revision != row.Revision {
+		return current, fmt.Errorf("%w: 目标 %s 内存版本 %d 与读取版本 %d 不一致", ErrEvolutionVersion, row.ID, cached.Revision, row.Revision)
+	}
+	next := current
+	next.CurrentRound = round
+	if cooldownUntil != nil {
+		normalized := cooldownUntil.UTC()
+		next.CooldownUntil = &normalized
+	} else {
+		next.CooldownUntil = nil
+	}
+	next.Revision = row.Revision + 1
+	next.UpdatedAt = time.Now().UTC()
+	if s.db != nil {
+		res := s.db.WithContext(ctx).Model(&EvolutionGoalRecord{}).
+			Where("id = ? AND space_id = ? AND revision = ? AND status = ? AND current_round < ?", row.ID, row.SpaceID, row.Revision, string(EvolutionProposed), round).
+			Updates(map[string]any{
+				"current_round":  next.CurrentRound,
+				"cooldown_until": next.CooldownUntil,
+				"revision":       next.Revision,
+				"updated_at":     next.UpdatedAt,
+			})
+		if res.Error != nil {
+			return current, fmt.Errorf("evolution: advance goal %s round: %w", row.ID, res.Error)
+		}
+		if res.RowsAffected != 1 {
+			return current, fmt.Errorf("%w: 目标 %s 数据库版本冲突", ErrEvolutionVersion, row.ID)
+		}
+	}
+	s.goals[row.ID] = next
+	return next, nil
+}
+
+func (s *EvolutionStore) ResolveGoalTarget(ctx context.Context, goalID, spaceID string, expectedRevision int64, target EvolvableTarget, scope string) (EvolutionGoal, error) {
+	if s == nil {
+		return EvolutionGoal{}, fmt.Errorf("%w: 存储为空", ErrEvolutionDomain)
+	}
+	if err := ctx.Err(); err != nil {
+		return EvolutionGoal{}, err
+	}
+	goalID = strings.TrimSpace(goalID)
+	spaceID = strings.TrimSpace(spaceID)
+	scope = strings.TrimSpace(scope)
+	if goalID == "" || spaceID == "" || scope == "" {
+		return EvolutionGoal{}, fmt.Errorf("%w: goal id, space id and scope are required", ErrEvolutionDomain)
+	}
+	normalized, err := ValidateEvolvableTarget(target)
+	if err != nil {
+		return EvolutionGoal{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	goal, ok := s.goals[goalID]
+	if !ok {
+		return EvolutionGoal{}, fmt.Errorf("%w: 目标 %s 不存在", ErrEvolutionDomain, goalID)
+	}
+	if goal.SpaceID != spaceID {
+		return EvolutionGoal{}, fmt.Errorf("%w: goal unavailable in authenticated space", ErrEvolutionDomain)
+	}
+	if goal.Revision != expectedRevision {
+		return goal, fmt.Errorf("%w: 目标 %s 期望版本 %d 实际版本 %d", ErrEvolutionVersion, goalID, expectedRevision, goal.Revision)
+	}
+	if goal.Status == EvolutionProposed && goal.TargetKind == normalized.Kind && goal.TargetID == normalized.ID && goal.Scope == scope {
+		return goal, nil
+	}
+	resolvable := goal.Status == EvolutionPendingTarget || (goal.Status == EvolutionProposed && strings.TrimSpace(goal.TargetID) == "")
+	if !resolvable {
+		return goal, fmt.Errorf("%w: 目标 %s 状态 %s 不接受目标解析", ErrEvolutionState, goalID, goal.Status)
+	}
+	next := goal
+	next.TargetKind = normalized.Kind
+	next.TargetID = normalized.ID
+	next.Scope = scope
+	next.Status = EvolutionProposed
+	next.Revision = goal.Revision + 1
+	next.UpdatedAt = time.Now().UTC()
+	if s.db != nil {
+		res := s.db.WithContext(ctx).Model(&EvolutionGoalRecord{}).
+			Where("id = ? AND space_id = ? AND revision = ?", goal.ID, spaceID, goal.Revision).
+			Updates(map[string]any{
+				"target_kind": next.TargetKind,
+				"target_id":   next.TargetID,
+				"scope":       next.Scope,
+				"status":      string(next.Status),
+				"revision":    next.Revision,
+				"updated_at":  next.UpdatedAt,
+			})
+		if res.Error != nil {
+			return goal, fmt.Errorf("evolution: resolve goal %s target: %w", goalID, res.Error)
+		}
+		if res.RowsAffected != 1 {
+			return goal, fmt.Errorf("%w: 目标 %s 数据库版本冲突", ErrEvolutionVersion, goalID)
+		}
+	}
+	s.goals[goal.ID] = next
 	return next, nil
 }
 

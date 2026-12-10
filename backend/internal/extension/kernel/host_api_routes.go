@@ -30,6 +30,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/schedule"
+	"github.com/u-ai/backend/internal/gamehost/resource"
 )
 
 type hostAPIAuditWriter struct {
@@ -2464,6 +2465,14 @@ func vectorDeleteRouteHandler(deps HostAPIRouteDeps) host_api.Handler {
 	}
 }
 
+type routeDef struct {
+	method          host_api.Method
+	riskLevel       host_api.RiskLevel
+	sideEffectLevel host_api.SideEffectLevel
+	timeout         time.Duration
+	handler         host_api.Handler
+}
+
 func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRouteDeps) error {
 	handleTable := newResourceHandleTable()
 	conversationMessageHandler := conversationMessageRouteHandler(deps)
@@ -2479,14 +2488,6 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 	vectorUpsertHandler := vectorUpsertRouteHandler(deps)
 	vectorSearchHandler := vectorSearchRouteHandler(deps)
 	vectorDeleteHandler := vectorDeleteRouteHandler(deps)
-
-	type routeDef struct {
-		method          host_api.Method
-		riskLevel       host_api.RiskLevel
-		sideEffectLevel host_api.SideEffectLevel
-		timeout         time.Duration
-		handler         host_api.Handler
-	}
 
 	routes := []routeDef{
 		{
@@ -4918,6 +4919,11 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 						"circuit":     string(snap.Circuit),
 						"actual":      string(snap.Actual),
 						"quarantined": snap.Quarantined,
+						"activeCalls": snap.ActiveCalls,
+						"limits": map[string]any{
+							"maxMemoryBytes": snap.Limits.MaxMemoryBytes,
+							"maxCpuPercent":  snap.Limits.MaxCPUPercent,
+						},
 					})
 				}
 				output, _ := json.Marshal(map[string]any{
@@ -5489,31 +5495,93 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 	}
 
 	for _, rd := range routes {
-		perm := host_api.RoutePermissionForMethod(rd.method)
-		if perm == nil {
-			return fmt.Errorf("host_api: no permission mapping for method %s, refusing to register", rd.method)
-		}
-		scopePolicy := host_api.RouteScopeForMethod(rd.method)
-		if host_api.IsDataRouteMethod(rd.method) {
-			if scopePolicy.Namespaced == false && len(scopePolicy.RequireRoles) == 0 {
-				return fmt.Errorf("host_api: empty scope policy for data route %s, refusing to register", rd.method)
-			}
-		}
-		route := host_api.Route{
-			Method:          rd.method,
-			Version:         1,
-			Permission:      perm,
-			ScopePolicy:     scopePolicy,
-			RiskLevel:       rd.riskLevel,
-			SideEffectLevel: rd.sideEffectLevel,
-			Timeout:         rd.timeout,
-			Handler:         rd.handler,
-		}
-		if err := gateway.RegisterRoute(route); err != nil {
-			return fmt.Errorf("host_api: register route %s v%d: %w", route.Method, route.Version, err)
+		if err := registerHostAPIRoute(gateway, rd); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+func registerHostAPIRoute(gateway *host_api.DefaultGateway, rd routeDef) error {
+	perm := host_api.RoutePermissionForMethod(rd.method)
+	if perm == nil {
+		return fmt.Errorf("host_api: no permission mapping for method %s, refusing to register", rd.method)
+	}
+	scopePolicy := host_api.RouteScopeForMethod(rd.method)
+	if host_api.IsDataRouteMethod(rd.method) {
+		if scopePolicy.Namespaced == false && len(scopePolicy.RequireRoles) == 0 {
+			return fmt.Errorf("host_api: empty scope policy for data route %s, refusing to register", rd.method)
+		}
+	}
+	route := host_api.Route{
+		Method:          rd.method,
+		Version:         1,
+		Permission:      perm,
+		ScopePolicy:     scopePolicy,
+		RiskLevel:       rd.riskLevel,
+		SideEffectLevel: rd.sideEffectLevel,
+		Timeout:         rd.timeout,
+		Handler:         rd.handler,
+	}
+	if err := gateway.RegisterRoute(route); err != nil {
+		return fmt.Errorf("host_api: register route %s v%d: %w", route.Method, route.Version, err)
+	}
+	return nil
+}
+
+// registerGameHostResourcePolicyRoutes exposes GameHost
+// ResourcePolicyViewer.BuildView as a minimal read-only Host API. The viewer is
+// constructed inside ComposeGameHost, so this route is mounted after GameHost
+// composition instead of setupDefaultHostAPIRoutes, mirroring the late route
+// registration used for plugin broker and GameHost network routes.
+func registerGameHostResourcePolicyRoutes(gateway *host_api.DefaultGateway, viewer *resource.ResourcePolicyViewer) error {
+	if gateway == nil || viewer == nil {
+		return fmt.Errorf("gamehost resource policy routing is not configured")
+	}
+	routes := []routeDef{
+		{
+			method:          host_api.MethodRuntimeResourcePolicy,
+			riskLevel:       host_api.RiskLow,
+			sideEffectLevel: host_api.SideEffectReadOnly,
+			timeout:         5 * time.Second,
+			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
+				var p struct {
+					ServiceID string `json:"serviceId"`
+				}
+				if len(req.Input) > 0 {
+					if err := json.Unmarshal(req.Input, &p); err != nil {
+						return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeInputInvalid, Message: err.Error()}}, nil
+					}
+				}
+				if strings.TrimSpace(p.ServiceID) == "" {
+					return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeInputInvalid, Message: "serviceId is required"}}, nil
+				}
+				view, err := viewer.BuildView(ctx, req.RuntimeIdentity.InstanceID, p.ServiceID)
+				if err != nil {
+					code := host_api.ErrorCodeInternal
+					status := host_api.StatusFailed
+					switch {
+					case errors.Is(err, context.Canceled):
+						code, status = host_api.ErrorCodeCancelled, host_api.StatusCancelled
+					case errors.Is(err, context.DeadlineExceeded):
+						code, status = host_api.ErrorCodeTimeout, host_api.StatusTimeout
+					}
+					return host_api.CallResult{Status: status, Error: &host_api.Error{Code: code, Message: err.Error()}}, nil
+				}
+				output, err := json.Marshal(view)
+				if err != nil {
+					return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeInternal, Message: err.Error()}}, nil
+				}
+				return host_api.CallResult{Status: host_api.StatusSuccess, Output: output}, nil
+			},
+		},
+	}
+	for _, rd := range routes {
+		if err := registerHostAPIRoute(gateway, rd); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

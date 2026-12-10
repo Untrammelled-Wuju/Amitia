@@ -17,6 +17,7 @@ import 'plugin_surface_resolver.dart';
 import 'renderers/sandbox_web_provider_host.dart';
 import 'renderers/mobile_web_runtime_provider_host.dart';
 import 'schema_ui_bridge_controller.dart';
+import 'ui_boundary_policy.dart';
 import 'ui_provider.dart';
 import 'ui_runtime_controller.dart';
 
@@ -113,6 +114,30 @@ class MobileExtensionSlot extends ConsumerWidget {
     return 'main';
   }
 
+  /// 解析客户端运行时动态槽位；无法在 Flutter 侧动态重构的声明（不受支持的
+  /// layout / dispatch kind）如实落卷并回传限制原因，而不是静默降级或抛异常击穿构建。
+  UISlotSnapshotEntry? _dynamicSlotDefinition(
+    Map<String, dynamic>? sessionState,
+    void Function(MobilePageFailureReceipt receipt) onBoundary,
+  ) {
+    try {
+      return MobileDynamicRuntime.slotDefinition(
+        sessionState: sessionState,
+        slotId: slotId,
+      );
+    } on UiBoundaryException catch (error, stack) {
+      final receipt = MobilePageFailureReceipt.capture(
+        pageKey: 'slot:$slotId',
+        phase: MobilePageFailurePhase.runtime,
+        error: error,
+        stack: stack,
+      );
+      MobilePageFailureJournal.record(receipt);
+      onBoundary(receipt);
+      return null;
+    }
+  }
+
   Widget _fallbackWidget(BuildContext context, String mode) {
     switch (mode) {
       case 'skeleton':
@@ -153,12 +178,16 @@ class MobileExtensionSlot extends ConsumerWidget {
         : ref
               .watch(clientRuntimeSessionStateProvider(conversationId))
               .valueOrNull;
+    MobilePageFailureReceipt? boundaryReceipt;
     final slot =
         snapshot.slot(slotId) ??
-        MobileDynamicRuntime.slotDefinition(
-          sessionState: runtimeState,
-          slotId: slotId,
+        _dynamicSlotDefinition(
+          runtimeState,
+          (receipt) => boundaryReceipt = receipt,
         );
+    if (boundaryReceipt != null) {
+      return MobilePageFailureBanner(receipt: boundaryReceipt!, compact: true);
+    }
     if (slotId == 'root' &&
         _diagnosticSlots.add(
           '${snapshot.version}:${slot?.contributions.length}:${runtimeState != null}',

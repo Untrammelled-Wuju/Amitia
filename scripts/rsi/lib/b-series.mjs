@@ -95,7 +95,7 @@ const RAW_MODULES = [
   ['B34', 'iOS 设备操作', 'iosnative/', 'ioshostbridge/', 'w4'],
   ['B35', '设备能力与会话', 'devicemesh/capabilities/', 'devicemesh/protocol/', 'w4'],
   ['B36', '本地与远程执行', 'extension/kernel/task_runtime/mesh_remote_executor.go', 'devicemesh/agent/', 'w4'],
-  ['B37', 'UI Agent', 'uiagent/orchestrator.go', 'uiagent/executor.go', 'w3'],
+  ['B37', 'UI Agent', 'uiagent/intent.go', 'uiagent/executor.go', 'w3'],
   ['B38', 'Web 页面与导航', 'front/src/router/builtinRoutes.ts', 'front/src/ui-runtime/navigationRegistry.ts', 'w6'],
   ['B39', 'Web 组件与样式', 'front/src/ui-runtime/styleRuntime.ts', 'front/src/ui-runtime/pageProviderRegistry.ts', 'w6'],
   ['B40', 'Web 插件 UI 宿主', 'front/src/ui-runtime/clientPluginRuntime.ts', 'front/src/components/extension/ExtensionPageHost.vue', 'w6'],

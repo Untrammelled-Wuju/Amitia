@@ -107,68 +107,9 @@ func (i *Installer) Execute(ctx context.Context, pluginID string, request Execut
 	return result, nil
 }
 
+// ensureRuntime 是 Execute 的按需冷启动入口。
 func (i *Installer) ensureRuntime(ctx context.Context, pluginID string) (bool, RuntimeHandle, error) {
-	i.mu.Lock()
-	machine, err := i.machineFor(pluginID)
-	if err != nil {
-		i.mu.Unlock()
-		return false, nil, err
-	}
-	state := machine.State()
-	switch state {
-	case LifecycleActivated, LifecycleWarm, LifecycleRunning:
-		handle, ok := i.handles[pluginID]
-		if ok {
-			i.mu.Unlock()
-			return false, handle, nil
-		}
-		flight := i.activations[pluginID]
-		i.mu.Unlock()
-		if flight == nil {
-			return false, nil, fmt.Errorf("%w: %s is %s without a runtime", ErrExecuteDenied, pluginID, state)
-		}
-		return waitActivation(ctx, pluginID, flight)
-	case LifecycleEnabled:
-	default:
-		i.mu.Unlock()
-		return false, nil, fmt.Errorf("%w: %s is %s", ErrExecuteDenied, pluginID, state)
-	}
-	metadata, ok := i.index.entry(pluginID)
-	if !ok {
-		i.mu.Unlock()
-		return false, nil, fmt.Errorf("%w: %s metadata missing", ErrInstallerState, pluginID)
-	}
-	if i.spawner == nil {
-		i.mu.Unlock()
-		return false, nil, fmt.Errorf("%w: no runtime spawner", ErrInstallerState)
-	}
-	if _, err := machine.Apply(ctx, EventActivate, machine.Epoch()+1); err != nil {
-		i.mu.Unlock()
-		return false, nil, err
-	}
-	flight := &activationFlight{done: make(chan struct{})}
-	i.activations[pluginID] = flight
-	i.mu.Unlock()
-
-	handle, spawnErr := i.spawner.Spawn(ctx, metadata)
-	i.mu.Lock()
-	if spawnErr == nil {
-		i.handles[pluginID] = handle
-		i.spawns++
-	}
-	flight.handle = handle
-	flight.err = spawnErr
-	delete(i.activations, pluginID)
-	close(flight.done)
-	i.mu.Unlock()
-	if spawnErr != nil {
-		i.rollbackActivated(pluginID, machine)
-		if errors.Is(spawnErr, context.DeadlineExceeded) {
-			return false, nil, fmt.Errorf("%w: %w", ErrActivationTimeout, spawnErr)
-		}
-		return false, nil, fmt.Errorf("%w: %w", ErrExecuteFailed, spawnErr)
-	}
-	return true, handle, nil
+	return i.ensureRuntimeTriggered(ctx, pluginID, TriggerTask)
 }
 
 func waitActivation(ctx context.Context, _ string, flight *activationFlight) (bool, RuntimeHandle, error) {
@@ -189,6 +130,10 @@ func waitActivation(ctx context.Context, _ string, flight *activationFlight) (bo
 func (i *Installer) rollbackActivated(pluginID string, machine *Machine) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	rollbackActivatedMachine(machine)
+}
+
+func rollbackActivatedMachine(machine *Machine) {
 	if machine == nil {
 		return
 	}

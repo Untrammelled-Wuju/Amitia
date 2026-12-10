@@ -31,6 +31,12 @@ func m15bSnapshot(target, revision, kind string) CandidateSnapshot {
 		snapshot.Payload["manifestJson"] = evolutionTestPluginManifest
 		snapshot.Payload["entryCode"] = `exports.activate = async (ctx) => { ctx.handlers.bindTool("count", async (input) => ({count: input.text.length})); };`
 	}
+	if kind == EvolutionTargetKindStrategy {
+		snapshot.Payload["vectorWeight"] = "0.7"
+		snapshot.Payload["keywordWeight"] = "0.2"
+		snapshot.Payload["recencyWeight"] = "0.1"
+		snapshot.Payload["topK"] = "8"
+	}
 	return snapshot
 }
 
@@ -188,8 +194,8 @@ func TestM15BS04ConflictsRejectDuplicateKey(t *testing.T) {
 }
 
 func TestM15BS05StrategyBuilderDeterministic(t *testing.T) {
-	proposal := m15bProposal(t, "strategy", "strategy/沟通方式")
-	snapshot := m15bSnapshot("strategy/沟通方式", "rev-3", "strategy")
+	proposal := m15bProposal(t, "strategy", "memory.ranker")
+	snapshot := m15bSnapshot("memory.ranker", "rev-3", "strategy")
 	firstWorkspace := NewEvolutionBuildWorkspace()
 	secondWorkspace := NewEvolutionBuildWorkspace()
 	first, err := NewEvolutionStrategyBuilder(firstWorkspace).Build(proposal, snapshot)
@@ -344,7 +350,7 @@ func TestM15BS05BuilderRejectsWriteDeclaration(t *testing.T) {
 func TestM15BS05WorkspaceArtifactsIsolated(t *testing.T) {
 	workspace := NewEvolutionBuildWorkspace()
 	targets := map[string]string{
-		EvolutionTargetKindStrategy: "strategy/沟通方式",
+		EvolutionTargetKindStrategy: "memory.ranker",
 		EvolutionTargetKindSkill:    "skill/复盘",
 		EvolutionTargetKindPlugin:   "plugin/demo",
 	}

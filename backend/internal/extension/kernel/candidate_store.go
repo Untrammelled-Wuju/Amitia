@@ -766,7 +766,26 @@ func (m *CandidateContributionManager) restoreStableFromSnapshot(ctx context.Con
 			snap = persistedSnap
 		}
 	}
-	if snap == nil || len(snap.Contributions) == 0 {
+	if snap == nil {
+		return nil
+	}
+	// 权威贡献库必须一起回到稳定快照：RSI 晋升在激活时会把候选定义写入
+	// ContributionRepository，若回滚只恢复注册表，失败晋升的候选工具定义会
+	// 残留下来，并在下次重启被 RecoverPromotedContributions 重新带回普通聊天。
+	if m.installer != nil && m.installer.container != nil {
+		if repo := m.installer.container.ContributionRepository; repo != nil {
+			if err := repo.DeleteContributions(ctx, extID); err != nil {
+				return fmt.Errorf("candidate-manager: clear promoted contributions for %s: %w", extID, err)
+			}
+			for _, contrib := range snap.Contributions {
+				if err := repo.PutContribution(ctx, contrib); err != nil {
+					return fmt.Errorf("candidate-manager: restore stable contribution %s: %w", contrib.ID, err)
+				}
+			}
+		}
+	}
+	if len(snap.Contributions) == 0 {
+		log.Printf("[candidate-manager] restored empty stable contributions for %s (generation=%d)", extID, snap.Generation)
 		return nil
 	}
 	if err := m.installer.InstallContributions(ctx, snap.Contributions, snap.Generation); err != nil {

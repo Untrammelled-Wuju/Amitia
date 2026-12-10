@@ -626,7 +626,7 @@ class AmitiaStyleTargetRegistry {
         .where((item) => item.page == null || item.page == page)
         .toList(growable: false);
     final pageTarget = amitiaStyleTargetForPage(page);
-    if (!_targets.containsKey(pageTarget)) {
+    if (descriptor(pageTarget) == null) {
       return <AmitiaStyleTargetDescriptor>[
         AmitiaStyleTargetDescriptor(
           target: pageTarget,
@@ -669,11 +669,6 @@ class AmitiaResolvedStyle {
   }
 
   String? string(String key) => _normalizedString(properties[key]);
-
-  bool? boolean(String key) {
-    final value = properties[key];
-    return value is bool ? value : null;
-  }
 
   EdgeInsets? edgeInsets(String key) => _parseEdgeInsets(properties[key]);
 
@@ -743,34 +738,6 @@ class AmitiaResolvedStyle {
             ),
       boxShadow: boxShadow() ?? base.boxShadow,
       gradient: _parseGradient(properties['gradient']) ?? base.gradient,
-    );
-  }
-
-  ButtonStyle applyButtonStyle(ButtonStyle base) {
-    final side = borderSide();
-    final shapeRadius = borderRadius('borderRadius');
-    return base.copyWith(
-      backgroundColor:
-          _stateProperty(color('backgroundColor') ?? color('background')) ??
-          base.backgroundColor,
-      foregroundColor:
-          _stateProperty(color('foregroundColor') ?? color('textColor')) ??
-          base.foregroundColor,
-      overlayColor: _stateProperty(color('overlayColor')) ?? base.overlayColor,
-      elevation: _stateProperty(number('elevation')) ?? base.elevation,
-      padding: _stateProperty(edgeInsets('padding')) ?? base.padding,
-      minimumSize:
-          _stateProperty(_parseSize(properties['minimumSize'])) ??
-          base.minimumSize,
-      fixedSize:
-          _stateProperty(_parseSize(properties['fixedSize'])) ?? base.fixedSize,
-      side: _stateProperty(side) ?? base.side,
-      shape: shapeRadius == null
-          ? base.shape
-          : _stateProperty(RoundedRectangleBorder(borderRadius: shapeRadius)) ??
-                base.shape,
-      textStyle:
-          _stateProperty(applyTextStyle(const TextStyle())) ?? base.textStyle,
     );
   }
 }
@@ -1224,20 +1191,6 @@ Alignment? _parseAlignment(Object? raw) {
     'bottomright' => Alignment.bottomRight,
     _ => null,
   };
-}
-
-Size? _parseSize(Object? raw) {
-  if (raw is num) return Size(raw.toDouble(), raw.toDouble());
-  if (raw is! Map) return null;
-  final value = raw.cast<String, dynamic>();
-  final width = (value['width'] as num?)?.toDouble();
-  final height = (value['height'] as num?)?.toDouble();
-  if (width == null && height == null) return null;
-  return Size(width ?? 0, height ?? 0);
-}
-
-WidgetStateProperty<T>? _stateProperty<T>(T? value) {
-  return value == null ? null : WidgetStatePropertyAll<T>(value);
 }
 
 const Set<String> _supportedProperties = <String>{

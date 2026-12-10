@@ -34,6 +34,7 @@ const (
 	InstallSkill          InstallMethod = "skill"
 	InstallGeneratedSkill InstallMethod = "generated_skill"
 	InstallEnableExisting InstallMethod = "enable_existing"
+	InstallProvisioned    InstallMethod = "provisioned"
 )
 
 type PolicyAction string

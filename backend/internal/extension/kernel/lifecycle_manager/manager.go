@@ -330,7 +330,6 @@ func buildStepsForCommand(cmd LifecycleCommand) []LifecycleStep {
 		return []LifecycleStep{
 			{ID: "validate_dependencies", Name: "Validate Dependencies", Action: "validate", Compensatable: false},
 			{ID: "update_enablement", Name: "Update Enablement", Action: "write", Compensatable: true, Compensation: "restore_enablement"},
-			{ID: "start_runtime", Name: "Start Runtime", Action: "start", Compensatable: true, Compensation: "stop_runtime"},
 			{ID: "activate_contributions", Name: "Activate Contributions", Action: "activate", Compensatable: true, Compensation: "deactivate"},
 			{ID: "audit", Name: "Audit", Action: "audit", Compensatable: false},
 		}

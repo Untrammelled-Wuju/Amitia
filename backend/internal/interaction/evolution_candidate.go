@@ -67,17 +67,27 @@ func (s CandidateSnapshot) ComputeSnapshotHash() string {
 		parts = append(parts, "payload."+key+"="+evolutionSnapshotPayloadValue(normalized.Payload, key))
 	}
 	var artifactKeys []string
-	switch strings.ToLower(evolutionSnapshotPayloadValue(normalized.Payload, "kind")) {
-	case EvolutionTargetKindStrategy:
-		if normalized.Target == ToolRankingStrategyTarget {
+	payloadKind := strings.ToLower(evolutionSnapshotPayloadValue(normalized.Payload, "kind"))
+	if payloadKind == EvolutionTargetKindStrategy || (payloadKind == "" && StrategyTargetSupported(normalized.Target)) {
+		if schema, ok := LookupStrategyTargetSchema(normalized.Target); ok {
+			for _, field := range schema.Fields {
+				artifactKeys = append(artifactKeys, field.Name)
+			}
+		} else if normalized.Target == ToolRankingStrategyTarget {
 			artifactKeys = []string{"lexical", "domain", "usage", "explicit"}
 		} else {
 			artifactKeys = []string{"vectorWeight", "keywordWeight", "recencyWeight", "topK"}
 		}
-	case EvolutionTargetKindSkill:
+	} else if payloadKind == EvolutionTargetKindSkill {
 		artifactKeys = []string{"skillMarkdown", "instructions"}
-	case EvolutionTargetKindPlugin:
+		if strings.TrimSpace(evolutionSnapshotPayloadValue(normalized.Payload, "skillFiles")) != "" {
+			artifactKeys = append(artifactKeys, "skillFiles")
+		}
+	} else if payloadKind == EvolutionTargetKindPlugin {
 		artifactKeys = []string{"manifestJson", "entryCode"}
+		if strings.TrimSpace(evolutionSnapshotPayloadValue(normalized.Payload, "pluginFiles")) != "" {
+			artifactKeys = append(artifactKeys, "pluginFiles")
+		}
 	}
 	for _, key := range artifactKeys {
 		parts = append(parts, "payload."+key+"="+evolutionSnapshotPayloadValue(normalized.Payload, key))

@@ -260,7 +260,7 @@ func TestMemorySearchOutputSchemaTracksBusinessStruct(t *testing.T) {
 	if !ok {
 		t.Fatalf("scoreDetails additionalProperties missing")
 	}
-	if names := schemaPropertyNames(t, scoreDetailValue); len(names) != 13 {
+	if names := schemaPropertyNames(t, scoreDetailValue); len(names) != 14 {
 		t.Fatalf("score detail properties = %v", names)
 	}
 	if required := schemaRequired(t, scoreDetailValue); len(required) != 13 {

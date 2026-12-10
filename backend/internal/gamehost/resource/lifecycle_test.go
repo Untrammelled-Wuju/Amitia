@@ -19,7 +19,7 @@ func TestLifecycleCoordinator_OnRuntimeStop_MarksStopping(t *testing.T) {
 		RuntimeID: "rt-2", PluginID: "p-1", ServiceID: "s-1", Generation: 1,
 	}, nil)
 
-	coord := NewLifecycleCoordinator(adapter, nil)
+	coord := NewLifecycleCoordinator(adapter)
 	coord.OnRuntimeStop("rt-1")
 
 	decision, _ := adapter.AcquireRPCPending(context.Background(), RuntimeIdentitySubject{
@@ -47,7 +47,7 @@ func TestLifecycleCoordinator_OnRuntimeRestart_ClearsStopping(t *testing.T) {
 	}, nil)
 	adapter.MarkStopping("rt-1")
 
-	coord := NewLifecycleCoordinator(adapter, nil)
+	coord := NewLifecycleCoordinator(adapter)
 	coord.OnRuntimeRestart("rt-1")
 
 	adapter.AcquireRuntimeStartup(context.Background(), RuntimeIdentitySubject{
@@ -75,7 +75,7 @@ func TestLifecycleCoordinator_OnExtensionDisabled_MarksAll(t *testing.T) {
 		RuntimeID: "rt-2", PluginID: "p-1", ServiceID: "s-1", Generation: 1,
 	}, nil)
 
-	coord := NewLifecycleCoordinator(adapter, nil)
+	coord := NewLifecycleCoordinator(adapter)
 	coord.OnExtensionDisabled("ext-1")
 
 	for _, id := range []string{"rt-1", "rt-2"} {
@@ -97,7 +97,7 @@ func TestLifecycleCoordinator_OnHostShutdown(t *testing.T) {
 		RuntimeID: "rt-1", PluginID: "p-1", ServiceID: "s-1", Generation: 1,
 	}, nil)
 
-	coord := NewLifecycleCoordinator(adapter, nil)
+	coord := NewLifecycleCoordinator(adapter)
 	coord.OnHostShutdown()
 
 	if _, err := adapter.AcquireRuntimeStartup(context.Background(), RuntimeIdentitySubject{
@@ -108,7 +108,7 @@ func TestLifecycleCoordinator_OnHostShutdown(t *testing.T) {
 }
 
 func TestLifecycleCoordinator_NilAdapter(t *testing.T) {
-	coord := NewLifecycleCoordinator(nil, nil)
+	coord := NewLifecycleCoordinator(nil)
 	coord.OnRuntimeStop("x")
 	coord.OnRuntimeRestart("x")
 	coord.OnExtensionDisabled("x")

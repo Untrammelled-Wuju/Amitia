@@ -37,25 +37,23 @@ export const SOURCE_GUARDS = [
   {
     file: EXPOSURE_FILE,
     patterns: [
-      'func (m *ToolExposureManager) GetModelTools(',
-      'if tool.Internal {',
-      'avail := m.availabilityEval.Evaluate(ctx, tool, sessionCtx)',
-      'if tokenBudget > 0 && totalTokens+estimated > tokenBudget {',
-      'views = append(views, tool.ModelToolView())'
+      'func (m *ToolExposureManager) GetModelToolsForTask(',
+      'func (m *ToolExposureManager) SelectDefinitionsForTask(',
+      'func (m *ToolExposureManager) SelectForTask('
     ],
-    why: '暴露面必须依次经过 internal 排除、可用性求值与预算裁剪三层，缺一层即可能把不可用工具递给模型'
+    why: '有界暴露入口必须齐备（R00A-12 后内部排除/可用性/预算下沉 TaskSelector 与 detail_budget）'
   },
   {
     file: EXPOSURE_FILE,
-    patterns: ['if m.taskSelector == nil {', 'return m.GetModelTools(ctx, sessionCtx, tokenBudget), nil'],
-    why: '无任务选择器时必须退回全量暴露路径，不得清空可选工具'
+    patterns: ['if m.taskSelector == nil {', 'ErrTaskSelectorInvalid'],
+    why: '无任务选择器时必须 fail-closed，不得清空或全量暴露可选工具'
   },
   {
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
       'Reason:    ReasonNoBuiltin,',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '工具派发必须区分无内置与其他失败，并按 invoked→receipted 推进回执'
   },
@@ -241,9 +239,14 @@ func TestB15ToolRouteProbe(t *testing.T) {
 			t.Fatalf("b15-s04 error=register 原因=%v", err)
 		}
 	}
+	selector := capability.NewTaskSelector(registry, b15Availability{hidden: "echo"})
 	exposure := capability.NewToolExposureManager(registry, b15Availability{hidden: "echo"})
+	exposure.WithTaskSelector(selector)
 	session := capability.ToolInvocationContext{InvocationID: "inv-b15-exposure", SpaceID: "space-b15"}
-	views := exposure.GetModelTools(ctx, session, 0)
+	views, viewsErr := exposure.GetModelToolsForTask(ctx, session, "读取工作区文件", 0, 8)
+	if viewsErr != nil {
+		t.Fatalf("b15-s04 error=views 原因=%v", viewsErr)
+	}
 	names := make([]string, 0, len(views))
 	hidden := true
 	internal := false
@@ -256,13 +259,16 @@ func TestB15ToolRouteProbe(t *testing.T) {
 			internal = true
 		}
 	}
-	budgetViews := exposure.GetModelTools(ctx, session, 1)
-	fallbackViews, fallbackErr := exposure.GetModelToolsForTask(ctx, session, "读取工作区文件", 0, 5)
-	if fallbackErr != nil {
-		t.Fatalf("b15-s04 error=fallback 原因=%v", fallbackErr)
+	budgetViews, budgetErr := exposure.GetModelToolsForTask(ctx, session, "读取工作区文件", 1, 8)
+	if budgetErr != nil {
+		t.Fatalf("b15-s04 error=budget 原因=%v", budgetErr)
 	}
-	fmt.Printf("b15-s04 case=exposure views=%d names=%s hiddenExcluded=%t internalExcluded=%t fallbackViews=%d budgetViews=%d\\n",
-		len(views), strings.Join(names, ","), hidden, !internal, len(fallbackViews), len(budgetViews))
+	noSelectorDefs, noSelectorErr := capability.NewToolExposureManager(registry, b15Availability{hidden: "echo"}).SelectDefinitionsForTask(ctx, session, "读取工作区文件", 0, 8)
+	if noSelectorErr == nil || noSelectorDefs != nil {
+		t.Fatalf("b15-s04 error=nil-selector 原因=无选择器必须 fail-closed，实际 defs=%v err=%v", noSelectorDefs, noSelectorErr)
+	}
+	fmt.Printf("b15-s04 case=exposure views=%d names=%s hiddenExcluded=%t internalExcluded=%t fallbackViews=%d budgetViews=%d nilSelectorFailClosed=true\\n",
+		len(views), strings.Join(names, ","), hidden, !internal, len(views), len(budgetViews))
 
 	hash := b15Hash(t)
 	provider := plugincontract.ServiceDescriptor{
@@ -379,7 +385,10 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke:
+      dispatch.indexOf('r.openAttempt(ctx') >= 0 &&
+      dispatch.indexOf('r.openAttempt(ctx') < dispatch.indexOf('r.invoker.Invoke(') &&
+      text.slice(text.indexOf('func (r *Router) openAttempt(')).indexOf('r.receipts.Put(ctx, pending)') >= 0,
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }

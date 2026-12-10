@@ -1823,12 +1823,11 @@ function normalizeDeclarativePackage(spec: BrowserDeclarativeClientPackage): Bro
     const key = item.key?.trim();
     const sourceExtensionId = item.sourceExtensionId?.trim();
     const sourceContributionId = item.sourceContributionId?.trim();
-    const hasSchemaSource = !!sourceExtensionId && !!sourceContributionId;
-    if (!slotId || !key || !hasSchemaSource) {
-      throw new Error(`client package ${id}@${version} contribution ${key || "?"} requires a published schema source`);
-    }
     if ((sourceExtensionId && !sourceContributionId) || (!sourceExtensionId && sourceContributionId)) {
-      throw new Error(`client package ${id}@${version} contribution ${key} requires both sourceExtensionId and sourceContributionId`);
+      throw new Error(`client package ${id}@${version} contribution ${key || "?"} requires both sourceExtensionId and sourceContributionId`);
+    }
+    if (!slotId || !key || !sourceExtensionId || !sourceContributionId) {
+      throw new Error(`client package ${id}@${version} contribution ${key || "?"} requires a published schema source`);
     }
     const children = (item.children ?? []).map((child) => normalizeDefinition(child));
     return {

@@ -273,6 +273,40 @@ func TestPluginMetadataActivationBoundary(t *testing.T) {
 	metadataLog(t, "activation requires_enabled=true replay_spawns=1 unknown=ErrInstallerState")
 }
 
+func TestPluginActivateSpawnErrorRollsBack(t *testing.T) {
+	ctx := context.Background()
+	failure := errors.New("spawn offline")
+	spawner := &mockSpawner{fail: failure}
+	installer := NewInstaller(spawner)
+	if _, err := installer.InstallBatch(ctx, metadataManifests(1)); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if err := installer.Enable(ctx, "plugin-0000", 1); err != nil {
+		t.Fatalf("enable: %v", err)
+	}
+	if err := installer.Activate(ctx, "plugin-0000", 2); !errors.Is(err, failure) {
+		t.Fatalf("activate err=%v want wrapping %v", err, failure)
+	}
+	if state, _ := installer.State("plugin-0000"); state != LifecycleEnabled {
+		t.Fatalf("state=%s want enabled after rollback", state)
+	}
+	if snapshot := installer.Snapshot(); snapshot.Processes != 0 || snapshot.Workers != 0 {
+		t.Fatalf("rollback left runtime: %+v", snapshot)
+	}
+	spawner.mu.Lock()
+	spawner.fail = nil
+	spawner.mu.Unlock()
+	if err := installer.Activate(ctx, "plugin-0000", 4); err != nil {
+		t.Fatalf("retry activate: %v", err)
+	}
+	if state, _ := installer.State("plugin-0000"); state != LifecycleActivated {
+		t.Fatalf("retry state=%s want activated", state)
+	}
+	if spawner.Calls() != 2 {
+		t.Fatalf("spawn calls=%d want 2", spawner.Calls())
+	}
+}
+
 func TestPluginMetadataConcurrentBatches(t *testing.T) {
 	ctx := context.Background()
 	spawner := &mockSpawner{}

@@ -62,17 +62,17 @@ export const SOURCE_GUARDS = [
   },
   {
     file: TAB_HOST_FILE,
-    patterns: ['if (provider == null) {\n      return fallback;\n    }'],
-    why: '无插件时 Tab 宿主确定返回 fallback 视图'
+    patterns: ['if (metadata == null) return widget.fallback;', 'MobilePageFailureBoundary(', 'nativeBuilder: (_) => widget.fallback'],
+    why: '无插件或插件异常时 ProviderTabHost 经 MobilePageFailureBoundary 确定落回原生 fallback（R09-07 后结构）'
   },
   {
     file: PROVIDER_HOST_FILE,
     patterns: [
-      'void _advanceFallback(Object error) {',
       '_fallbackIndex = _fallbackIndex + 1 < chain.length\n          ? _fallbackIndex + 1\n          : chain.length;',
-      'if (_fallbackIndex >= chain.length) return widget.fallback;'
+      'fallback: widget.fallback,',
+      'return widget.fallback;'
     ],
-    why: '插件页运行时异常触发 _advanceFallback 逐级推进直至耗尽后落回 widget.fallback'
+    why: '插件页运行时异常触发 fallbackChain 逐级推进直至耗尽后落回 widget.fallback（UIProviderHost 内部机制，R09-07 后仍在该文件）'
   },
   {
     file: BUILTIN_ROUTE_CATALOG_FILE,
@@ -293,7 +293,7 @@ export function runFallbackChainProbe(root) {
   const tabText = readDartSource(root, TAB_HOST_FILE)
   const chainSafe = hostText.includes('if (chain.isEmpty) return widget.fallback;') && hostText.includes('if (_fallbackIndex >= chain.length) return widget.fallback;')
   const advanceMonotonic = hostText.includes('_fallbackIndex = _fallbackIndex + 1 < chain.length')
-  const tabFallbackSafe = tabText.includes('if (provider == null) {\n      return fallback;\n    }')
+  const tabFallbackSafe = tabText.includes('if (metadata == null) return widget.fallback;') && tabText.includes('MobilePageFailureBoundary(')
   const hasExtensionsRoute = model.routeConstants.get('extensions') === '/extensions'
   return {
     chainSafe,

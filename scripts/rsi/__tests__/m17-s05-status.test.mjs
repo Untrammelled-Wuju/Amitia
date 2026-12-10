@@ -22,7 +22,7 @@ test('M17S05 用例行数固定', () => assert.equal(EVIDENCE_ROWS.length, 6))
 
 test('M17S05 源码守卫完整', () => {
   assert.deepEqual(validateSource(repoRoot), [])
-  assert.equal(SOURCE_GUARDS.length, 7)
+  assert.equal(SOURCE_GUARDS.length, 5)
 })
 
 test('M17S05 只读面板拒绝变更能力', () => {
@@ -42,7 +42,7 @@ test('M17S05 路由基线锁定', () => {
 
 test('M17S05 渲染包含六行证据', () => {
   const text = renderEvidence({ exit: 0, passed: GO_PASSED }, { exit: 0, passed: FRONT_TEST_COUNT })
-  assert.ok(text.includes(`rows=6 guards=7 frontPassed=${FRONT_TEST_COUNT} goPassed=${GO_PASSED}`))
+  assert.ok(text.includes(`rows=6 guards=5 frontPassed=${FRONT_TEST_COUNT} goPassed=${GO_PASSED}`))
   assert.ok(text.includes('vitest run src/__tests__/promotionStatus.test.ts exit=0 passed=9'))
   assert.equal((text.match(/m17-s05 /g) ?? []).length, 6)
 })

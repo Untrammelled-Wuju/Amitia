@@ -232,3 +232,68 @@ func EvaluateFuse(table *BreakerTable, scopeKey, serviceID, providerID string, p
 	}
 	return decision, nil
 }
+
+// FuseCell is a stable snapshot of one breaker cell.
+type FuseCell struct {
+	ScopeKey   string
+	ServiceID  string
+	ProviderID string
+	State      BreakerState
+	Reason     string
+	Opens      uint64
+}
+
+// Cells returns a copy of every recorded breaker cell. It is the single
+// in-memory representation consumers should read from; mirrors are removed.
+func (b *BreakerTable) Cells() []FuseCell {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]FuseCell, 0, len(b.cells))
+	for key, cell := range b.cells {
+		parts := strings.SplitN(key, "\x1f", 3)
+		scopeKey, serviceID, providerID := "", "", ""
+		if len(parts) > 0 {
+			scopeKey = parts[0]
+		}
+		if len(parts) > 1 {
+			serviceID = parts[1]
+		}
+		if len(parts) > 2 {
+			providerID = parts[2]
+		}
+		out = append(out, FuseCell{
+			ScopeKey:   scopeKey,
+			ServiceID:  serviceID,
+			ProviderID: providerID,
+			State:      cell.State,
+			Reason:     cell.Reason,
+			Opens:      cell.Opens,
+		})
+	}
+	return out
+}
+
+// Restore rebinds persisted breaker cells (both open and closed-with-opens)
+// into the table. Identity must be complete; the operation is idempotent.
+func (b *BreakerTable) Restore(cells []FuseCell) error {
+	if b == nil {
+		return fmt.Errorf("breaker table is nil")
+	}
+	normalized := make([]FuseCell, 0, len(cells))
+	for _, cell := range cells {
+		if strings.TrimSpace(cell.ScopeKey) == "" || strings.TrimSpace(cell.ServiceID) == "" || strings.TrimSpace(cell.ProviderID) == "" {
+			return fmt.Errorf("breaker cell identity incomplete: %+v", cell)
+		}
+		normalized = append(normalized, cell)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, cell := range normalized {
+		key := cell.ScopeKey + "\x1f" + cell.ServiceID + "\x1f" + cell.ProviderID
+		b.cells[key] = breakerCell{State: cell.State, Reason: cell.Reason, Opens: cell.Opens}
+	}
+	return nil
+}

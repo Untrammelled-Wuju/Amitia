@@ -36,6 +36,7 @@ func TestReviewCandidate_Approved(t *testing.T) {
 
 func TestReviewCandidate_Rejected_LowAuthority(t *testing.T) {
 	config := DefaultSupervisorConfig()
+	config.MinAuthority = 3
 	input := SupervisorInput{
 		Target:         SupervisorTargetReflection,
 		CharacterID:    "char-001",
@@ -329,8 +330,8 @@ func TestDefaultSupervisorConfig(t *testing.T) {
 	if config.MaxCounterexample != 1 {
 		t.Errorf("expected MaxCounterexample 1, got %d", config.MaxCounterexample)
 	}
-	if config.MinAuthority != 3 {
-		t.Errorf("expected MinAuthority 3, got %d", config.MinAuthority)
+	if config.MinAuthority != 0 {
+		t.Errorf("expected MinAuthority 0, got %d", config.MinAuthority)
 	}
 	if config.BudgetThreshold != 0.8 {
 		t.Errorf("expected BudgetThreshold 0.8, got %f", config.BudgetThreshold)

@@ -15,6 +15,7 @@ type ContributionRepository interface {
 	GetContribution(ctx context.Context, extensionID domain.ExtensionID, contributionID domain.ContributionID) (domain.ContributionDefinition, error)
 	ListContributions(ctx context.Context, extensionID domain.ExtensionID) ([]domain.ContributionDefinition, error)
 	ListContributionsByModule(ctx context.Context, extensionID domain.ExtensionID, moduleID domain.ModuleID) ([]domain.ContributionDefinition, error)
+	ListAllContributions(ctx context.Context) ([]domain.ContributionDefinition, error)
 	DeleteContributions(ctx context.Context, extensionID domain.ExtensionID) error
 	DeleteContributionsByModule(ctx context.Context, extensionID domain.ExtensionID, moduleID domain.ModuleID) error
 }
@@ -108,6 +109,31 @@ func (r *SQLiteContributionRepository) ListContributions(ctx context.Context, ex
 		return nil, fmt.Errorf("sqlite: iterate contributions: %w", err)
 	}
 
+	return out, nil
+}
+
+func (r *SQLiteContributionRepository) ListAllContributions(ctx context.Context) ([]domain.ContributionDefinition, error) {
+	ex := getExecutor(ctx, r.db)
+	rows, err := ex.QueryContext(ctx, `SELECT definition_json FROM extension_contributions ORDER BY extension_id, contribution_id`)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: list all contributions: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.ContributionDefinition
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, fmt.Errorf("sqlite: scan contribution: %w", err)
+		}
+		var contrib domain.ContributionDefinition
+		if err := json.Unmarshal([]byte(data), &contrib); err != nil {
+			return nil, fmt.Errorf("sqlite: unmarshal contribution: %w", err)
+		}
+		out = append(out, contrib)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: iterate contributions: %w", err)
+	}
 	return out, nil
 }
 

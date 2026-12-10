@@ -15,8 +15,8 @@ export const EVIDENCE_ROWS = [
   'empty sample not passing=true',
   'relative budget 1.5x=true',
   'inp threshold 200ms=true',
-  'real matrix measured=1,3',
-  'real matrix blocked=5,10',
+  'real matrix measured=computed from observed',
+  'real matrix blocked=computed from observed',
   'illegal samples rejected=true',
   'duplicate requests once=true',
   'artifact written=true'
@@ -38,9 +38,14 @@ export function validateArtifact(report) {
   if (!report || report.schemaVersion !== 1) return ['complex ui artifact is missing']
   if (report.environment !== 'synthetic-fixture') problems.push(`environment=${report.environment}`)
   if (report.baseline?.samples !== 2) problems.push('baseline samples changed')
+  const observed = report.realPlugins?.observed ?? 0
+  const required = [1, 3, 5, 10]
+  const expectedBlocked = required.filter((count) => count > observed)
+  const expectedMeasured = required.filter((count) => count <= observed)
   const blocked = report.realPlugins?.blocked ?? []
-  if (JSON.stringify(blocked) !== JSON.stringify([5, 10])) problems.push(`blocked=${JSON.stringify(blocked)}`)
-  if ((report.candidates ?? []).length !== 2) problems.push('candidate tiers changed')
+  if (JSON.stringify(blocked) !== JSON.stringify(expectedBlocked)) problems.push(`blocked=${JSON.stringify(blocked)}`)
+  const candidateTiers = (report.candidates ?? []).map((entry) => entry.pluginCount)
+  if (JSON.stringify(candidateTiers) !== JSON.stringify(expectedMeasured)) problems.push(`candidate tiers=${JSON.stringify(candidateTiers)}`)
   return problems
 }
 

@@ -10,7 +10,7 @@ export const EXIT_MATRIX = EXIT_FACES.MATRIX
 export const CARD_ID = 'B37-S01'
 
 export const INVENTORY_FILE = 'backend/internal/extension/kernel/plugincontract/testdata/core-call-inventory.json'
-export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/orchestrator.go'
+export const ORCHESTRATOR_FILE = 'backend/internal/uiagent/intent.go'
 export const EXECUTOR_FILE = 'backend/internal/uiagent/executor.go'
 export const CONTAINER_BUILDER_FILE = 'backend/internal/extension/kernel/container_builder.go'
 export const BUILTIN_UIAGENT_TOOLS_FILE = 'backend/internal/extension/kernel/builtin/uiagent_tools.go'
@@ -21,13 +21,12 @@ export const SOURCE_GUARDS = [
   {
     file: ORCHESTRATOR_FILE,
     patterns: [
-      'ErrIntentRequired   = errors.New("ui orchestrator: intent is required")',
-      'ErrExecutorNotReady = errors.New("ui orchestrator: executor not ready")',
-      'ErrUnsupportedMode  = errors.New("ui orchestrator: unsupported target mode")',
-      'func Execute(ctx context.Context, plan UIChangePlan, executor *UIExecutor) (*UIResult, error) {',
-      'func PlanIntent(intent UIIntent, resolver ModeResolver, policy Policy) (*UIChangePlan, error) {'
+      'type UIIntent struct {',
+      'type UITarget struct {',
+      'type UIConstraints struct {',
+      'func (c UIConstraints) IsPathAllowed(path string) bool {'
     ],
-    why: 'UI Agent 意图规划、受限执行与前置错误哨兵必须稳定存在于 uiagent/orchestrator.go'
+    why: 'UI Agent 意图/目标/约束定义必须稳定存在于 uiagent/intent.go（原 orchestrator.go 的 Execute/PlanIntent 已按无调用者规范删除，见 B37 复核）'
   },
   {
     file: EXECUTOR_FILE,
@@ -71,12 +70,12 @@ export const ABSENT_GUARDS = [
 ]
 
 export const EVIDENCE_ROWS = [
-  '文件级锚点 uiagent/orchestrator.go 与 uiagent/executor.go 精确扫描，skipped=0',
-  'orchestrator.go 提供 Execute、PlanIntent 与 ErrIntentRequired/ErrExecutorNotReady/ErrUnsupportedMode 哨兵',
+  '文件级锚点 uiagent/intent.go（原 orchestrator.go 已删）与 uiagent/executor.go 精确扫描，skipped=0',
+  'intent.go 提供 UIIntent/UITarget/UIConstraints 与 IsPathAllowed；Execute/PlanIntent 按无调用者规范删除（见 B37 复核）',
   'executor.go 通过 sourceEditorAdapter 实现 beginTx/applyPatchesTx/previewDiff/commitTx/rollbackTx 与 Schema/Preview 闭环',
   '跨包装配链命中 extension/kernel/container_builder.go 与 builtin/uiagent_tools.go',
-  'uiagent/{orchestrator,executor}.go 未注册 Gin HTTP 路由，routeRegistrations 实测为 0',
-  '同名基名审计区分 uiagent/{orchestrator,executor}.go 与其余域同名文件（4/10 处）',
+  'uiagent/{intent,executor}.go 未注册 Gin HTTP 路由，routeRegistrations 实测为 0',
+  '同名基名审计区分 uiagent/{intent,executor}.go 与其余域同名文件（4/10 处）',
   'builtinDeclaration=NoBuiltin：全仓 CoreCapabilitySpec 只有 memory.search，UI Agent 域声明为 NoBuiltin'
 ]
 
@@ -146,13 +145,13 @@ export function crossCheckInventory(root) {
 export function sameBasenameAudit(root) {
   const files = walkGoFiles(resolve(root, 'backend'), [])
   const rootLength = resolve(root).length + 1
-  const orchHits = files.map((absolute) => absolute.slice(rootLength)).filter((rel) => basename(rel) === 'orchestrator.go').sort()
+  const orchHits = files.map((absolute) => absolute.slice(rootLength)).filter((rel) => basename(rel) === 'intent.go').sort()
   const execHits = files.map((absolute) => absolute.slice(rootLength)).filter((rel) => basename(rel) === 'executor.go').sort()
   const problems = []
   if (!orchHits.includes(ORCHESTRATOR_FILE)) problems.push(`同名基名审计未命中 ${ORCHESTRATOR_FILE}`)
   if (!execHits.includes(EXECUTOR_FILE)) problems.push(`同名基名审计未命中 ${EXECUTOR_FILE}`)
   const rows = [
-    `同名基名审计 orchestrator.go(${orchHits.length}) executor.go(${execHits.length})：B37 锁定 internal/uiagent/{orchestrator,executor}.go`
+    `同名基名审计 intent.go(${orchHits.length}) executor.go(${execHits.length})：B37 锁定 internal/uiagent/{intent,executor}.go`
   ]
   return { problems, rows, orchCount: orchHits.length, execCount: execHits.length }
 }
@@ -221,7 +220,7 @@ export function evaluate({ root }) {
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` },
     { id: 'entries', ok: coverage.entries > 0 && scan.skipped.length === 0, detail: `业务入口 ${coverage.entries} 条，扫描文件 ${scan.scannedFiles.length} 个` },
     { id: 'unmapped-reasons', ok: unmappedReasons.length === coverage.unmapped, detail: `UNMAPPED ${coverage.unmapped} 条，原因 ${unmappedReasons.length} 条` },
-    { id: 'basename', ok: basenameAudit.problems.length === 0, detail: `orchestrator.go ${basenameAudit.orchCount} 处、executor.go ${basenameAudit.execCount} 处按目录收敛` },
+    { id: 'basename', ok: basenameAudit.problems.length === 0, detail: `intent.go ${basenameAudit.orchCount} 处、executor.go ${basenameAudit.execCount} 处按目录收敛` },
     { id: 'classification', ok: fallbackMissing.length === 0 && ownerMissing.length === 0, detail: '每条入口都有 stateOwner 与保底说明' }
   ]
 

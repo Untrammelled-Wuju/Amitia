@@ -17,6 +17,80 @@ func continuityRequest(scope coordination.ExecutionScope) Request {
 	return Request{SpaceID: scope.SpaceID, DeviceID: scope.InitiatorDeviceID, CoreID: scope.CoreID, TargetDeviceID: scope.TargetDeviceID, RoleID: scope.RoleID, RequestID: uuid.NewString(), ExpectedScope: &scope}
 }
 
+// foregroundPreemptionRegistration 是调度侧注册的「前台让路」回调。进程内通常
+// 只有一个持续事项 Worker 与一个 RSI 调度器，因此这里用进程级注册表做桥；后续
+// 应把该回调下沉为 Engine 字段，由 Engine 直接持有。
+type foregroundPreemptionRegistration struct {
+	preempt func()
+	release func()
+}
+
+var foregroundPreemptionRegistry struct {
+	mu    sync.Mutex
+	items []*foregroundPreemptionRegistration
+}
+
+// RegisterForegroundPreemption 注册前台开始/结束回调，返回注销函数。
+func RegisterForegroundPreemption(preempt, release func()) (cancel func()) {
+	if preempt == nil && release == nil {
+		return func() {}
+	}
+	item := &foregroundPreemptionRegistration{preempt: preempt, release: release}
+	foregroundPreemptionRegistry.mu.Lock()
+	foregroundPreemptionRegistry.items = append(foregroundPreemptionRegistry.items, item)
+	foregroundPreemptionRegistry.mu.Unlock()
+	return func() {
+		foregroundPreemptionRegistry.mu.Lock()
+		defer foregroundPreemptionRegistry.mu.Unlock()
+		for index, current := range foregroundPreemptionRegistry.items {
+			if current == item {
+				foregroundPreemptionRegistry.items = append(foregroundPreemptionRegistry.items[:index], foregroundPreemptionRegistry.items[index+1:]...)
+				return
+			}
+		}
+	}
+}
+
+const foregroundPollInterval = 250 * time.Millisecond
+
+func notifyForegroundPreemption(busy bool) {
+	foregroundPreemptionRegistry.mu.Lock()
+	items := append([]*foregroundPreemptionRegistration(nil), foregroundPreemptionRegistry.items...)
+	foregroundPreemptionRegistry.mu.Unlock()
+	for _, item := range items {
+		if busy {
+			if item.preempt != nil {
+				item.preempt()
+			}
+			continue
+		}
+		if item.release != nil {
+			item.release()
+		}
+	}
+}
+
+// watchContinuityForeground 轮询设备侧前台占用：调度步骤是同步执行的，仅靠
+// Tick 入口检查无法让进行中的长实验让路，因此需要这条带外监视。busy 为启动时
+// 的前台状态快照。
+func (e *Engine) watchContinuityForeground(ctx context.Context, busy bool) {
+	ticker := time.NewTicker(foregroundPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			current := e.ContinuityForegroundBusy()
+			if current == busy {
+				continue
+			}
+			busy = current
+			notifyForegroundPreemption(busy)
+		}
+	}
+}
+
 func (e *Engine) TickContinuity(ctx context.Context) error {
 	locations, err := e.coordination.PendingContinuity(ctx)
 	if err != nil {
@@ -35,6 +109,14 @@ func (e *Engine) TickContinuity(ctx context.Context) error {
 		}()
 	}
 	for _, location := range locations {
+		if e.ContinuityForegroundBusy() {
+			// 后台持续事项在前台聊天/实时语音占用期间让行，顺延到下一个 tick，
+			// 避免与交互路径争抢宿主与事件资源。
+			if err := e.coordination.DeferContinuity(ctx, location, 15*time.Second); err != nil {
+				amitialog.Printf("[original-error] %v", err)
+			}
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			workers.Wait()
@@ -214,6 +296,12 @@ func (e *Engine) executeContinuity(parent context.Context, document OwnedContinu
 func (e *Engine) RunContinuityWorker(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		e.watchContinuityForeground(ctx, e.ContinuityForegroundBusy())
+	}()
+	defer func() { <-watchDone }()
 	for {
 		select {
 		case <-ctx.Done():

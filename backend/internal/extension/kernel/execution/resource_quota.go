@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/platform/process"
@@ -18,9 +19,25 @@ type ResourceLimitResolver interface {
 	) (capability.EffectiveResourceLimits, error)
 }
 
+// HostLimitsProvider exposes limits declared by the authoritative host
+// runtime (supervisor instance spec) so they appear in the effective limit set.
+type HostLimitsProvider interface {
+	HostLimitsFor(ctx context.Context, extensionID string, moduleID string) (EffectiveHostLimits, bool)
+}
+
+type EffectiveHostLimits struct {
+	MaxMemoryBytes int64
+	MaxCPUPercent  float64
+}
+
 type DefaultResourceLimitResolver struct {
 	runtimeCapabilities capability.RuntimeResourceCapabilityResolver
 	platformIsolation   capability.PlatformIsolationProvider
+	hostLimits          HostLimitsProvider
+}
+
+func (r *DefaultResourceLimitResolver) SetHostLimitsProvider(provider HostLimitsProvider) {
+	r.hostLimits = provider
 }
 
 func NewDefaultResourceLimitResolver(
@@ -116,6 +133,28 @@ func (r *DefaultResourceLimitResolver) Resolve(
 			Mode:      capability.ResourceEnforcementEnforced,
 			Source:    capability.ResourceLimitSourcePlatform,
 		})
+	}
+
+	if r.hostLimits != nil && strings.TrimSpace(inv.ExtensionID) != "" {
+		hostLimits, ok := r.hostLimits.HostLimitsFor(ctx, inv.ExtensionID, inv.ModuleID)
+		if ok {
+			if hostLimits.MaxMemoryBytes > 0 {
+				limits.Limits = append(limits.Limits, capability.EffectiveResourceLimit{
+					Dimension: capability.ResourceMemoryBytes,
+					Limit:     hostLimits.MaxMemoryBytes,
+					Mode:      capability.ResourceEnforcementDeclaredOnly,
+					Source:    capability.ResourceLimitSourceRuntimeSupervisor,
+				})
+			}
+			if hostLimits.MaxCPUPercent > 0 {
+				limits.Limits = append(limits.Limits, capability.EffectiveResourceLimit{
+					Dimension: capability.ResourceCPUPercent,
+					Limit:     int64(hostLimits.MaxCPUPercent),
+					Mode:      capability.ResourceEnforcementDeclaredOnly,
+					Source:    capability.ResourceLimitSourceRuntimeSupervisor,
+				})
+			}
+		}
 	}
 
 	return limits, nil

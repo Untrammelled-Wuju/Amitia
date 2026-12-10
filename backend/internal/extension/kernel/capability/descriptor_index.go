@@ -2,12 +2,15 @@ package capability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"unicode"
 )
+
+var ErrDescriptorBudgetExceeded = errors.New("能力索引：hydration 的工具数量或 token 预算超限")
 
 type DescriptorEntry struct {
 	ToolID          string
@@ -21,15 +24,19 @@ type DescriptorEntry struct {
 }
 
 type DescriptorIndex struct {
-	mu         sync.RWMutex
-	entries    []DescriptorEntry
-	byID       map[string]int
-	revision   uint64
-	mutations  uint64
-	rebuilds   uint64
-	skipped    uint64
-	postings   map[string]map[string]struct{}
-	searchByID map[string][]string
+	mu          sync.RWMutex
+	entries     []DescriptorEntry
+	byID        map[string]int
+	revision    uint64
+	mutations   uint64
+	rebuilds    uint64
+	skipped     uint64
+	postings    map[string]map[string]struct{}
+	searchByID  map[string][]string
+	domains     map[string]map[string]struct{}
+	domainByID  map[string][]string
+	summaries   map[string]map[string]struct{}
+	summaryByID map[string][]string
 }
 
 func searchGrams(text string) []string {
@@ -57,6 +64,20 @@ func (i *DescriptorIndex) removeSearchLocked(id string) {
 		}
 	}
 	delete(i.searchByID, id)
+	for _, domain := range i.domainByID[id] {
+		delete(i.domains[domain], id)
+		if len(i.domains[domain]) == 0 {
+			delete(i.domains, domain)
+		}
+	}
+	delete(i.domainByID, id)
+	for _, atom := range i.summaryByID[id] {
+		delete(i.summaries[atom], id)
+		if len(i.summaries[atom]) == 0 {
+			delete(i.summaries, atom)
+		}
+	}
+	delete(i.summaryByID, id)
 }
 
 func (i *DescriptorIndex) updateSearch(tool ToolDefinition) {
@@ -73,7 +94,8 @@ func (i *DescriptorIndex) updateSearchLocked(tool ToolDefinition) bool {
 	}
 	terms := []string{tool.Name, tool.ModelName, tool.Description}
 	terms = append(terms, toolMetadataStrings(tool.Metadata, "keywords", "tags")...)
-	for _, domain := range toolDomains(tool) {
+	domains := toolDomains(tool)
+	for _, domain := range domains {
 		terms = append(terms, string(domain))
 	}
 	grams := searchGrams(strings.Join(terms, " "))
@@ -84,6 +106,24 @@ func (i *DescriptorIndex) updateSearchLocked(tool ToolDefinition) bool {
 		i.postings[gram][tool.ID] = struct{}{}
 	}
 	i.searchByID[tool.ID] = grams
+	for _, domain := range domains {
+		key := strings.ToLower(strings.TrimSpace(string(domain)))
+		if key == "" {
+			continue
+		}
+		if i.domains[key] == nil {
+			i.domains[key] = make(map[string]struct{})
+		}
+		i.domains[key][tool.ID] = struct{}{}
+		i.domainByID[tool.ID] = append(i.domainByID[tool.ID], key)
+	}
+	for _, atom := range summaryAtoms(strings.Join(terms, " ")) {
+		if i.summaries[atom] == nil {
+			i.summaries[atom] = make(map[string]struct{})
+		}
+		i.summaries[atom][tool.ID] = struct{}{}
+		i.summaryByID[tool.ID] = append(i.summaryByID[tool.ID], atom)
+	}
 	return !equalStrings(old, grams)
 }
 
@@ -135,6 +175,113 @@ func (i *DescriptorIndex) SearchCandidates(query string, limit int) []string {
 	})
 	if len(ids) > limit {
 		ids = ids[:limit]
+	}
+	return ids
+}
+
+func (i *DescriptorIndex) DomainCandidates(domain TaskDomain, limit int) []string {
+	if i == nil || limit < 1 {
+		return nil
+	}
+	key := strings.ToLower(strings.TrimSpace(string(domain)))
+	if key == "" {
+		return nil
+	}
+	i.mu.RLock()
+	ids := make([]string, 0, len(i.domains[key]))
+	for id := range i.domains[key] {
+		ids = append(ids, id)
+	}
+	i.mu.RUnlock()
+	sort.Strings(ids)
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids
+}
+
+type summaryCandidate struct {
+	id    string
+	score int
+}
+
+func summaryAtoms(query string) []string {
+	lowered := strings.ToLower(query)
+	atoms := make([]string, 0, 8)
+	seen := make(map[string]bool, 8)
+	add := func(atom string) {
+		atom = strings.TrimSpace(atom)
+		if atom == "" || seen[atom] {
+			return
+		}
+		seen[atom] = true
+		atoms = append(atoms, atom)
+	}
+	for _, field := range strings.FieldsFunc(lowered, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len([]rune(field)) >= 2 {
+			add(field)
+		}
+	}
+	runes := []rune(lowered)
+	for index, r := range runes {
+		if !isSummaryCJK(r) {
+			continue
+		}
+		add(string(r))
+		if index+1 < len(runes) && isSummaryCJK(runes[index+1]) {
+			add(string(runes[index : index+2]))
+		}
+	}
+	return atoms
+}
+
+func isSummaryCJK(r rune) bool {
+	return unicode.Is(unicode.Han, r) ||
+		unicode.Is(unicode.Hiragana, r) ||
+		unicode.Is(unicode.Katakana, r) ||
+		unicode.Is(unicode.Hangul, r)
+}
+
+func (i *DescriptorIndex) SummaryCandidates(query string, limit int) []string {
+	if i == nil || limit < 1 {
+		return nil
+	}
+	atoms := summaryAtoms(query)
+	if len(atoms) == 0 {
+		return nil
+	}
+	threshold := 2
+	if len(atoms) <= 2 {
+		threshold = 1
+	}
+	i.mu.RLock()
+	counts := make(map[string]int)
+	for _, atom := range atoms {
+		for id := range i.summaries[atom] {
+			counts[id]++
+		}
+	}
+	i.mu.RUnlock()
+	candidates := make([]summaryCandidate, 0, len(counts))
+	for id, score := range counts {
+		if score >= threshold {
+			candidates = append(candidates, summaryCandidate{id: id, score: score})
+		}
+	}
+	sort.Slice(candidates, func(left, right int) bool {
+		if candidates[left].score != candidates[right].score {
+			return candidates[left].score > candidates[right].score
+		}
+		return candidates[left].id < candidates[right].id
+	})
+	if len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+	ids := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		ids = append(ids, candidate.id)
 	}
 	return ids
 }
@@ -200,7 +347,7 @@ func BuildDescriptorIndex(store *SchemaStore, tools []ToolDefinition) (*Descript
 	if err != nil {
 		return nil, err
 	}
-	index := &DescriptorIndex{entries: entries, byID: byID, revision: 1, postings: make(map[string]map[string]struct{}), searchByID: make(map[string][]string)}
+	index := &DescriptorIndex{entries: entries, byID: byID, revision: 1, postings: make(map[string]map[string]struct{}), searchByID: make(map[string][]string), domains: make(map[string]map[string]struct{}), domainByID: make(map[string][]string), summaries: make(map[string]map[string]struct{}), summaryByID: make(map[string][]string)}
 	for _, tool := range tools {
 		index.updateSearch(tool)
 	}
@@ -296,6 +443,8 @@ func (i *DescriptorIndex) Refs() []SchemaRef {
 
 type HydrateOptions struct {
 	RequireFresh bool
+	MaxTools     int
+	Budget       int
 }
 
 func (i *DescriptorIndex) Hydrate(ctx context.Context, store *SchemaStore, toolIDs []string, options HydrateOptions) ([]ModelToolView, error) {
@@ -305,7 +454,17 @@ func (i *DescriptorIndex) Hydrate(ctx context.Context, store *SchemaStore, toolI
 	if store == nil {
 		return nil, fmt.Errorf("%w: schema store is required", ErrDescriptorInvalid)
 	}
+	if options.MaxTools < 0 {
+		return nil, fmt.Errorf("%w: max tools=%d", ErrDescriptorInvalid, options.MaxTools)
+	}
+	if options.Budget < 0 {
+		return nil, fmt.Errorf("%w: budget=%d", ErrDescriptorInvalid, options.Budget)
+	}
+	if options.MaxTools > 0 && len(toolIDs) > options.MaxTools {
+		return nil, fmt.Errorf("%w: requested tools=%d max=%d", ErrDescriptorBudgetExceeded, len(toolIDs), options.MaxTools)
+	}
 	views := make([]ModelToolView, 0, len(toolIDs))
+	usedTokens := 0
 	for _, toolID := range toolIDs {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -314,16 +473,22 @@ func (i *DescriptorIndex) Hydrate(ctx context.Context, store *SchemaStore, toolI
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrDescriptorUnknown, toolID)
 		}
+		estimated := (len(entry.ModelName)+3)/4 + (len(entry.Description)+3)/4 + (entry.SchemaBytes+3)/4
+		if options.Budget > 0 && usedTokens+estimated > options.Budget {
+			return nil, fmt.Errorf("%w: estimated tokens=%d budget=%d tool=%s", ErrDescriptorBudgetExceeded, usedTokens+estimated, options.Budget, entry.ToolID)
+		}
 		schema, err := store.Load(entry.SchemaRef, options.RequireFresh)
 		if err != nil {
 			return nil, fmt.Errorf("tool %s: %w", entry.ToolID, err)
 		}
-		views = append(views, ModelToolView{
+		view := ModelToolView{
 			Name:         entry.ModelName,
 			Description:  entry.Description,
 			InputSchema:  schema,
 			CapabilityID: entry.CapabilityID,
-		})
+		}
+		usedTokens += estimateViewTokens(view)
+		views = append(views, view)
 	}
 	return views, nil
 }

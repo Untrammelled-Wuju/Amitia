@@ -329,30 +329,6 @@ func conversationConcurrencyID(inv capability.ToolInvocationContext) string {
 	return inv.SpaceID + "\x00" + inv.CharacterID + "\x00" + inv.ConversationID
 }
 
-func (c *ConcurrencyController) Snapshot() ConcurrencySnapshot {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	snap := ConcurrencySnapshot{
-		BucketsByDimension: make(map[ConcurrencyDimension]int),
-	}
-	for k, b := range c.buckets {
-		if b.inUse > 0 {
-			snap.ActiveBuckets++
-			snap.BucketsByDimension[k.dimension]++
-		}
-		if k.dimension == ConcurrencyGlobal {
-			snap.GlobalInUse = b.inUse
-		}
-	}
-	return snap
-}
-
-type ConcurrencySnapshot struct {
-	GlobalInUse        int
-	ActiveBuckets      int
-	BucketsByDimension map[ConcurrencyDimension]int
-}
-
 var (
 	onAcquired     func(permits []ConcurrencyPermit)
 	onReleased     func(permits []ConcurrencyPermit, waitDuration time.Duration)

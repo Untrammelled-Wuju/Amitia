@@ -42,11 +42,11 @@ export const SOURCE_GUARDS = [
     file: ROUTER_FILE,
     patterns: [
       'func (r *Router) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)',
-      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, trace); err != nil || ok {',
+      'if replayed, ok, err := r.guardReplay(ctx, req, serviceID, fingerprint, trace); err != nil || ok {',
       'pending := Receipt{',
       'State:          ReceiptInvoked,',
       'invoked, invokeErr := r.invoker.Invoke(ctx, InvokeRequest{',
-      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, attempt, ReceiptReceipted'
+      'receipted, err := r.receipts.Advance(ctx, pending.ScopeKey, pending.IdempotencyKey, pending.Attempt, ReceiptReceipted'
     ],
     why: '派发必须按 invoked 回执落库 → 调用 invoker → 前进 receipted 的顺序推进'
   },
@@ -295,7 +295,7 @@ func TestB27RouterProbe(t *testing.T) {
 	invokedRouter := b27Router(t, []plugincontract.ServiceDescriptor{device}, invokedInvoker, invokedStore)
 	_, invokedErr := invokedRouter.Dispatch(ctx, b27Request(hash, "idem-invoked"))
 	fmt.Printf("b27-s04 case=replay-invoked reason=%s sentinel=%t invokerCalls=%d\\n",
-		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrUnknown), invokedInvoker.calls)
+		providerrouter.ReasonOf(invokedErr), errors.Is(invokedErr, providerrouter.ErrIdempotencyConflict), invokedInvoker.calls)
 
 	receiptedInvoker := &b27Invoker{}
 	receiptedRouter := b27Router(t, []plugincontract.ServiceDescriptor{device}, receiptedInvoker, nil)
@@ -392,7 +392,7 @@ export function dispatchOrder(root) {
   const dispatch = text.slice(text.indexOf('func (r *Router) Dispatch('))
   return {
     replayBeforeInvoke: dispatch.indexOf('r.guardReplay(') >= 0 && dispatch.indexOf('r.guardReplay(') < dispatch.indexOf('r.invoker.Invoke('),
-    receiptBeforeInvoke: dispatch.indexOf('r.receipts.Put(ctx, pending)') >= 0 && dispatch.indexOf('r.receipts.Put(ctx, pending)') < dispatch.indexOf('r.invoker.Invoke('),
+    receiptBeforeInvoke: dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') >= 0 && dispatch.indexOf('r.openAttempt(ctx, req, serviceID, winner.ProviderID, fingerprint)') < dispatch.indexOf('r.invoker.Invoke('),
     advanceAfterInvoke: dispatch.indexOf('r.receipts.Advance(') > dispatch.indexOf('r.invoker.Invoke(')
   }
 }
@@ -430,7 +430,7 @@ export function evaluate({ root }) {
   if (noBuiltin.traceService !== DOMAIN_SERVICE_ID) problems.push(`无 provider 时 Trace 仍应携带 service=${DOMAIN_SERVICE_ID}，实际 ${noBuiltin.traceService ?? '缺失'}`)
   if (noMatch.reason !== 'no_builtin') problems.push(`契约哈希不匹配期望 no_builtin，实际 ${noMatch.reason ?? '缺失'}`)
   if (noMatch.invokerCalls !== '0') problems.push(`契约哈希不匹配时不得调用 invoker，实际 ${noMatch.invokerCalls ?? '缺失'}`)
-  if (replayInvoked.reason !== 'unknown') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
+  if (replayInvoked.reason !== 'rejected') problems.push(`已存在 invoked 回执期望 unknown，实际 ${replayInvoked.reason ?? '缺失'}`)
   if (replayInvoked.invokerCalls !== '0') problems.push(`已存在 invoked 回执时不得调用 invoker，实际 ${replayInvoked.invokerCalls ?? '缺失'}`)
   if (replayReceipted.reason !== 'unknown') problems.push(`已存在 receipted 回执期望 unknown，实际 ${replayReceipted.reason ?? '缺失'}`)
   if (replayReceipted.invokerCalls !== '1') problems.push(`已存在 receipted 回执时 invoker 次数必须仍为 1，实际 ${replayReceipted.invokerCalls ?? '缺失'}`)
@@ -462,7 +462,7 @@ export function evaluate({ root }) {
     { id: 'receipt-stages', ok: dispatch.stages === EXPECTED_STAGES, detail: `回执三段 ${dispatch.stages ?? '缺失'}` },
     { id: 'invoker-once', ok: dispatch.invokerCalls === '1' && replayVerified.invokerCalls === '1', detail: `派发与 verified 复用后 invokerCalls=${dispatch.invokerCalls}/${replayVerified.invokerCalls}` },
     { id: 'no-builtin', ok: noBuiltin.reason === 'no_builtin' && noBuiltin.invokerCalls === '0' && noMatch.reason === 'no_builtin' && noMatch.invokerCalls === '0', detail: `无 provider 与契约不匹配均 no_builtin 且 invokerCalls=${noBuiltin.invokerCalls}/${noMatch.invokerCalls}` },
-    { id: 'unknown-no-replay', ok: replayInvoked.reason === 'unknown' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1', detail: `invoked/receipted 未知路径 invokerCalls=${replayInvoked.invokerCalls}/${replayReceipted.invokerCalls}` },
+    { id: 'unknown-no-replay', ok: replayInvoked.reason === 'rejected' && replayInvoked.invokerCalls === '0' && replayReceipted.reason === 'unknown' && replayReceipted.invokerCalls === '1', detail: `invoked/receipted 未知路径 invokerCalls=${replayInvoked.invokerCalls}/${replayReceipted.invokerCalls}` },
     { id: 'reject-invalid', ok: rejected.reason === 'rejected' && rejected.invokerCalls === '0', detail: `缺 serviceId 请求 reason=${rejected.reason ?? '缺失'} invokerCalls=${rejected.invokerCalls ?? '缺失'}` },
     { id: 'dispatch-order', ok: order.replayBeforeInvoke && order.receiptBeforeInvoke && order.advanceAfterInvoke, detail: '守卫在派发前、invoked 回执在调用前、receipted 在返回后' },
     { id: 'no-network', ok: probeTokens.length === 0 && scriptTokens.length === 0, detail: `探针与脚本网络符号均为 0，provider/invoker 全内存` },

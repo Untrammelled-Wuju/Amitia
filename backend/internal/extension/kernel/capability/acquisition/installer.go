@@ -69,6 +69,12 @@ type InstalledCapability struct {
 	CapabilityIDs       []capability.CapabilityID       `json:"capabilityIds,omitempty"`
 	TransactionID       string                          `json:"transactionId"`
 	InstalledAt         time.Time                       `json:"installedAt"`
+
+	// Provisioning records the outcome of a delegated candidate provisioning
+	// (build, independent verification, publish, bind) when Install.Method is
+	// InstallProvisioned. It is authoritative receipt data for rollback and for
+	// the caller-facing acquisition result.
+	Provisioning *CandidateProvisioningOutcome `json:"provisioning,omitempty"`
 }
 
 // ---------------------------------------------------------------------------

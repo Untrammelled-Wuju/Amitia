@@ -72,7 +72,6 @@ type Service interface {
 	SetObservationBuilder(b interaction.ObservationBuilder)
 	SetGoalProgressService(s interaction.GoalProgressService)
 	SetContinuationService(svc interaction.ContinuationService)
-	SetReplanner(replanner interaction.Replanner)
 	SetReflectionProcessor(r interaction.ReflectionProcessor)
 	SetArtifactResolver(resolver ArtifactResolver)
 	SetArtifactImporter(importer MessageArtifactImporter)
@@ -122,7 +121,6 @@ type service struct {
 	observationBuilder   interaction.ObservationBuilder
 	goalProgressService  interaction.GoalProgressService
 	continuationService  interaction.ContinuationService
-	replanner            interaction.Replanner
 	reflectionProcessor  interaction.ReflectionProcessor
 	artifactResolver     ArtifactResolver
 	artifactImporter     MessageArtifactImporter
@@ -176,10 +174,6 @@ func (s *service) SetGoalProgressService(svc interaction.GoalProgressService) {
 
 func (s *service) SetContinuationService(svc interaction.ContinuationService) {
 	s.continuationService = svc
-}
-
-func (s *service) SetReplanner(replanner interaction.Replanner) {
-	s.replanner = replanner
 }
 
 func (s *service) SetReflectionProcessor(r interaction.ReflectionProcessor) {

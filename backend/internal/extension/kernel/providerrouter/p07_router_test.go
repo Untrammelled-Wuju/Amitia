@@ -53,6 +53,7 @@ func TestP07HealthFilterReadFallbackPreferenceAndHotSwapGeneration(t *testing.T)
 			}
 			return true
 		},
+		ReadOnlyOf: readOnlyServices("memory.search"),
 	})
 	if err != nil {
 		t.Fatalf("NewRouter failed: %v", err)
@@ -86,8 +87,11 @@ func TestP07HealthFilterReadFallbackPreferenceAndHotSwapGeneration(t *testing.T)
 	fbRes, err := router.Dispatch(ctx, DispatchRequest{
 		ServiceID: "memory.search", ScopeKey: "s1", InvocationID: "inv-3", IdempotencyKey: "k3", ContractHash: "h1", ReadOnly: true, ApprovalToken: "approved-override",
 	})
-	if err != nil || !fbRes.Fallback || fbRes.ProviderID != "builtin.core/core/memory.search" {
-		t.Fatalf("expected read-only failure to fall back to core, got %+v err=%v", fbRes, err)
+	if err != nil || !fbRes.Fallback || fbRes.ProviderID != "plugin.alt" {
+		t.Fatalf("expected read-only failure to fall back to healthy plugin.alt before core, got %+v err=%v", fbRes, err)
+	}
+	if fbRes.FallbackFrom != "plugin.broken" || len(fbRes.Attempts) == 0 || fbRes.Attempts[0].ProviderID != "plugin.broken" {
+		t.Fatalf("fallback must trace the failed primary candidate, got %+v", fbRes.Attempts)
 	}
 
 	_, err = router.Dispatch(ctx, DispatchRequest{

@@ -16,7 +16,6 @@ import '../../../../core/widgets/amitia_misc.dart';
 import '../../../../core/widgets/amitia_icons.dart';
 import '../../../../core/widgets/amitia_scaffold.dart';
 import '../../../../core/widgets/hub_entry_card.dart';
-import '../widgets/promotion_status_card.dart';
 
 final installedExtensionViewProvider =
     FutureProvider.autoDispose<ExtensionCenterView>((ref) async {
@@ -138,7 +137,6 @@ class ExtensionCenterPage extends ConsumerWidget {
             ],
           ),
         ),
-        PromotionStatusCard(snapshot: _promotionSnapshot(view)),
         if (view.partial) ...[
           SizedBox(height: AppSpacing.md),
           Container(
@@ -373,16 +371,6 @@ class ExtensionCenterPage extends ConsumerWidget {
       ],
     );
   }
-}
-
-PromotionStatusSnapshot _promotionSnapshot(ExtensionCenterView view) {
-  final update = view.updates.isEmpty ? null : view.updates.first;
-  return PromotionStatusSnapshot(
-    goal: '扩展晋升',
-    entry: update == null ? '' : update.extensionId,
-    candidate: update?.latestVersion ?? '',
-    champion: update?.version ?? '',
-  );
 }
 
 List<ExtensionCenterCard> _withoutChannelCards(

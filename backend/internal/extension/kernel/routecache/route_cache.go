@@ -26,6 +26,18 @@ type Stats struct {
 	Evicted      int
 	Computations int
 	Entries      int
+	// Unverified 表示最近一次 Apply/Reconcile 无法用当前快照证实缓存内容，
+	// 缓存进入「待核实」而不是被静默清空重建。
+	Unverified bool
+}
+
+// ReconcileReport 描述一次以权威绑定快照为准的缓存对账结果。
+type ReconcileReport struct {
+	Revision    uint64
+	Kept        int
+	Invalidated int
+	Drifted     []string
+	Unverified  bool
 }
 
 type generation struct {
@@ -40,13 +52,14 @@ type cacheEntry struct {
 }
 
 type Cache struct {
-	mu       sync.Mutex
-	loader   GraphLoader
-	current  generation
-	previous generation
-	history  bool
-	entries  map[string]cacheEntry
-	stats    Stats
+	mu         sync.Mutex
+	loader     GraphLoader
+	current    generation
+	previous   generation
+	history    bool
+	unverified bool
+	entries    map[string]cacheEntry
+	stats      Stats
 }
 
 func New(loader GraphLoader) *Cache {
@@ -90,9 +103,20 @@ func (c *Cache) Lookup(
 	if err != nil {
 		return plugincontract.ProviderCandidates{}, err
 	}
+	if !graph.Valid() {
+		// 图已被权威标记为无效：即使缓存命中也不得服务，避免用旧选择冒充有效路由。
+		return plugincontract.ProviderCandidates{}, &plugincontract.ServiceGraphInvalidError{Issues: append([]plugincontract.ServiceGraphIssue(nil), graph.Issues...)}
+	}
 	if cached, ok := c.entries[key]; ok {
-		c.stats.Hits++
-		return cloneCandidates(cached.value), nil
+		if !c.selectedMatchesSnapshotLocked(snapshot, request, cached.value) {
+			// 缓存里选中的 provider 已不在权威快照中：这是陈旧路由，必须失效
+			// 重算，绝不把旧选择继续当作当前 champion。
+			delete(c.entries, key)
+			c.stats.Invalidated++
+		} else {
+			c.stats.Hits++
+			return cloneCandidates(cached.value), nil
+		}
 	}
 	c.stats.Misses++
 	c.stats.Computations++
@@ -103,6 +127,27 @@ func (c *Cache) Lookup(
 	stored := cloneCandidates(candidates)
 	c.entries[key] = cacheEntry{revision: revision, value: stored}
 	return cloneCandidates(stored), nil
+}
+
+// selectedMatchesSnapshotLocked 回读权威快照，确认缓存选中的 provider 仍被
+// 绑定。快照解析失败或选中 provider 已失配都视为陈旧路由（false）。
+func (c *Cache) selectedMatchesSnapshotLocked(
+	snapshot *plugincontract.BindingSnapshot,
+	request plugincontract.BindingRequest,
+	candidates plugincontract.ProviderCandidates,
+) bool {
+	if snapshot == nil {
+		return false
+	}
+	bound, err := snapshot.Resolve(request)
+	if err != nil {
+		return false
+	}
+	selected := strings.TrimSpace(candidates.Selected.ProviderID)
+	if selected == "" {
+		return false
+	}
+	return bound.Binding.ProviderID == selected
 }
 
 func (c *Cache) Apply(
@@ -150,13 +195,79 @@ func (c *Cache) Apply(
 			carried[cacheKey(revision, requestFromKey(key), service)] = cacheEntry{revision: revision, value: cached.value}
 		}
 		c.entries = carried
+		c.unverified = false
 	} else {
-		invalidated = len(c.entries)
-		c.entries = make(map[string]cacheEntry)
+		// 图暂时不可用不代表缓存内容失效：保留最近一次已验证条目并置「待核实」，
+		// 由调用方在快照恢复后重新对账，绝不静默全量重建。
+		c.unverified = true
 	}
 	c.stats.Invalidated += invalidated
 	c.pruneLocked()
 	return c.snapshotStatsLocked()
+}
+
+// Reconcile 以权威绑定快照为准对账缓存：只失效「选中 provider 已不在快照里」
+// 的陈旧路由，其余条目原样保留并按新 revision 重键；快照 revision 与缓存
+// current/previous 都不一致时置 Unverified（待核实），不静默全量重建。
+// resolution 仅用于判断图是否可用于重算，不参与已有条目的携带判定。
+func (c *Cache) Reconcile(
+	snapshot *plugincontract.BindingSnapshot,
+	resolution plugincontract.ServiceGraphResolution,
+) ReconcileReport {
+	if c == nil {
+		return ReconcileReport{Unverified: true}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if snapshot == nil {
+		c.unverified = true
+		return ReconcileReport{Unverified: true}
+	}
+	revision := snapshot.Revision()
+	report := ReconcileReport{Revision: revision}
+	if c.current.loaded && revision < c.current.revision {
+		// 快照比缓存更旧：不能回退 current，整体标记待核实。
+		c.unverified = true
+		report.Unverified = true
+		return report
+	}
+	carried := make(map[string]cacheEntry, len(c.entries))
+	for key, cached := range c.entries {
+		service := keyService(key)
+		request := requestFromKey(key)
+		if cached.revision != c.current.revision && c.current.loaded {
+			// 非当前代的条目无法用当前快照证实，先保留并计入待核实。
+			carried[key] = cached
+			report.Unverified = true
+			continue
+		}
+		if !c.selectedMatchesSnapshotLocked(snapshot, request, cached.value) {
+			report.Invalidated++
+			report.Drifted = append(report.Drifted, service)
+			continue
+		}
+		carried[cacheKey(revision, request, service)] = cacheEntry{revision: revision, value: cached.value}
+		report.Kept++
+	}
+	if c.current.loaded && revision != c.current.revision {
+		// revision 跃变但条目已逐条对照快照验证：记录待核实一次，不做全量重建。
+		report.Unverified = true
+		c.unverified = true
+	} else if !resolution.Valid() {
+		report.Unverified = true
+		c.unverified = true
+	} else {
+		c.unverified = false
+	}
+	if c.current.loaded {
+		c.previous = c.current
+		c.history = true
+	}
+	c.current = generation{revision: revision, graph: resolution, loaded: true}
+	c.stats.GraphLoads++
+	c.entries = carried
+	c.pruneLocked()
+	return report
 }
 
 func (c *Cache) Reset() {
@@ -170,6 +281,7 @@ func (c *Cache) Reset() {
 	c.current = generation{}
 	c.previous = generation{}
 	c.history = false
+	c.unverified = false
 }
 
 func (c *Cache) graphForRevisionLocked(revision uint64) (plugincontract.ServiceGraphResolution, error) {
@@ -219,6 +331,7 @@ func (c *Cache) snapshotStatsLocked() Stats {
 	stats := c.stats
 	stats.Revision = c.current.revision
 	stats.Entries = len(c.entries)
+	stats.Unverified = c.unverified
 	return stats
 }
 

@@ -103,6 +103,7 @@ func TestEnable_SucceedsWhenAllStepsOK(t *testing.T) {
 
 	rt, container, _ := setupEnableTestRuntime(t, ctx, extID, fakeRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	if err := rt.Enable(ctx, extID); err != nil {
 		t.Fatalf("Enable must succeed when all steps are ok: %v", err)
@@ -167,6 +168,7 @@ func TestEnable_RollsBackOnRuntimeStartFailure(t *testing.T) {
 
 	rt, container, _ := setupEnableTestRuntime(t, ctx, extID, fakeRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	err := rt.Enable(ctx, extID)
 	if err == nil {
@@ -203,6 +205,7 @@ func TestEnable_RollsBackOnRuntimeReconcileNotReady(t *testing.T) {
 
 	rt, container, _ := setupEnableTestRuntime(t, ctx, extID, fakeRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	fakeRT.SetStartErr(runtime_supervisor.ErrFakeStart)
 	err := rt.Enable(ctx, extID)
@@ -238,6 +241,7 @@ func TestEnable_NoEarlyStateCommit(t *testing.T) {
 
 	rt, container, _ := setupEnableTestRuntime(t, ctx, extID, fakeRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	originalInst, _ := container.InstallationRepository.GetInstallation(ctx, domain.ExtensionID(extID))
 	originalGen := originalInst.Generation
@@ -496,6 +500,7 @@ func TestEnable_MultiModuleRollbackOnSecondModuleFailure(t *testing.T) {
 
 	rt, container, _ := setupMultiModuleEnableTestRuntime(t, ctx, extID, goRT, mcpRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	err := rt.Enable(ctx, extID)
 	if err == nil {
@@ -543,6 +548,7 @@ func TestEnable_NoResidualRuntimeAfterRollback(t *testing.T) {
 
 	rt, container, _ := setupMultiModuleEnableTestRuntime(t, ctx, extID, goRT, mcpRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	_ = rt.Enable(ctx, extID)
 
@@ -571,6 +577,7 @@ func TestEnable_RollsBackCommittedStateOnModuleEnablementFailure(t *testing.T) {
 
 	rt, container, _ := setupEnableTestRuntime(t, ctx, extID, fakeRT)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	originalStore := container.EnablementStore
 	flakyStore := &flakyStateStore{

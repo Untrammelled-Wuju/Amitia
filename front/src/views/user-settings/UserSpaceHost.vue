@@ -73,6 +73,7 @@ const settingsViews: Record<string, Component> = {
   "prompt-trace": defineAsyncComponent(() => import("@/views/logs/PromptTraceView.vue")),
   about: defineAsyncComponent(() => import("@/views/settings/AboutPanel.vue")),
   theme: defineAsyncComponent(() => import("@/views/settings/ThemeSettingsView.vue")),
+  "ui-providers": defineAsyncComponent(() => import("@/views/settings/UIProviderSettingsView.vue")),
 };
 
 const accountViews: Record<string, Component> = {

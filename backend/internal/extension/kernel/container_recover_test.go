@@ -82,6 +82,7 @@ func TestRecover_TypedContributionsRestored(t *testing.T) {
 	extID := "com.amitia.test/recover-typed"
 	container, fakeRT := setupRecoverTestContainer(t, ctx, extID)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	toolDef := map[string]any{
 		"toolId":      "recover-test-tool",
@@ -173,6 +174,7 @@ func TestRecover_MarksRequiresRecoveryOnFailure(t *testing.T) {
 	extID := "com.amitia.test/recover-fail"
 	container, fakeRT := setupRecoverTestContainer(t, ctx, extID)
 	defer container.Close()
+	container.PluginActivation.SetResident(extID, true)
 
 	fakeRT.SetStartErr(runtime_supervisor.ErrFakeStart)
 

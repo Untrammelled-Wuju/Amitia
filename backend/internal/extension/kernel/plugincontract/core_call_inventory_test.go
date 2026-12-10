@@ -92,8 +92,8 @@ func TestCoreCallInventoryCoversEveryBusinessDomain(t *testing.T) {
 	if inventory.Routes != len(routes) {
 		t.Fatalf("inventory routes=%d, snapshot routes=%d", inventory.Routes, len(routes))
 	}
-	if inventory.Routes != 1201 {
-		t.Fatalf("route surface drifted: %d routes, baseline pins 1201", inventory.Routes)
+	if inventory.Routes != 1199 {
+		t.Fatalf("route surface drifted: %d routes, baseline pins 1199", inventory.Routes)
 	}
 	if inventory.Unmapped != 0 {
 		for _, row := range inventory.UnmappedRoutes {

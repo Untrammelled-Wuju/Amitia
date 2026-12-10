@@ -43,6 +43,8 @@ type Runtime struct {
 	Probe                     *server.ProbeService
 	DeviceReg                 *host_registry.Registry
 	LocalHandler              *agent.LocalHandler
+	LocalSpaceID              string
+	CrossDevice               *CrossDeviceGate
 	PendingInvocations        *capability.PendingInvocationManager
 	PendingTasks              *task_runtime.PendingTaskManager
 	sessions                  *deviceruntime.Service
@@ -128,6 +130,18 @@ func NewCloudRuntimeWithHubAndSessions(
 		return err
 	})
 	rt.Coordination.SetAuthorityBarrier(rt.fenceRemoteAuthority)
+	ackJournal, err := coordination.NewAckStageJournal(context.Background(), db, "cross-device")
+	if err != nil {
+		return nil, err
+	}
+	gate, err := NewCrossDeviceGate(rt, ackJournal)
+	if err != nil {
+		return nil, err
+	}
+	rt.CrossDevice = gate
+	rt.Handler.AddOnReady(func(_ runtimeidentity.SpaceID, device runtimeidentity.DeviceID) {
+		gate.ResumeDevice(device.String())
+	})
 	rt.Handler.AddOnReady(func(space runtimeidentity.SpaceID, device runtimeidentity.DeviceID) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -406,6 +420,9 @@ func (rt *Runtime) InvokeDeviceHandlerWithRuntimeType(
 		}
 	}
 	invocationID := uuid.NewString()
+	if runtimeType == capability.RuntimeType(coordination.CrossDeviceRuntimeType) {
+		invocationID = crossDeviceInvocationID(ctx, invocationID)
+	}
 	if authorityCall != "" {
 		invocationID = authorityCall
 	}

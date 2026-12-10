@@ -216,6 +216,7 @@ func (d *InvocationDispatcher) Dispatch(ctx context.Context, handlerType Handler
 			Duration:     time.Since(invocation.StartedAt),
 		}
 	case <-cancelSignal.Done():
+		drainInvocation(done)
 		now := time.Now().UTC()
 		invocation.FinishedAt = &now
 		invocation.Status = InvocationStatusCancelled
@@ -227,16 +228,29 @@ func (d *InvocationDispatcher) Dispatch(ctx context.Context, handlerType Handler
 			Duration:     time.Since(invocation.StartedAt),
 		}
 	case <-timeoutpolicy.After(timeout):
+		cancelSignal.Abort("timeout")
+		drainInvocation(done)
 		now := time.Now().UTC()
 		invocation.FinishedAt = &now
 		invocation.Status = InvocationStatusTimedOut
-		cancelSignal.Abort("timeout")
 		return InvocationResult{
 			InvocationID: invocationID,
 			Status:       InvocationStatusTimedOut,
 			Error:        "invocation timed out",
 			Duration:     timeout,
 		}
+	}
+}
+
+// invocationDrainGrace bounds how long a cancelled/timed-out dispatch waits
+// for the handler goroutine to unwind before returning, so a stuck handler
+// cannot leak the caller indefinitely.
+var invocationDrainGrace = 5 * time.Second
+
+func drainInvocation(done <-chan struct{}) {
+	select {
+	case <-done:
+	case <-time.After(invocationDrainGrace):
 	}
 }
 

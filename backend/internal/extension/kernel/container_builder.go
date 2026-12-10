@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -84,6 +85,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/workflow"
 	"github.com/u-ai/backend/internal/extension/mcpruntime"
 	"github.com/u-ai/backend/internal/gamehost"
+	"github.com/u-ai/backend/internal/gamehost/hostapi"
 	"github.com/u-ai/backend/internal/gamehost/integration/service_definition"
 	"github.com/u-ai/backend/internal/gamehost/upgrade"
 	"github.com/u-ai/backend/internal/imagegen"
@@ -152,6 +154,9 @@ type ContainerBuilder struct {
 	runtimePolicy                runtimeprofile.Policy
 	runtimeIdentity              runtimeidentity.Identity
 	kernelRuntime                *Runtime
+	releaseSigningKeys           []acquisition.SigningKey
+	releaseRegistryErr           error
+	releaseStorePath             string
 
 	mcpRepository          *mcp.Repository
 	mcpRuntimeConnectPort  acquisition.MCPRuntimeConnectPort
@@ -515,6 +520,57 @@ func (b *ContainerBuilder) WithMCPRepository(repo *mcp.Repository) *ContainerBui
 	return b
 }
 
+// WithReleaseSigningKeys configures the trusted signing keys owned by the
+// plugin kernel. Signing key material must be provisioned by the host; the
+// builder never generates ad-hoc trust roots. When no keys are configured the
+// container runs without a release authority and publication fails closed.
+func (b *ContainerBuilder) WithReleaseSigningKeys(keys []acquisition.SigningKey) *ContainerBuilder {
+	b.releaseSigningKeys = append([]acquisition.SigningKey(nil), keys...)
+	return b
+}
+
+// WithReleasePersistencePath enables durable release records at the given file
+// path. Existing records are rebound to the configured trusted keys on startup;
+// a snapshot without trusted keys fails the build instead of being ignored.
+func (b *ContainerBuilder) WithReleasePersistencePath(path string) *ContainerBuilder {
+	b.releaseStorePath = strings.TrimSpace(path)
+	return b
+}
+
+func (b *ContainerBuilder) restoreReleaseRecords(ctx context.Context, registry *acquisition.ReleaseRegistry) error {
+	if strings.TrimSpace(b.releaseStorePath) == "" {
+		return nil
+	}
+	store := NewReleaseFileStore(b.releaseStorePath)
+	snapshot, err := store.Load(ctx)
+	if err != nil {
+		if errors.Is(err, acquisition.ErrNoReleaseSnapshot) {
+			return nil
+		}
+		return fmt.Errorf("kernel: load release records: %w", err)
+	}
+	if registry == nil {
+		return fmt.Errorf("kernel: release records exist but no trusted signing keys are configured: %s", b.releaseStorePath)
+	}
+	registry.SetPersistence(store)
+	if err := registry.Restore(snapshot); err != nil {
+		return fmt.Errorf("kernel: restore release records: %w", err)
+	}
+	return nil
+}
+
+func (b *ContainerBuilder) buildReleaseRegistry() *acquisition.ReleaseRegistry {
+	if len(b.releaseSigningKeys) == 0 {
+		return nil
+	}
+	registry, err := acquisition.NewReleaseRegistry(b.releaseSigningKeys)
+	if err != nil {
+		b.releaseRegistryErr = err
+		return nil
+	}
+	return registry
+}
+
 func (b *ContainerBuilder) WithMCPRuntimeConnectPort(port acquisition.MCPRuntimeConnectPort) *ContainerBuilder {
 	b.mcpRuntimeConnectPort = port
 	return b
@@ -547,6 +603,13 @@ func (b *ContainerBuilder) WithTaskOwnershipBinding(binding *task_runtime.OwnedR
 }
 
 func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
+	releaseRegistry := b.buildReleaseRegistry()
+	if b.releaseRegistryErr != nil {
+		return nil, fmt.Errorf("kernel: configure release signing keys: %w", b.releaseRegistryErr)
+	}
+	if err := b.restoreReleaseRecords(ctx, releaseRegistry); err != nil {
+		return nil, err
+	}
 	nodeResolver := b.nodeEnvironmentResolver
 	if nodeResolver == nil {
 		nodeResolver = script_host.UnavailableNodeResolver()
@@ -634,6 +697,11 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	trustedFactory := trusted_service.NewTrustedServiceFactory(trustedSupervisor, defProvider, b.extRoot)
 	if err := supervisor.RegisterFactory(trustedFactory); err != nil {
 		log.Printf("[original-error] %v", err)
+	}
+
+	pluginActivation, err := newPluginActivationCoordinator(ctx, instRepo, moduleRepo, supervisor, defaultPluginSweepInterval)
+	if err != nil {
+		return nil, err
 	}
 
 	contribRegistry := contribution.NewContributionRegistry()
@@ -984,6 +1052,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	runtimeCapAdapter := execution.NewRuntimeCapabilityAdapter(execution.DefaultRuntimeCapabilities)
 	platformIsoAdapter := execution.NewPlatformIsolationAdapter(platformProcessMgr.IsolationReport)
 	resourceLimitResolver := execution.NewDefaultResourceLimitResolver(runtimeCapAdapter, platformIsoAdapter)
+	resourceLimitResolver.SetHostLimitsProvider(hostLimitsFromSupervisor{supervisor: supervisor})
 	executionKernel.ResourceQuotaCtrl = execution.NewResourceQuotaController(resourceLimitResolver)
 
 	executionKernel.ToolResolver = func(ctx context.Context, toolID string) (capability.ToolDefinition, error) {
@@ -1058,9 +1127,6 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		taskRuntimeService = task_runtime.NewTaskRuntimeService(taskRepo, taskCfg)
 		taskHandler = task_runtime.NewTaskRuntimeHandler(taskRuntimeService)
 	}
-
-	taskSupervisorAdapter := task_runtime.NewSupervisorAdapter(taskRuntimeService)
-	_ = taskSupervisorAdapter
 
 	scheduleRepo := sqlite.NewScheduleRepository(db)
 	var scheduleSvc *schedule.ScheduleService
@@ -1178,7 +1244,20 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	jsFactory := javascript_main.NewRuntimeFactory()
 	eventDeliveryAdapter := javascript_main.NewEventDeliveryAdapter(jsFactory)
 	if eventBridge != nil {
-		eventBridge.SetDeliveryCallback(eventDeliveryAdapter.HandleDelivery)
+		deliveryCallback := event.RuntimeDeliveryCallback(eventDeliveryAdapter.HandleDelivery)
+		if pluginActivation != nil {
+			deliveryCallback = event.NewDeliveryActivationInterceptor(deliveryCallback, func(ctx context.Context, extensionID string, trigger event.ActivationTrigger) error {
+				kind, ok := kernelActivationTrigger(trigger)
+				if !ok {
+					return fmt.Errorf("kernel: unknown activation trigger %q", trigger)
+				}
+				if _, err := pluginActivation.EnsureActivated(ctx, extensionID, kind); err != nil {
+					return err
+				}
+				return nil
+			}).HandleDelivery
+		}
+		eventBridge.SetDeliveryCallback(deliveryCallback)
 	}
 
 	if b.runtimePolicy.DurableEvents {
@@ -1429,27 +1508,29 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		Invoker:  kernelProviderRouterInvoker{invocationService: providerInvocationService, inner: kernelProviderInvoker},
 		Receipts: receiptStore,
 		Trust:    kernelProviderTrustResolver{registry: capabilityProviderRegistry},
-		HealthCheck: func(providerID string) bool {
-			if capabilityProviderRegistry == nil {
-				return true
-			}
-			instances := capabilityProviderRegistry.ListInstancesByProvider(capability.ParseProviderID(providerID))
-			if len(instances) == 0 {
-				return true
-			}
-			for _, inst := range instances {
-				if inst.Health == capability.HealthReady || inst.Health == capability.HealthDegraded {
-					return true
-				}
-			}
-			return false
-		},
+		// 真实健康来源：适配器探针 + RuntimeSupervisor.Probe（readiness/健康/
+		// 熔断/稳定 generation）+ 安装启用状态。注册记录只用于发现定义。
+		HostHealth: newKernelProviderRouterHealth(
+			supervisor,
+			capabilityProviderRegistry,
+			capability.NewRuntimeAdapterCatalogAdapter(adapterRegistry),
+			instRepo,
+		).Healthy,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kernel: build provider router: %w", err)
 	}
 	serviceFirstDispatcher := providerrouter.NewServiceFirstDispatcher(execution.NewRuntimeDispatchDelegate(executionKernel.Dispatcher), providerRouter)
 	executionKernel.Dispatcher.SetServiceFirstDispatcher(serviceFirstDispatcher)
+
+	businessCallerAdapter, err := providerrouter.NewBusinessCallerAdapter(
+		providerRouter,
+		kernelProviderDirectCaller{inner: kernelProviderInvoker},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("kernel: build provider business caller adapter: %w", err)
+	}
+	routedProviderInvoker := routedProviderInvokerBridge{adaptor: businessCallerAdapter}
 
 	pluginChannelProviders := delivery.NewPluginChannelProviderRegistry(capabilityProviderRegistry)
 	builtinChannelResolver := delivery.BuildBuiltinChannelResolver()
@@ -1562,6 +1643,8 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kernel: create installer registry: %w", err)
 	}
+	provisionedInstaller := acquisition.NewProvisionedInstaller(nil)
+	acquisitionInstallerRegistry.Register(acquisition.InstallProvisioned, provisionedInstaller)
 	acquisitionService, err := acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{
 		CapabilityService: capabilityService,
 		ProviderRegistry:  capabilityProviderRegistry,
@@ -1596,7 +1679,6 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	}
 	toolFacade := NewToolFacade(toolRegistry, executionKernel, DefaultToolFacadeConfig())
 	toolFacade.SetLocalDeviceID(b.runtimeIdentity.DeviceID)
-	toolFacade.SetAgentSkillCatalog(agentSkillCatalog)
 	agentSkillRuntime := NewAgentSkillRuntime(agentSkillCatalog, observabilityStore, b.extRoot)
 	toolFacade.SetAgentSkillRuntime(agentSkillRuntime)
 	toolFacade.SetCapabilityResolver(capabilityResolver)
@@ -1651,7 +1733,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		ExtensionRoot:               b.extRoot,
 		ScopeSnapshotStore:          host_api.NewSnapshotStoreAdapter(scopeStore),
 		SecretStore:                 nil,
-		ProviderInvoker:             kernelProviderInvoker,
+		ProviderInvoker:             routedProviderInvoker,
 		ModelGateway:                modelGatewayBridge,
 		ApprovalBroker:              approvalBroker,
 		ConversationCreator:         b.conversationCreator,
@@ -1936,8 +2018,6 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 
 	acquisitionService.SetExecution(acquisition.NewExecutionPort(execService))
 	acquisitionService.SetResumeRepo(resumeRepo)
-
-	runtimeState := NewRuntimeState()
 
 	uiHost = ui_contribution.NewUIHost()
 	uiProviderRegistry := ui_provider.NewRegistryWithBuiltins()
@@ -2264,6 +2344,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		AndroidNativeProvider:     b.androidNativeProvider,
 		EnablementService:         enablementService,
 		EnablementResolver:        enablementResolver,
+		PluginActivation:          pluginActivation,
 
 		ToolRegistry:           toolRegistry,
 		AdapterRegistry:        adapterRegistry,
@@ -2280,7 +2361,6 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		ToolFacade:             toolFacade,
 
 		ExecutionService: execService,
-		RuntimeState:     runtimeState,
 
 		HostCommandRegistry: hostCmdRegistry,
 
@@ -2384,6 +2464,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		ProviderExecutionResolver:   providerExecutionResolver,
 		ExtensionProviderReconciler: extensionProviderReconciler,
 		ProviderInstanceReconciler:  providerInstanceReconciler,
+		PromotedProviderRegistrar:   capability.NewPromotedProviderRegistrar(providerLifecycle, capabilityProviderRegistry),
 		CapabilityService:           capabilityService,
 
 		BuiltinCatalog:         builtinCatalog,
@@ -2402,7 +2483,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 
 		EventBridgePublisher: eventBridgePublisher,
 
-		ToolExecutor: toolFacade.AsToolExecutor(),
+		ToolExecutor:   toolFacade.AsToolExecutor(),
 		ProviderRouter: providerRouter,
 		RouteCache: routecache.New(func() (plugincontract.ServiceGraphResolution, error) {
 			if pluginServices == nil {
@@ -2414,16 +2495,13 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 			unit, _ := retrievalcutover.NewUnit(retrievalcutover.DefaultThresholds())
 			return unit
 		}(),
-		EnablementMetadata:  enablement.NewMetadataIndex(),
-		ScopedEventRegistry: event.NewScopedRegistry(),
-		ResourceGovernor:    resource.NewGovernor(),
-		CreationChain:       acquisition.NewCreationChain(),
-		CandidateCatalog:    acquisition.NewCandidateCatalog(),
-		ReplayRegistry:      acquisition.NewReplayRegistry(),
-		ReleaseRegistry: func() *acquisition.ReleaseRegistry {
-			reg, _ := acquisition.NewReleaseRegistry(nil)
-			return reg
-		}(),
+		EnablementMetadata:     enablement.NewMetadataIndex(),
+		ScopedEventRegistry:    event.NewScopedRegistry(),
+		ResourceGovernor:       resource.NewGovernor(),
+		CreationChain:          acquisition.NewCreationChain(),
+		CandidateCatalog:       acquisition.NewCandidateCatalog(),
+		ReleaseRegistry:        releaseRegistry,
+		AcquisitionProvisioner: provisionedInstaller,
 	}
 	agentSkillRuntime.BindContainer(container)
 
@@ -2444,6 +2522,8 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	}
 	container.PluginBroker = NewPluginBroker(container)
 	supervisor.SetCrashObserver(container.PluginBroker)
+	// Provider 失效/恢复经真实探测后增量同步到能力注册表，避免用注册记录当健康。
+	supervisor.SetHealthObserver(kernelProviderHealthObserver{reconciler: extensionProviderReconciler})
 	if err := registerPluginBrokerRoutes(hostAPIGateway, container.PluginBroker); err != nil {
 		return nil, fmt.Errorf("kernel: register plugin broker routes: %w", err)
 	}
@@ -2517,6 +2597,16 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		if gameHost.AgentBridge != nil {
 			if err := adapterRegistry.RegisterAdapter(capability.RuntimeTypeGameHost, gameHost.AgentBridge); err != nil {
 				return nil, fmt.Errorf("kernel: register game host runtime adapter: %w", err)
+			}
+		}
+		if gameHost.ResourceViewer != nil {
+			if err := registerGameHostResourcePolicyRoutes(hostAPIGateway, gameHost.ResourceViewer); err != nil {
+				return nil, fmt.Errorf("kernel: register gamehost resource policy route: %w", err)
+			}
+			if gameHost.HostAPIAdapter != nil && gameHost.HostHandlerRegistry != nil {
+				if err := hostapi.RegisterHostAPIMethods(gameHost.HostAPIAdapter, gameHost.HostHandlerRegistry, []host_api.Method{host_api.MethodRuntimeResourcePolicy}); err != nil {
+					return nil, fmt.Errorf("kernel: register gamehost resource policy RPC handler: %w", err)
+				}
 			}
 		}
 	}
@@ -2994,6 +3084,55 @@ func (i kernelProviderRouterInvoker) Invoke(ctx context.Context, req providerrou
 	return providerrouter.InvokeResult{Output: response.Result}, nil
 }
 
+// kernelProviderDirectCaller 把内核 ProviderInvoker 暴露为路由适配器的直连叶子：
+// 只执行内部方法，绝不回到 BusinessCallerAdapter，从接线层排除 adapter 自身递归。
+type kernelProviderDirectCaller struct {
+	inner *KernelProviderInvoker
+}
+
+func (c kernelProviderDirectCaller) InvokeDirect(ctx context.Context, req providerrouter.BusinessCallerRequest) (providerrouter.BusinessCallerResponse, error) {
+	if c.inner == nil {
+		return providerrouter.BusinessCallerResponse{}, fmt.Errorf("kernel: provider invoker is not configured")
+	}
+	response, err := c.inner.Invoke(ctx, ProviderInvokeRequest{
+		Target:  req.Target,
+		Action:  req.Action,
+		Payload: req.Payload,
+	})
+	if err != nil {
+		return providerrouter.BusinessCallerResponse{}, err
+	}
+	return providerrouter.BusinessCallerResponse{
+		Success: response.Success,
+		Result:  response.Result,
+	}, nil
+}
+
+// routedProviderInvokerBridge 实现 host_api.ProviderInvoker，把 host.provider.invoke
+// 的真实业务直接调用接入 ProviderRouter：可替代服务走路由并按 generation 切换，
+// 未声明服务仍由内核内部方法直接执行。
+type routedProviderInvokerBridge struct {
+	adaptor *providerrouter.BusinessCallerAdapter
+}
+
+func (b routedProviderInvokerBridge) Invoke(ctx context.Context, req ProviderInvokeRequest) (ProviderInvokeResponse, error) {
+	if b.adaptor == nil {
+		return ProviderInvokeResponse{Success: false}, fmt.Errorf("kernel: provider business caller adapter is not configured")
+	}
+	response, err := b.adaptor.Invoke(ctx, providerrouter.BusinessCallerRequest{
+		Target:  req.Target,
+		Action:  req.Action,
+		Payload: req.Payload,
+	})
+	if err != nil {
+		return ProviderInvokeResponse{Success: false}, err
+	}
+	return ProviderInvokeResponse{
+		Success: response.Success,
+		Result:  response.Result,
+	}, nil
+}
+
 type kernelProviderTrustResolver struct {
 	registry *capability.ProviderRegistry
 }
@@ -3025,4 +3164,175 @@ func (r kernelProviderTrustResolver) TrustOf(providerID string) plugincontract.T
 		}
 	}
 	return plugincontract.TrustUntrusted
+}
+
+// kernelRuntimeHealthProber 是路由真实宿主健康门依赖的监督器能力；
+// *runtime_supervisor.DefaultSupervisor 满足它。
+type kernelRuntimeHealthProber interface {
+	Probe(ctx context.Context, defID runtime_supervisor.DefinitionID) runtime_supervisor.ProbeResult
+}
+
+// kernelProviderRouterHealth 把服务图中的 provider/module 坐标解析为能力定义，
+// 并以真实适配器健康、真实运行时探针（readiness/健康/熔断/稳定 generation）和
+// 安装/启用状态共同判定可用性。注册记录只用于发现定义，不作为健康证据。
+type kernelProviderRouterHealth struct {
+	supervisor kernelRuntimeHealthProber
+	registry   *capability.ProviderRegistry
+	prober     capability.RuntimeHealthProber
+	instRepo   domain.InstallationRepository
+}
+
+func newKernelProviderRouterHealth(
+	supervisor kernelRuntimeHealthProber,
+	registry *capability.ProviderRegistry,
+	prober capability.RuntimeHealthProber,
+	instRepo domain.InstallationRepository,
+) *kernelProviderRouterHealth {
+	return &kernelProviderRouterHealth{
+		supervisor: supervisor,
+		registry:   registry,
+		prober:     prober,
+		instRepo:   instRepo,
+	}
+}
+
+func (h *kernelProviderRouterHealth) Healthy(providerID string, module plugincontract.ModuleRef) bool {
+	if h == nil {
+		return true
+	}
+	pluginID := strings.TrimSpace(module.PluginID)
+	moduleID := strings.TrimSpace(module.ModuleID)
+	if h.registry != nil && pluginID != "" && moduleID != "" {
+		defs := h.registry.ListByExtension(pluginID)
+		matched := make([]capability.CapabilityProviderDefinition, 0, len(defs))
+		for _, def := range defs {
+			if def != nil && strings.TrimSpace(def.ModuleID) == moduleID {
+				matched = append(matched, *def)
+			}
+		}
+		if len(matched) > 0 {
+			return h.healthMatched(providerID, matched)
+		}
+	}
+	// 未映射到扩展能力定义的提供者（例如内置 core 服务占位）没有可验证证据，
+	// 保持既有可用性；扩展插件若缺失定义则由激活/对账链路负责修复。
+	return true
+}
+
+func (h *kernelProviderRouterHealth) healthMatched(providerID string, defs []capability.CapabilityProviderDefinition) bool {
+	ctx := context.Background()
+	anyHealthy := false
+	for _, def := range defs {
+		if !h.installedEnabled(def.ExtensionID) {
+			continue
+		}
+		if h.prober != nil {
+			status, ok := h.prober.ProbeRuntimeHealth(ctx, def.Runtime)
+			if !ok || (status != capability.HealthReady && status != capability.HealthDegraded) {
+				continue
+			}
+		}
+		if h.supervisor != nil {
+			hasSupervisorInstance := false
+			supervisorHealthy := false
+			for _, defID := range kernelSupervisorDefinitionIDs(def) {
+				result := h.supervisor.Probe(ctx, defID)
+				if result.Probed == 0 {
+					continue
+				}
+				hasSupervisorInstance = true
+				if result.Healthy {
+					supervisorHealthy = true
+					break
+				}
+			}
+			if hasSupervisorInstance && !supervisorHealthy {
+				continue
+			}
+		}
+		anyHealthy = true
+		break
+	}
+	return anyHealthy
+}
+
+func (h *kernelProviderRouterHealth) installedEnabled(extensionID string) bool {
+	extensionID = strings.TrimSpace(extensionID)
+	if extensionID == "" || h.instRepo == nil {
+		return true
+	}
+	inst, err := h.instRepo.GetInstallation(context.Background(), domain.ExtensionID(extensionID))
+	if err != nil {
+		return false
+	}
+	return inst.InstallationState == domain.InstallationStateInstalled && inst.EnablementState == domain.EnablementEnabled
+}
+
+// kernelSupervisorDefinitionIDs 把能力层运行时类型映射回清单运行时类型，得到
+// RuntimeSupervisor 真正使用的运行定义 ID。javascript/plugin_js 共享
+// javascript 宿主；trusted_service/plugin_service 共享 service 宿主。
+func kernelSupervisorDefinitionIDs(def capability.CapabilityProviderDefinition) []runtime_supervisor.DefinitionID {
+	extensionID := strings.TrimSpace(def.ExtensionID)
+	moduleID := strings.TrimSpace(def.ModuleID)
+	if extensionID == "" || moduleID == "" {
+		return nil
+	}
+	var types []domain.RuntimeType
+	switch def.Runtime.RuntimeType {
+	case capability.RuntimeTypeJavaScript, capability.RuntimeTypePluginJS:
+		types = append(types, domain.RuntimeTypeJavaScript)
+	case capability.RuntimeTypeWASM:
+		types = append(types, domain.RuntimeTypeWASM)
+	case capability.RuntimeTypeTrustedService, capability.RuntimeTypePluginService:
+		types = append(types, domain.RuntimeTypeService)
+	default:
+		return nil
+	}
+	ids := make([]runtime_supervisor.DefinitionID, 0, len(types))
+	for _, runtimeType := range types {
+		ids = append(ids, runtime_supervisor.BuildRuntimeDefinitionID(extensionID, moduleID, runtimeType))
+	}
+	return ids
+}
+
+// kernelProviderHealthObserver 把真实探测结果增量同步到匹配扩展/模块的能力实例，
+// 不重建定义、不影响其他 provider。
+type kernelProviderHealthObserver struct {
+	reconciler *capability.ExtensionProviderReconciler
+}
+
+func (o kernelProviderHealthObserver) RuntimeProbed(_ context.Context, result runtime_supervisor.ProbeResult) error {
+	if o.reconciler == nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(result.Instances))
+	for _, instance := range result.Instances {
+		extensionID := strings.TrimSpace(instance.ExtensionID)
+		moduleID := strings.TrimSpace(instance.ModuleID)
+		if extensionID == "" || moduleID == "" {
+			continue
+		}
+		key := extensionID + "\x1f" + moduleID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if err := o.reconciler.ReconcileRuntimeHealth(extensionID, moduleID, kernelCapabilityHealthStatus(instance.Health)); err != nil {
+			return fmt.Errorf("kernel: sync probed provider health for %s/%s: %w", extensionID, moduleID, err)
+		}
+	}
+	return nil
+}
+
+func kernelCapabilityHealthStatus(status runtime_supervisor.HealthStatus) capability.HealthStatus {
+	switch status {
+	case runtime_supervisor.HealthHealthy:
+		return capability.HealthReady
+	case runtime_supervisor.HealthDegraded:
+		return capability.HealthDegraded
+	case runtime_supervisor.HealthUnhealthy:
+		return capability.HealthUnhealthy
+	default:
+		return capability.HealthUnknown
+	}
 }

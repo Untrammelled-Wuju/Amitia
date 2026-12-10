@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 )
@@ -49,6 +50,9 @@ func (c AgentContext) Names() []string {
 type AgentContextBuilder struct {
 	exposure *capability.ToolExposureManager
 	budget   int
+	// legacyFallbacks counts selector-free builds that returned the fail-safe
+	// empty tool list instead of injecting the whole registry.
+	legacyFallbacks atomic.Int64
 }
 
 func NewAgentContextBuilder(exposure *capability.ToolExposureManager) (*AgentContextBuilder, error) {
@@ -56,6 +60,13 @@ func NewAgentContextBuilder(exposure *capability.ToolExposureManager) (*AgentCon
 		return nil, fmt.Errorf("%w: exposure manager is required", ErrAgentContextInvalid)
 	}
 	return &AgentContextBuilder{exposure: exposure, budget: capability.DefaultSchemaTokenBudget}, nil
+}
+
+func (b *AgentContextBuilder) LegacyFallbacks() int64 {
+	if b == nil {
+		return 0
+	}
+	return b.legacyFallbacks.Load()
 }
 
 func (b *AgentContextBuilder) WithTokenBudget(budget int) (*AgentContextBuilder, error) {
@@ -88,8 +99,8 @@ func (b *AgentContextBuilder) Build(ctx context.Context, request AgentContextReq
 	}
 
 	if b.exposure.TaskSelector() == nil {
-		views := b.exposure.GetModelTools(ctx, request.Session, budget)
-		return assemble(AgentContextLegacy, views, 0, 0, false, ""), nil
+		b.legacyFallbacks.Add(1)
+		return assemble(AgentContextLegacy, nil, 0, 0, false, ""), nil
 	}
 
 	if strings.TrimSpace(request.Query) == "" {

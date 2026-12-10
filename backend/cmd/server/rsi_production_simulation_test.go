@@ -16,6 +16,8 @@ import (
 	"github.com/u-ai/backend/internal/chat"
 	coreeval "github.com/u-ai/backend/internal/evaluation"
 	coreexec "github.com/u-ai/backend/internal/execution"
+	extensionkernel "github.com/u-ai/backend/internal/extension/kernel"
+	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/interaction"
 	"github.com/u-ai/backend/internal/migration"
 	promotioncore "github.com/u-ai/backend/internal/promotion/core"
@@ -38,6 +40,7 @@ func openTestRSIDB(t *testing.T, dbPath string) *gorm.DB {
 
 func newTestRSIRouter(db *gorm.DB) (*gin.Engine, *rsiOrchestrator) {
 	gin.SetMode(gin.TestMode)
+	container := &extensionkernel.Container{CapabilityProviders: capability.NewProviderRegistry()}
 	orch := newRSIOrchestrator(
 		db,
 		interaction.NewReflectionService(),
@@ -48,8 +51,11 @@ func newTestRSIRouter(db *gorm.DB) (*gin.Engine, *rsiOrchestrator) {
 		chat.NewMutationJournal(),
 		coreexec.NewExecutionService(),
 		workspace.NewService(nil, nil),
-		nil,
+		container,
 	)
+	if err := orch.WireRuntimeConsumers(); err != nil {
+		panic(err)
+	}
 	engine := gin.New()
 	api := engine.Group("/api")
 	registerRSISimulationRoutes(api, &AppServices{RSIRuntime: orch})
@@ -269,9 +275,9 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 	}
 
 	code, chatReject := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", RSISelfControlRequest{
-		Utterance: "能否把 theme_mode 改成 light？",
-		Key:       "theme_mode",
-		Value:     "light",
+		Utterance: "能否把 rsi.auto_evolve 改成 true？",
+		Key:       "rsi.auto_evolve",
+		Value:     "true",
 		Explicit:  true,
 		Source:    "direct_user",
 	})
@@ -280,9 +286,9 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 	}
 
 	code, questionReject := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", RSISelfControlRequest{
-		Utterance: "能否修改界面改样式让 theme_mode 变成 light？",
-		Key:       "theme_mode",
-		Value:     "light",
+		Utterance: "能否修改界面改样式让 rsi.auto_evolve 变成 true？",
+		Key:       "rsi.auto_evolve",
+		Value:     "true",
 		Explicit:  true,
 		Source:    "direct_user",
 	})
@@ -291,9 +297,9 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 	}
 
 	code, quotedReject := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", RSISelfControlRequest{
-		Utterance: "请修改界面改样式为 dark",
-		Key:       "theme_mode",
-		Value:     "dark",
+		Utterance: "请修改界面改样式，把 rsi.auto_evolve 修改为 true",
+		Key:       "rsi.auto_evolve",
+		Value:     "true",
 		Explicit:  true,
 		Source:    "quoted_text",
 		Confirmed: true,
@@ -303,9 +309,9 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 	}
 
 	code, confirmReject := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", RSISelfControlRequest{
-		Utterance: "请修改界面改样式，把 theme_mode 修改为 light",
-		Key:       "theme_mode",
-		Value:     "light",
+		Utterance: "请开启设置 rsi.auto_evolve=true",
+		Key:       "rsi.auto_evolve",
+		Value:     "true",
 		Explicit:  true,
 		Source:    "direct_user",
 		Confirmed: false,
@@ -315,9 +321,9 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 	}
 
 	code, selfOK := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/execute", RSISelfControlRequest{
-		Utterance: "请修改界面改样式，把 theme_mode 修改为 light",
-		Key:       "theme_mode",
-		Value:     "light",
+		Utterance: "请开启设置 rsi.auto_evolve=true",
+		Key:       "rsi.auto_evolve",
+		Value:     "true",
 		Explicit:  true,
 		Source:    "direct_user",
 		Confirmed: true,
@@ -328,22 +334,23 @@ func TestRSIExhaustiveProductionSimulation(t *testing.T) {
 	recordMap := selfOK["record"].(map[string]any)
 	snapID := recordMap["snapshotId"].(string)
 
-	code, inspected := doRSIJSON(t, router, http.MethodGet, "/api/rsi/self-control/inspect?key=theme_mode", nil)
+	code, inspected := doRSIJSON(t, router, http.MethodGet, "/api/rsi/self-control/inspect?key=rsi.auto_evolve", nil)
 	if code != http.StatusOK {
 		t.Fatalf("inspect failed: %v", inspected)
 	}
 	settingsArr := inspected["settings"].([]any)
-	if settingsArr[0].(map[string]any)["value"] != "light" {
-		t.Fatalf("expected theme_mode persisted as light, got %v", settingsArr[0])
+	if settingsArr[0].(map[string]any)["value"] != "true" {
+		t.Fatalf("expected rsi.auto_evolve persisted as true, got %v", settingsArr[0])
 	}
 
 	code, undoResp := doRSIJSON(t, router, http.MethodPost, "/api/rsi/self-control/undo", RSISelfUndoRequest{SnapshotID: snapID})
 	if code != http.StatusOK {
 		t.Fatalf("undo failed: %d %v", code, undoResp)
 	}
-	code, afterUndo := doRSIJSON(t, router, http.MethodGet, "/api/rsi/self-control/inspect?key=theme_mode", nil)
-	if afterUndo["settings"].([]any)[0].(map[string]any)["value"] != "" {
-		t.Fatalf("expected theme_mode reverted to empty, got %v", afterUndo)
+	code, afterUndo := doRSIJSON(t, router, http.MethodGet, "/api/rsi/self-control/inspect?key=rsi.auto_evolve", nil)
+	undoView := afterUndo["settings"].([]any)[0].(map[string]any)
+	if undoView["value"] != "" || undoView["consumerState"] != "false" {
+		t.Fatalf("expected rsi.auto_evolve reverted to empty with consumer disabled, got %v", afterUndo)
 	}
 
 	code, capOK := doRSIJSON(t, router, http.MethodPost, "/api/rsi/capability/acquire", RSIAcquireCapabilityRequest{

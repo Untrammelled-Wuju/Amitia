@@ -16,6 +16,7 @@ func TestRecoverRestoresDeviceProviderInstances(t *testing.T) {
 			extID := domain.ExtensionID("com.amitia.test/recover-provider")
 			container, fake := setupRecoverTestContainer(t, ctx, string(extID))
 			defer container.Close()
+			container.PluginActivation.SetResident(string(extID), true)
 			module := domain.ModuleDefinition{
 				ID: "main", ExtensionID: extID, Type: domain.ModuleTypeService,
 				Name:                 domain.LocalizedText{Default: "Channel"},

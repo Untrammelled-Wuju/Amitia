@@ -9,6 +9,7 @@ import type { UIContributionSummary } from "@/stores/extensionUI";
 import { openExtensionPage, pollPageSessionStatus, closePageSession } from "@/api/extension";
 import { resolveHostEnvironment } from "@/composables/useHostEnvironment";
 import { resolvePluginSurface } from "@/ui-runtime/pluginSurfaceResolver";
+import { PluginPageResourceRegistry, subscribePluginPageEvent } from "@/ui-runtime/pluginPageLifecycle";
 import PluginPageFrame from "./PluginPageFrame.vue";
 import ExtensionLoadingOverlay from "./ExtensionLoadingOverlay.vue";
 import ClientModulePage from "./ClientModulePage.vue";
@@ -65,6 +66,22 @@ const pageSpec = ref<PageSpec | null>(null);
 const missingPermissions = ref<string[]>([]);
 const errorReason = ref<string>("");
 const diagnostics = ref<Record<string, unknown>>({});
+
+const resourceRegistry = new PluginPageResourceRegistry();
+let hostResourceSeq = 0;
+const hostResourceKey = `extension-page-host:${++hostResourceSeq}`;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollTimerRelease: (() => void) | null = null;
+let pageEventRelease: (() => void) | null = null;
+
+function bindPageEvents(key: string): void {
+  pageEventRelease?.();
+  pageEventRelease = key
+    ? subscribePluginPageEvent(key, () => {
+        void refreshPageStateLocally();
+      })
+    : null;
+}
 
 const extensionId = computed(() => String(route.query.extensionId ?? route.params.extensionId ?? ""));
 const pageId = computed(() => String(route.params.pageId ?? ""));
@@ -200,12 +217,19 @@ async function openPage() {
     if (result.sessionId) {
       const registryKey = `${extensionId.value}/${pageId.value}`;
       activePageKey = registryKey;
+      bindPageEvents(registryKey);
       uiStore.registerSession({
         contributionId: registryKey,
         sessionId: result.sessionId,
         createdAt: Date.now(),
         lastActivity: Date.now(),
       });
+      resourceRegistry.register(
+        registryKey,
+        "subscription",
+        `page-session:${result.sessionId}`,
+        () => closePageSession(result.sessionId),
+      );
     }
   } catch (e) {
     if (disposed || token !== pageRequestToken) return;
@@ -214,10 +238,44 @@ async function openPage() {
   }
 }
 
-let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let pageRequestToken = 0;
 let disposed = false;
 let activePageKey = "";
+
+function clearPollTimer(): void {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  pollTimerRelease?.();
+  pollTimerRelease = null;
+}
+
+function applyPageStatus(result: Awaited<ReturnType<typeof pollPageSessionStatus>>, token: number): void {
+  if (disposed || token !== pageRequestToken || !sessionId.value) return;
+  pageSessionGeneration.value = result.generation ?? pageSessionGeneration.value;
+  pageState.value = result.state as PageState;
+  pageSpec.value = (result.definition as PageSpec) ?? pageSpec.value;
+  missingPermissions.value = result.missingPermissions ?? [];
+  errorReason.value = result.reason ?? "";
+}
+
+function schedulePoll(token: number): void {
+  if (disposed || token !== pageRequestToken || !sessionId.value) return;
+  const key = activePageKey;
+  if (!key) return;
+  clearPollTimer();
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    void pollPageStatus(token);
+  }, 1000);
+  pollTimerRelease = resourceRegistry.register(key, "timer", `page-poll:${key}`, () => {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  });
+}
 
 async function pollPageStatus(token: number) {
   if (disposed || token !== pageRequestToken || !sessionId.value) return;
@@ -225,15 +283,11 @@ async function pollPageStatus(token: number) {
   try {
     const result = await pollPageSessionStatus(currentSessionId);
     if (disposed || token !== pageRequestToken || currentSessionId !== sessionId.value) return;
-    pageSessionGeneration.value = result.generation ?? pageSessionGeneration.value;
-    pageState.value = result.state as PageState;
-    pageSpec.value = (result.definition as PageSpec) ?? pageSpec.value;
-    missingPermissions.value = result.missingPermissions ?? [];
-    errorReason.value = result.reason ?? "";
+    applyPageStatus(result, token);
     if (result.state === "loading" || result.state === "runtime_starting") {
-      pollTimer = setTimeout(() => {
-        void pollPageStatus(token);
-      }, 1000);
+      schedulePoll(token);
+    } else {
+      clearPollTimer();
     }
   } catch (e) {
     if (disposed || token !== pageRequestToken) return;
@@ -242,26 +296,40 @@ async function pollPageStatus(token: number) {
   }
 }
 
+/** 局部事件刷新：只重读会话状态，不重建页面组件。 */
+async function refreshPageStateLocally() {
+  const token = pageRequestToken;
+  const currentSessionId = sessionId.value;
+  if (disposed || !currentSessionId) return;
+  try {
+    const result = await pollPageSessionStatus(currentSessionId);
+    if (disposed || token !== pageRequestToken || currentSessionId !== sessionId.value) return;
+    applyPageStatus(result, token);
+  } catch (e) {
+    if (disposed || token !== pageRequestToken) return;
+    pageState.value = "failed";
+    errorReason.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+function handleExtensionStateChanged() {
+  void refreshPageStateLocally();
+}
+
 async function closePage() {
   pageRequestToken += 1;
-  if (pollTimer) {
-    clearTimeout(pollTimer);
-    pollTimer = null;
-  }
-  const currentSessionId = sessionId.value;
+  clearPollTimer();
+  bindPageEvents("");
   const registryKey = activePageKey;
   activePageKey = "";
-  if (!currentSessionId) return;
   sessionId.value = "";
   pageSessionGeneration.value = 0;
-  if (registryKey) {
-    uiStore.unregisterSession(registryKey);
+  if (!registryKey) return;
+  uiStore.unregisterSession(registryKey);
+  const report = await resourceRegistry.releasePage(registryKey);
+  for (const failure of report.failures) {
+    console.error("[original-error]", failure);
   }
-  try {
-    await closePageSession(currentSessionId);
-  } catch (error) {
-  console.error("[original-error]", error);
-}
 }
 
 function buildScopeSnapshot(): string {
@@ -287,17 +355,25 @@ async function goBack() {
 
 onMounted(() => {
   disposed = false;
+  window.addEventListener("amitia:extension-state-changed", handleExtensionStateChanged);
+  resourceRegistry.register(hostResourceKey, "listener", "extension-state-changed", () => {
+    window.removeEventListener("amitia:extension-state-changed", handleExtensionStateChanged);
+  });
   if (!uiStore.snapshot) void uiStore.refreshSnapshot();
   void openPage();
 });
 onBeforeUnmount(() => {
   disposed = true;
   pageRequestToken += 1;
-  if (pollTimer) {
-    clearTimeout(pollTimer);
-    pollTimer = null;
-  }
+  clearPollTimer();
   void closePage();
+  void resourceRegistry.releaseAll().then((reports) => {
+    for (const report of reports) {
+      for (const failure of report.failures) {
+        console.error("[original-error]", failure);
+      }
+    }
+  });
 });
 
 watch([extensionId, pageId], async () => {

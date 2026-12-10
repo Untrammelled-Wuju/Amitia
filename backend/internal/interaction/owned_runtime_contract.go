@@ -124,6 +124,7 @@ type OrchestrationResult struct {
 	Error         string                `json:"error,omitempty"`
 	Duration      time.Duration         `json:"duration"`
 	Events        []outbox.OutboxRecord `json:"events,omitempty"`
+	Extensions    map[string]any        `json:"extensions,omitempty"`
 }
 
 type RuntimeContextService struct {

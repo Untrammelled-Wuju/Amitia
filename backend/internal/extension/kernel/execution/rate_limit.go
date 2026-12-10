@@ -570,25 +570,3 @@ func dimsToStrings(dims []RateLimitDimension) []string {
 	}
 	return out
 }
-
-type RateLimitSnapshot struct {
-	Enabled            bool
-	BucketCount        int
-	Waiters            int
-	BucketsByDimension map[RateLimitDimension]int
-}
-
-func (r *RateLimiter) Snapshot() RateLimitSnapshot {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	snap := RateLimitSnapshot{
-		Enabled:            r.policy.Enabled,
-		BucketCount:        len(r.buckets),
-		Waiters:            r.waiters,
-		BucketsByDimension: make(map[RateLimitDimension]int),
-	}
-	for k := range r.buckets {
-		snap.BucketsByDimension[k.dim]++
-	}
-	return snap
-}

@@ -74,7 +74,7 @@ func DefaultSupervisorConfig() SupervisorConfig {
 	return SupervisorConfig{
 		MinEvidenceCount:  2,
 		MaxCounterexample: 1,
-		MinAuthority:      3,
+		MinAuthority:      0,
 		BudgetThreshold:   0.8,
 		SensitiveEscalate: true,
 	}

@@ -16,26 +16,6 @@ func (h *Handler) DebugPanel(c *gin.Context) {
 	util.SuccessResponse(c, data)
 }
 
-func (h *Handler) DebugCircuitBreakers(c *gin.Context) {
-	reports := mindruntime.DefaultCircuitBreakerRegistry.AllHealthReports()
-	cbSnapshots := make([]mindruntime.CircuitBreakerSnapshot, 0)
-	for _, report := range reports {
-		if report.CircuitBreaker != nil {
-			cbSnapshots = append(cbSnapshots, mindruntime.CircuitBreakerSnapshot{
-				Name:        report.Name,
-				State:       string(report.CircuitBreaker.Status()),
-				Failures:    report.CircuitBreaker.Failures,
-				TotalCalls:  report.CircuitBreaker.TotalCalls,
-				LastFailure: report.CircuitBreaker.LastFailure,
-			})
-		}
-	}
-	util.SuccessResponse(c, map[string]interface{}{
-		"circuitBreakers": cbSnapshots,
-		"count":           len(cbSnapshots),
-	})
-}
-
 func (h *Handler) DebugConsistency(c *gin.Context) {
 	if h.reconciliation == nil {
 		util.ErrorResponse(c, 503, "reconciliation engine not initialized", nil)

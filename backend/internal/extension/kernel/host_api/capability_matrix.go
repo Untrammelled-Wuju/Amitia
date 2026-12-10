@@ -88,6 +88,12 @@ var CapabilityMatrix = []CapabilityEntry{
 		Reason:     "Existing Gateway 已注册；G12 #30-#32 直接复用",
 	},
 	{
+		Name:       "Runtime Resource Policy",
+		Route:      string(MethodRuntimeResourcePolicy),
+		Resolution: ResolutionNewMinimal,
+		Reason:     "GameHost ResourcePolicyViewer.BuildView 的限额与实测使用量经独立只读 Host API 暴露，不新建第二套资源视图",
+	},
+	{
 		Name:       "Runtime Snapshot",
 		Route:      string(MethodRuntimeSnapshot),
 		Resolution: ResolutionNewMinimal,
@@ -248,7 +254,7 @@ func AllRegisteredMethods() []string {
 		// Data
 		string(MethodCharacterRead), string(MethodCharacterList), string(MethodConversationList), string(MethodConversationRead), string(MethodConversationSearch), string(MethodConversationTurns), string(MethodConversationScope), string(MethodMemoryQuery),
 		// Provider / Tool / Runtime / mediated network
-		string(MethodProviderInvoke), string(MethodToolExecute), string(MethodPluginPreview), string(MethodPluginInstall), string(MethodPluginUninstall), string(MethodPluginList), string(MethodRuntimeHealth), string(MethodNetworkRequest),
+		string(MethodProviderInvoke), string(MethodToolExecute), string(MethodPluginPreview), string(MethodPluginInstall), string(MethodPluginUninstall), string(MethodPluginList), string(MethodRuntimeHealth), string(MethodRuntimeResourcePolicy), string(MethodRuntimeSnapshot), string(MethodNetworkRequest),
 		string(MethodWorkspaceRead), string(MethodWorkspaceWrite),
 		string(MethodImportExecute),
 		string(MethodStorageCleanup), string(MethodStorageBackup), string(MethodStorageRestore),
