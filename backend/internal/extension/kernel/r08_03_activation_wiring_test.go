@@ -11,6 +11,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/enablement"
 	"github.com/u-ai/backend/internal/extension/kernel/event"
+	"github.com/u-ai/backend/internal/extension/kernel/extension_page_host"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 )
 
@@ -281,4 +282,53 @@ func TestR08KernelActivationTriggerMapping(t *testing.T) {
 	if _, ok := kernelActivationTrigger(event.ActivationTrigger("bogus")); ok {
 		t.Fatal("unknown trigger must not map")
 	}
+}
+
+func TestR08KernelPageOpenTriggersOnDemandActivation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	fakeRT := runtime_supervisor.NewFakeRuntime()
+	rt, container := newR08WiringRuntime(t, ctx, fakeRT)
+	defer container.Close()
+
+	extID := "com.amitia.test/page-open"
+	setupR08WiringExtension(t, ctx, container, extID, domain.RuntimeTypeGo)
+	if err := rt.Enable(ctx, extID); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+	if stats := r08SupervisorStats(container); stats.Instances != 0 || fakeRT.StartCount() != 0 {
+		t.Fatalf("enabled plugin must stay cold before page open: %+v starts=%d", stats, fakeRT.StartCount())
+	}
+
+	def := extension_page_host.NewExtensionPageDefinition(extension_page_host.PageRegistrationInput{
+		PageID:          "page",
+		ExtensionID:     extension_page_host.ExtensionID(extID),
+		ModuleID:        "main",
+		ContributionID:  "page",
+		Generation:      7,
+		ContractVersion: 1,
+		EntryKind:       extension_page_host.PageKindWeb,
+		EntryPath:       "index.html",
+		Title:           extension_page_host.LocalizedText{Default: "Page"},
+		Description:     extension_page_host.LocalizedText{Default: "Page"},
+	})
+	if err := container.PageHost.RegisterPage(ctx, def); err != nil {
+		t.Fatalf("RegisterPage: %v", err)
+	}
+	result, err := container.PageHost.OpenPage(ctx, extension_page_host.OpenPageRequest{
+		ExtensionID: extension_page_host.ExtensionID(extID),
+		PageID:      "page",
+	})
+	if err != nil {
+		t.Fatalf("OpenPage: %v", err)
+	}
+	if result.SessionID == "" {
+		t.Fatal("OpenPage did not create a session")
+	}
+	stats := r08SupervisorStats(container)
+	if stats.Instances != 1 || stats.Ready != 1 || fakeRT.StartCount() != 1 {
+		t.Fatalf("page open did not activate host: %+v starts=%d", stats, fakeRT.StartCount())
+	}
+	r08WiringLog(t, "page_open instances=1 ready=1 starts=1")
 }

@@ -2952,3 +2952,89 @@ R10-03 残余②③收口：底模不变量守卫 + 真实包 id 命名空间统
 - 真实包 id 命名空间统一：perf 脚本与三个前端测试统一取 `manifest.plugin.id → （兼容旧版）manifest.extension.id → 文件名去版本`；关键发现 plugin/ 有 168 个旧 manifest 只有 extension.id（斜杠形权威 id），若只读 plugin.id 会把同名包分裂成两个 id——新口径下三源去重后恒为 12 个唯一 id（旧版 4 个与新版本完全重合）。来源序保持 plugin/ 优先、fixture 补缺（避免字典序挤占低档位）；tier10 descriptors 仍 31。五档复跑全部 measured-real-metadata、blockedTiers=[]；vitest 3 files/28 tests 通过；web-perf-matrix EXIT=0；性能同量级（planMs 0.008–0.144ms、sliceMs≤0.021ms）。
 - 残余：静态白名单不覆盖运行时下载依赖/远程训练脚本/二进制产物；latest 选择仍为绝对路径字典序（既有行为未改）；id 命名空间仅统一 Web perf 三处，后端与其它端各自取 id 的现状保留；plugin.id 与 extension.id 若未来不一致需再定优先级。
 ```
+
+```text
+产品口径决策记录（2026-12-10，主线自主决定）
+
+说明：本节只收敛「产品口径待决项」，不改动代码；每条先核对当前源码/台账事实再定，结论分「做 / 不做 / 以 X 为准」。标注「可覆盖」的条目给出推荐默认值，需真实用户偏好时可改。原有「产品口径待决」清单自本节入账起清零；文末「后续项」均属新需求的独立工单，不属未决。
+
+R01-01 pending_target 后台再解析 worker
+- 结论：不做独立后台 worker；以「再次观察/提交时顺带解析」为准（现状）。
+- 事实：ResolveGoalTarget 生产调用点仅 backend/cmd/server/rsi_orchestrator.go:1840（submitResolvedGoal 内，解析成功后 CAS 补全 pending_target/proposed 空目标）；调度 tick（rsi_evolution_scheduler.go:126）只做 ReconcileOrphanGoals（仅 proposed 且 target_kind/target_id 非空的孤儿目标，rsi_campaign_runner.go:1232-1245）与 StepCampaign，不扫描 pending_target；rsi_campaign_research_model.go:793 对未解析目标显式返回 ErrRSICampaignResearchTargetPending，不入队、不强推。
+- 理由：pending_target 的语义就是「等待下一次用户回合/工具回合带来新信息」的暂存态，由下一次 ingress 触发解析；额外起后台 worker 会在无新证据时重复解析并造成状态抖动，收益低。R01-01 完成条件已由 resolver+builtin 映射（skill:coding / strategy:memory.ranker / plugin:new-capability）满足。
+- 影响面：pending_target 目标在前端保持待解析展示（符合「未核实不提供动作」）；若某目标始终没有下一次回合，则停留 pending_target——属预期（无新信息不强推）。
+- 后续项（不属未决）：如需「挂起超时提醒/超时转 no_candidate」，另立小卡，不在本卡。
+
+R01-02 无 ThreadID 目标能否经 rsi.goal.control 暂停/取消
+- 结论：做——放开为「无 continuity 目标走目标级控制」分支；有 continuity 的目标保持现有 continuity 门。推荐默认值，可覆盖。
+- 事实：handleRSIGoalControl 的 pause/resume/cancel 在 rsi_control_tool_runner.go:604-615 硬校验 threadID 非空且 goal.CharacterID 非空，否则报 "goal has no verified continuity and character binding"；其后的 action→continuity 状态映射、共享线程冲突检测、事件幂等都依赖 continuity。无 ThreadID 目标是 R01-02 之后的主路径（AddGoalEvidence(ThreadID) 可选，rsi_orchestrator.go:1846），而 rsi.goal.control 是聊天意图核验名单中唯一的 LLM 目标控制入口（owned_navigation_intent.go:29），故普通聊天说「暂停/取消刚才的进化」会对主路径目标确定性失败。campaign 级控制已存在（POST /api/rsi/campaigns/control → ControlCampaign，rsi_routes.go:374；Web rsi-api.ts:215、Flutter rsi_task_tray.dart:444-491），仅覆盖 UI 用户。
+- 理由：continuity 门承担的两件事——共享线程冲突检测、action→线程状态映射——对无 ThreadID 目标都不适用；而 controlGoalCampaigns（rsi_campaign_runner.go:1381-1418）自带逐 campaign 状态门，可直接复用。最小放开形态：threadID 为空时跳过 continuity 读取/事件幂等/共享线程段，保留 space 归属、expectedRevision CAS、目标状态机与 campaign 控制。
+- 影响面：仅 handleRSIGoalControl 的 pause/resume/cancel 分支；不动 continuity 状态机与既有 continuity-bound 目标行为；需补「无 ThreadID 目标 pause/cancel」「有 ThreadID 目标仍走旧路径」用例。
+- 后续项（不属未决）：若产品选择最小改动（不放开），则维持现状并把该场景写进已知限制；本记录按推荐默认值（放开）收口未决。
+
+R01-03 goal.create 的 scope 是否永远只有 space:
+- 结论：以「space:<认证空间>」唯一口径为准（保持现状）。
+- 事实：handleRSIGoalCreate 将 scope 固定为 "space:"+actor.SpaceID，传入其它值直接报错（rsi_control_tool_runner.go:502-505）；scope 文本的唯一消费者是 liveGoalCapabilityCatalog（rsi_capability_catalog.go:138-141），仅 TrimPrefix("space:") 取 SpaceID；目标记录另有 SpaceID/CharacterID/ConversationID/ThreadID 字段承载其它维度（internal/interaction/scope.go:16-24）。builtin schema 虽列出 scope 属性（builtin/rsi_control_tools.go:119），但只能等于认证空间。
+- 理由：作用域=空间与唯一权威模型一致，跨空间 fail-closed；其它维度已有独立字段，不需要第二套 scope 语法。
+- 影响面：无行为变化；解析器与目录源无需扩展。
+- 后续项（不属未决）：若将来引入 device/global 等 scope，需另立卡并同步 resolver、catalog source 与目标记录字段。
+
+R08-03 任务/页面生产触发缝（如与并行 PageHost 施工重叠：以并行施工结果为准，本记录给出口径）
+- 结论：口径=「触发即激活」必须在页面侧成立；以并行施工结果为准，本记录给出口径。并行代理已按此口径落地页面侧接线（记录时点工作树 diff），剩余以并行结果收口。
+- 事实：任务侧已接（enablement/execute.go:112 ensureRuntime(TriggerTask) 是 Installer.Execute 的按需冷启动入口；事件投递拦截器已在 container_builder.go:1249 包装）。页面侧原状为未接——extension_page_host/host.go OpenPage 只创建会话并按 runtimeReady 置状态，不调用 EnsureActivated(..., TriggerPage)；但并行代理已在施工并落地：host.go 新增 ExtensionActivator 窄投影与 SetExtensionActivator，OpenPage 在创建会话前调用 EnsureActivated(ctx, extensionID, TriggerPage)（避免页面包反向依赖 enablement 装配件）；container_builder.go:2123 pageHost.SetExtensionActivator(pluginActivation) 完成装配（新增 r08_03_activation_wiring_test.go 覆盖）。hook SupervisorRuntimeBridge 的生产 InstanceResolver 仍为 nil（hook/service.go:68，本项不强制在本轮接）。
+- 口径与理由：①页面打开必须触发宿主导入激活，否则未常驻场景页面永远 loading；②hook 侧若要生效，需要装配处注入 resolvePluginInstance(cfg.Supervisor)（enablement_coordinator.go:156 已有该函数），否则非 builtin hook 恒 not-ready；③验收项=页面打开后宿主进程应存在、hook IsReady 应为真，与并行结果对齐。
+- 影响面：页面侧已由并行施工闭环；hook 侧若未接则仍限非 builtin hook（属既有边界，可后补）。
+- 后续项（不属未决）：hook/service.go 注入 InstanceResolver；与 EnablementCoordinator 单测、event/task/page 触发映射用例一起复跑。
+
+R09-06 回执 revision=0 是否可接受
+- 结论：以 revision=0 为准，接受；不另开协议扩展卡。
+- 事实：AckExecutionReceipt 虽有 Revision 字段（coordination/ack_stage.go:89，签名载荷包含它，:95），但目标端跨设备签发处不设置（agent/cross_device_receipt.go crossDeviceReceiptResult）；线上协议 RuntimeInvokePayload/RuntimeResultPayload 无 revision 字段（deviceruntime/protocol/runtime_invoke.go:10-44，只有 FencingToken/ConnectionGeneration）；protocol 包禁改（台账残余①）。stale-revision 防线现由 WaitingDeviceQueue.Resume(revision) 承担（cross_device_gate.go:286）。
+- 理由：revision 在本协议中没有可信传输通道，填 0 是诚实的「无版本信息」；把 ConnectionGeneration/FencingToken 当 revision 会混淆语义。发起端已有 InvocationID 幂等与 AcknowledgeTransport/MarkExecuted 验签，stale 防护由队列 Resume 兜底。
+- 影响面：回执不含资源版本；「回执证明执行后状态版本」这类语义不可用，需协议扩展卡才能实现。
+- 后续项（不属未决）：若未来出现跨设备 stale 重放实证，再评估在 CrossDeviceResultEnvelope 增加可选 expectedRevision/observedRevision（属协议扩展，需单独授权）。
+
+R06-02 反递归取舍 与 failure_budget+0 候选→goal_satisfied 分类依赖
+- 结论：两者都以现状为准，确认为有意设计。
+- 事实：反递归=Meta 明确停止即不调用 RunEvolutionCycle，按类别收敛（rsi_campaign_runner.go:2235-2248）：预算/无候选/目标已满足→paused（可恢复），重复失败→failed（retry）。分类规则在 interaction/evolution_stop.go:44-71；failure_budget 且有候选→duplicate_failure，无候选→goal_satisfied，依赖策略层把「search_complete 且空候选」重写为 failure_budget（meta/policy/next_round.go:83-84），rawReason 原文保留（evolution_stop.go:45）。
+- 理由：空前沿=搜索完整但无可执行候选，归为「目标已满足/等待新证据」比继续开新轮更符合反递归目标；长期目标靠新证据或用户 resume 恢复，属既定取舍。分类器不采信调用方声明、只按 rawReason+candidateCount 收敛，契约清晰。
+- 影响面：自动进化节奏放缓（有意）；若策略层口径变化，分类器需同步。
+- 后续项（不属未决）：给 ClassifyNextRoundStop 补一条守卫用例，锁死「failure_budget+0 候选=goal_satisfied」与 next_round.go 重写行为的配对，防单侧漂移。
+
+B07 分段预算死码保留还是删除
+- 结论：保留（不删除），B07 维持 N/A 登记。
+- 事实：ApplyBudget/SortSectionsForBudget/BudgetPolicy/SectionBudget 仅被 budget_test.go 与 golden_test.go:170-190（TestGoldenBudgetApply）消费，产出 testdata/golden/budget_apply.json；生产零调用（真实 prompt 链走 internal/chat/owned_compute.go 与 llm_client.go fitEmbeddedModelMessages）。internal/prompt 包本身仍被 chat 生产引用（owned_compute.go:225 promptir.EstimateTokens 等）。
+- 理由：删代码必须同时删 golden 与测试，违反「禁止删测试/降低断言」的 QA 口径；保留不妨碍任何生产链路，且 B07 的 N/A 已如实登记（真实消费缺失，不是「已接线」）。
+- 影响面：死码清单继续保留，不得当作缺陷上报；context.prompt 策略目标继续 fail-closed。
+- 后续项（不属未决）：若未来把 prompt IR 链接入 Gateway/Builder 生产链，再连预算一起接线；否则维持 N/A。
+
+R04-06 是否需要「一键恢复默认」专用 API
+- 结论：不做专用 API；以现有「按目标 rollback 到持久化上一稳定版」为准。
+- 事实：handleRSIRollback（rsi_control_tool_runner.go:715-743）支持 targetId + reason + expectedRevision；rollbackChampionLocked/promotedBindingChampionLocked 复用真实回退机制（strategy loader Rollback/Deactivate、provider deregister+重注册、skill removePromotedSkill）；R04-06 完成条件「撤销刚才的进化/恢复默认后下一业务调用走对应版本」已满足；Web 有 RsiControlPanel.vue:462 回退入口；builtin rsi.rollback 工具存在（approval=true）。
+- 理由：全局一次性「恢复默认」需定义多目标补偿顺序、部分失败语义与初始基线来源，复杂度高于收益；按目标回退已覆盖「撤销刚才的进化」，且每步都是可核验的单步 CAS。
+- 影响面：无新增 API；「恢复默认」由「对最近晋升目标执行 rollback」表达。
+- 后续项（不属未决）：如产品要单次「全部恢复默认」，另立卡定义目标遍历顺序与补偿/回滚失败处理。
+
+memory.ranker 的 strategyVersion 是否需要在 UI 渲染
+- 结论：不做（不在召回解释中渲染），以现状为准；可在开发者面板作为审计字段只读展示。推荐默认值，可覆盖。
+- 事实：StrategyVersion 是 MemoryScoreDetails 的回执字段（R04-03 落；core catalog snapshot 8006 字节、memory.search ContractHash 454b8e6b…），Web 仅在类型 front/src/views/kernel/rsi-api.ts:38（提案记录）出现；记忆管理页 scoreSummary 只展示 finalScore/semanticScore/keywordMatch/importance/confidence/strength/validity/verification（front/src/components/DeviceOwnedMemoryManagement.vue:89-126）；Flutter 侧 grep 无 StrategyVersion 渲染（与台账边界注记①同口径）。
+- 理由：strategyVersion 是策略版本指纹，服务可核验/审计（「本次召回用了哪版排序策略」），不是用户决策信息；放在召回解释里增加认知负担而不改变操作。
+- 影响面：UI 不变；API/测试仍可见，审计链不断。
+- 后续项（不属未决）：开发者面板（RsiControlPanel 类）可增加「当前生效策略版本」只读字段，属可选增强。
+
+fixture 与缓存 id 命名空间是否统一到 manifest id
+- 结论：以「真实包性能测量场景已统一的口径」为准（manifest.plugin.id → 兼容旧版 manifest.extension.id → 文件名去版本），不做全仓强统一。
+- 事实：scripts/rsi/perf/provenance.mjs:87-99/139-168（packageIdOf，plugin/ 与 fixture/ 共用同一命名空间）、web-perf-matrix.mjs:42（plugin/ 优先、fixture 补缺、按唯一 id 去重）、real-package-harness.mjs:141 与 front 三个基准测试（r08RealPluginPerf/pluginCatalogBench/complexUiBench）已同口径，三源去重后恒为 12 个唯一 id；其它脚本（t12-s01/s02、m03-route-e2e、m00-s08、b22 等）与 mobile/desktop 按自身语义取 id（存储边界按路径、路由 e2e 按 manifest 扩展 id、移动端按运行时实例）。
+- 理由：id 语义随场景而异，全仓强统一会改动既有断言语义与去重结果，风险大于收益；真正要求「同包唯一 id」的性能基线场景已经统一。
+- 影响面：保留已统一的三处 + perf 脚本；其它端维持现状，不算缺陷。
+- 后续项（不属未决）：若将来出现同名包跨源分裂的实证，再定优先级规则（plugin.id vs extension.id vs 文件名）。
+
+汇总：本轮 10 项全部收口为明确决定——做 1 项（R01-02）；不做 2 项（R04-06 专用 API、strategyVersion 召回解释渲染）；以现状/既有口径为准 6 项（R01-01、R01-03、R09-06、R06-02、B07、id 命名空间）；给口径+建议接线点 1 项（R08-03，以并行施工结果为准）。原「产品口径待决项」清单清零；各条「后续项」均为新需求独立工单，不属未决。
+```
+
+```text
+残余收口：R08-03 页面触发缝接线 + 产品口径决策记录（2026-12-10，子代理执行，主线复核）
+- 页面按需激活：extension_page_host/host.go 新增 ActivationTrigger/TriggerPage、ExtensionActivator、SetExtensionActivator；PageHost.OpenPage 在 registry.Resolve+enabled/effective 门之后、权限校验与建会话之前调 EnsureActivated(ctx, extensionID, TriggerPage)，失败原样上抛（ui_handler → HTTP 500 page_open_failed，前端 failed 态）。为避免 import cycle（permission/ui_validator→extension_page_host→enablement 回指），内核侧用 pageActivationAdapter 适配 coordinator 并硬编码 enablement.TriggerPage；装配 container_builder.go:2123。落点选 OpenPage 因其是 /api/extensions/ui/open-page 与 /page/:id 两条路径的共同收敛点。
+- 测试：OpenPage 三例（触发参数/失败透传/定位前跳过）+ TestR08KernelPageOpenTriggersOnDemandActivation（真实 container/fake supervisor，日志 instances=1 ready=1 starts=1）；kernel 整包 ok、enablement/runtime_supervisor/ui_handler 回归通过；build/vet 通过。
+- 同时追加「产品口径决策记录」小节（10 条）：R01-02 放开无 continuity 目标的目标级控制（推荐，可覆盖）；R04-06 不新增一键默认 API、strategyVersion 仅作审计字段不在召回解释渲染；R01-01 不做后台再解析 worker、R01-03 scope 恒为 space:、R09-06 接受 revision=0、R06-02 反递归与 failure_budget 分类确认为有意设计、B07 死码保留、id 命名空间以 Web perf 统一口径为准。
+- 残余：①激活发生在权限校验之前（未授权打开页也会启动宿主，属资源副作用非安全放行）；②无可运行模块的扩展打开会以 spawn 失败 → 500→failed，是否按 EntryKind 特判待决；③任务触发缝（SupervisorRuntimeBridge.InstanceResolver=nil）、ReclaimIdleInstances 生产接线、常驻白名单持久化等仍未接。
+```

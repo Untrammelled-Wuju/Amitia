@@ -9,6 +9,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/enablement"
 	"github.com/u-ai/backend/internal/extension/kernel/event"
+	"github.com/u-ai/backend/internal/extension/kernel/extension_page_host"
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 )
@@ -24,6 +25,23 @@ func kernelActivationTrigger(trigger event.ActivationTrigger) (enablement.Trigge
 	default:
 		return "", false
 	}
+}
+
+// pageActivationAdapter 把内核 coordinator 适配到页面宿主的窄激活端口，
+// 使 extension_page_host 无需反向依赖 enablement（permission 已依赖该包）。
+type pageActivationAdapter struct {
+	coordinator *PluginActivationCoordinator
+}
+
+func (a pageActivationAdapter) EnsureActivated(ctx context.Context, pluginID string, trigger extension_page_host.ActivationTrigger) error {
+	if a.coordinator == nil {
+		return errors.New("kernel: plugin activation coordinator is not ready")
+	}
+	if trigger != extension_page_host.TriggerPage {
+		return fmt.Errorf("kernel: unsupported page activation trigger %q", trigger)
+	}
+	_, err := a.coordinator.EnsureActivated(ctx, pluginID, enablement.TriggerPage)
+	return err
 }
 
 const (

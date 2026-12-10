@@ -2120,6 +2120,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	relationChecker.sessions = pageSessionMgr
 	uiPermValidator := permission.NewUIPermissionValidator()
 	pageHost := extension_page_host.NewPageHostWithValidator(pageRegistry, pageSessionMgr, uiPermValidator)
+	pageHost.SetExtensionActivator(pageActivationAdapter{coordinator: pluginActivation})
 	schemaValidator := schema_ui.NewValidator()
 	schemaCache := schema_ui.NewCompilerCache()
 	schemaRegistry := schema_ui.NewSchemaRegistry(schemaValidator, schemaCache)

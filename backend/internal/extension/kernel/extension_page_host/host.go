@@ -13,6 +13,19 @@ import (
 	"time"
 )
 
+// ActivationTrigger 标识页面宿主导入的按需激活来源。
+type ActivationTrigger string
+
+const (
+	TriggerPage ActivationTrigger = "page"
+)
+
+// ExtensionActivator 是页面宿主对内核按需激活端口的窄投影；由内核装配层适配，
+// 避免页面包反向依赖 enablement 装配件（permission 已依赖本包，直连会形成测试环）。
+type ExtensionActivator interface {
+	EnsureActivated(ctx context.Context, pluginID string, trigger ActivationTrigger) error
+}
+
 type PageID string
 type PageSessionID string
 type ExtensionID string
@@ -469,6 +482,7 @@ type PageHost struct {
 	mu        sync.RWMutex
 	resolver  RouteResolver
 	validator PageValidator
+	activator ExtensionActivator
 }
 
 type RouteResolver interface {
@@ -512,6 +526,12 @@ func (h *PageHost) SetValidator(v PageValidator) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.validator = v
+}
+
+func (h *PageHost) SetExtensionActivator(a ExtensionActivator) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.activator = a
 }
 
 type PageRegistrationInput struct {
@@ -645,7 +665,13 @@ func (h *PageHost) OpenPage(ctx context.Context, req OpenPageRequest) (*OpenPage
 	}
 	h.mu.RLock()
 	validator := h.validator
+	activator := h.activator
 	h.mu.RUnlock()
+	if activator != nil {
+		if err := activator.EnsureActivated(ctx, string(def.extensionID), TriggerPage); err != nil {
+			return nil, err
+		}
+	}
 	missing := []string{}
 	if validator != nil {
 		missing, err = validator.ValidateAccess(ctx, def, req.ScopeSnapshot)
