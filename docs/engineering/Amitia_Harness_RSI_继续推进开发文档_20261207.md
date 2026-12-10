@@ -3125,11 +3125,12 @@ B05 只读 Provider 接缝收口 + B15-S04 暴露夹具修正（2026-12-10，子
   · 单测期望：9 张 S04 E2E 的 replay-invoked 期望改 rejected、replay-receipted 保持 unknown；10 张 S04 派发顺序断言键名对齐 dispatchOrder 实际返回（replayBeforeInvoke/receiptBeforeInvoke/advanceAfterInvoke）；T06 注册方法 95→97、映射盈余 14→13；m03 routes 1201→1199；B14 装配调用点行号 717→720（B05 接缝在 services.go +3 行）；B19 生产文件 50→56、surface 48→56；B26 entries 196→197；B37 entries 32→33，同名基名审计按现状收敛（intent.go 1 处、executor.go≥5）；B40 半来源文案改为「成对校验前移」口径。
   · 源码事实：M15-S02 状态机持久化禁止项移除 gorm.io（演化存储已落库 evolution_store_sqlite）；M14-S03 删除已废弃的 continuity parity 行（14→13，与 13 个测试一一对应）；M06-S10 守卫文件 execute.go→activation.go；featuregate 扫描放行 rsi_capability_catalog.go（只读 Snapshot 消费者，不读配置不判开关）。
   · 接线白名单：m02-admission 为 task filter / task ranking / detail budget / plugincontract 目录面引入「获批接线点」机制（精确到 path|symbol，并反向校验获批引用未丢失），替代原「包外零引用」绝对断言；单元测试同步为「真实命中集合与白名单逐条对账」。
-- 证据：全量 go test ./... EXIT=0（隔离复跑）；b-series-verify passed=204 failed=0；已修正单测逐文件复跑 fail=0；interaction/business/providerrouter/plugincontract/capability 包测试通过。
+- 证据：全量 go test ./... EXIT=0（隔离复跑）；b-series-verify passed=204 failed=0；已修正单测逐文件复跑 fail=0；interaction/business/providerrouter/plugincontract/capability 包测试通过。限并发整轮复跑（--test-concurrency=4）：tests=4607 pass=4586 fail=21，残余全部落在本条②类（已删实现/已移文件）。
 - 仍存阻塞（pre-existing，如实记录，下轮逐卡收口）：
   · M02-ADMISSION 汇总卡 blockers 60 项；本轮已消除 CATALOG_API_NOT_WIRED、TASK_FILTER(_UNWIRED)、TASK_RANKING(_UNWIRED)、DETAIL_BUDGET(_UNWIRED) 等。余下主要两类：
     ① 实现已删除但门禁未退役：M14_S01/S02/S07/S08/S10（internal/continuity/campaign*.go 已于 def0b062 删除，见本台账 1580 条）；M06-S12 HotResidency（hot.go/hot_test.go 已按本台账 2822 条 #2 删除）；M10-S03 stylePreview 守卫随前端重构失配；M12-S08 front/src/stores/styleCommandApproval.ts 已删。
     ② 门禁脚本指向已重构文件/符号：M07 家族（bounded_queue.go 等）、ROUTE_CACHE、EXACT_ROUTE、EXECUTE_ON_DEMAND、IDLE_RECLAIM、HOT_RESIDENCY、HOST_ISOLATION、BACKPRESSURE、QUOTA_*、RATE_LIMIT、GAP_REPORT、各 *_UNWIRED、M01_ADMISSION_VERIFY、QUALITY_BENCH、STRESS_INJECTION、ARTIFACT/HARNESS/PUBLISH/CANDIDATE/CHAIN/PERMISSION/INTENT/PROVENANCE/CONFIRM/SETTING/INSPECT/UNDO/ECHO/LOADER_UNWIRED、PREVIEW_UNWIRED、M11_PAGE_FALLBACK。
   · NODE_SUITE 需在上述处置后整轮复跑确认（完整失败清单以 artifacts/rsi/m02-admission/M02-ADMISSION.json 与下轮复跑为准）。
+  · 限并发整轮复跑残余 21 项：M06-S12；M07 S03/S04/S05/S09/S10/S11/S12/S13/S14 源码守卫与 S04/S05 专项（quota_schema_test.go 等已删/移）；M10-S03（stylePreview 守卫失配）；M12-S08 两例（styleCommandApproval.ts 已删）；M14 S01/S02/S07/S08/S10（continuity campaign 实现已删）。
 - 结论：M02 汇总卡本轮不做「强行转绿」；按证据分级如实标记残余，下一轮按「实现已删→退役或改验删除」「文件已移→重锚或退役」两类逐卡处置。
 ```
