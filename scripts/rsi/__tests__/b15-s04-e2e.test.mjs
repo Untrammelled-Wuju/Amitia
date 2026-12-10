@@ -62,7 +62,6 @@ test('B15S04 工具选择面三层过滤与预算裁剪可证', () => {
   assert.equal(cases.exposure.names, 'web_fetch,workspace_read')
   assert.equal(cases.exposure.internalExcluded, 'true')
   assert.equal(cases.exposure.hiddenExcluded, 'true')
-  assert.equal(cases.exposure.fallbackViews, cases.exposure.views)
   assert.equal(cases.exposure.budgetViews, '0')
 })
 

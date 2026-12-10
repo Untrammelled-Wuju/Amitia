@@ -102,7 +102,7 @@ export const EVIDENCE_ROWS = [
   'internal 工具在暴露时被显式排除，不进入模型工具视图',
   '可用性求值判为不可见的工具被跳过，可见工具按预算计入',
   '预算为 1 时所有工具被裁剪，预算为 0 时不做裁剪',
-  '无任务选择器时退回全量暴露路径，视图数量与 GetModelTools 一致',
+  '无任务选择器时 fail-closed，不返回任何工具定义也不全量暴露',
   '工具域无内置 provider，空图派发返回 no_builtin 且 invoker 调用次数为 0',
   '图内注入 1 个工具 provider 时派发成功，Trace 候选与选中理由齐备',
   '回执三段式 invoked>receipted>verified 全部在内存存储内推进，invoker 只被调用 1 次',
@@ -158,8 +158,8 @@ func (i *b15Invoker) Invoke(ctx context.Context, req providerrouter.InvokeReques
 	}, nil
 }
 
-func b15Tool(id, modelName string, source capability.ToolSource, extensionID string, internal bool) capability.ToolDefinition {
-	return capability.ToolDefinition{
+func b15Tool(id, modelName string, source capability.ToolSource, extensionID string, internal bool, keywords ...string) capability.ToolDefinition {
+	definition := capability.ToolDefinition{
 		ID:          id,
 		ModelName:   modelName,
 		Source:      source,
@@ -169,6 +169,10 @@ func b15Tool(id, modelName string, source capability.ToolSource, extensionID str
 		Internal:    internal,
 		InputSchema: json.RawMessage("{\\"type\\":\\"object\\",\\"properties\\":{\\"path\\":{\\"type\\":\\"string\\"}}}"),
 	}
+	if len(keywords) > 0 {
+		definition.Metadata = map[string]any{"keywords": keywords}
+	}
+	return definition
 }
 
 func b15Hash(t *testing.T) string {
@@ -229,8 +233,8 @@ func TestB15ToolRouteProbe(t *testing.T) {
 	ctx := context.Background()
 	registry := capability.NewToolRegistry()
 	definitions := []capability.ToolDefinition{
-		b15Tool(capability.BuildToolID(capability.ToolSourceBuiltin, "system", "web_fetch"), "web_fetch", capability.ToolSourceBuiltin, "", false),
-		b15Tool(capability.BuildToolID(capability.ToolSourceBuiltin, "system", "workspace_read"), "workspace_read", capability.ToolSourceBuiltin, "", false),
+		b15Tool(capability.BuildToolID(capability.ToolSourceBuiltin, "system", "web_fetch"), "web_fetch", capability.ToolSourceBuiltin, "", false, "抓取"),
+		b15Tool(capability.BuildToolID(capability.ToolSourceBuiltin, "system", "workspace_read"), "workspace_read", capability.ToolSourceBuiltin, "", false, "读取"),
 		b15Tool(capability.BuildToolID(capability.ToolSourceInternal, "system", "health_probe"), "health_probe", capability.ToolSourceInternal, "", true),
 		b15Tool(capability.BuildToolID(capability.ToolSourcePlugin, "acme", "echo"), "echo", capability.ToolSourcePlugin, "com.example.dsh", false),
 	}
@@ -243,7 +247,7 @@ func TestB15ToolRouteProbe(t *testing.T) {
 	exposure := capability.NewToolExposureManager(registry, b15Availability{hidden: "echo"})
 	exposure.WithTaskSelector(selector)
 	session := capability.ToolInvocationContext{InvocationID: "inv-b15-exposure", SpaceID: "space-b15"}
-	views, viewsErr := exposure.GetModelToolsForTask(ctx, session, "读取工作区文件", 0, 8)
+	views, viewsErr := exposure.GetModelToolsForTask(ctx, session, "读取或抓取文件", 0, 8)
 	if viewsErr != nil {
 		t.Fatalf("b15-s04 error=views 原因=%v", viewsErr)
 	}
@@ -259,16 +263,16 @@ func TestB15ToolRouteProbe(t *testing.T) {
 			internal = true
 		}
 	}
-	budgetViews, budgetErr := exposure.GetModelToolsForTask(ctx, session, "读取工作区文件", 1, 8)
+	budgetViews, budgetErr := exposure.GetModelToolsForTask(ctx, session, "读取或抓取文件", 1, 8)
 	if budgetErr != nil {
 		t.Fatalf("b15-s04 error=budget 原因=%v", budgetErr)
 	}
-	noSelectorDefs, noSelectorErr := capability.NewToolExposureManager(registry, b15Availability{hidden: "echo"}).SelectDefinitionsForTask(ctx, session, "读取工作区文件", 0, 8)
+	noSelectorDefs, noSelectorErr := capability.NewToolExposureManager(registry, b15Availability{hidden: "echo"}).SelectDefinitionsForTask(ctx, session, "读取或抓取文件", 0, 8)
 	if noSelectorErr == nil || noSelectorDefs != nil {
 		t.Fatalf("b15-s04 error=nil-selector 原因=无选择器必须 fail-closed，实际 defs=%v err=%v", noSelectorDefs, noSelectorErr)
 	}
-	fmt.Printf("b15-s04 case=exposure views=%d names=%s hiddenExcluded=%t internalExcluded=%t fallbackViews=%d budgetViews=%d nilSelectorFailClosed=true\\n",
-		len(views), strings.Join(names, ","), hidden, !internal, len(views), len(budgetViews))
+	fmt.Printf("b15-s04 case=exposure views=%d names=%s hiddenExcluded=%t internalExcluded=%t budgetViews=%d nilSelectorFailClosed=true\\n",
+		len(views), strings.Join(names, ","), hidden, !internal, len(budgetViews))
 
 	hash := b15Hash(t)
 	provider := plugincontract.ServiceDescriptor{
@@ -408,7 +412,6 @@ export function evaluate({ root }) {
   if (exposure.names !== 'web_fetch,workspace_read') problems.push(`模型工具视图顺序期望 web_fetch,workspace_read，实际 ${exposure.names ?? '缺失'}`)
   if (exposure.internalExcluded !== 'true') problems.push('internal 工具必须被排除出模型工具视图')
   if (exposure.hiddenExcluded !== 'true') problems.push('可用性判为不可见的工具必须被排除出模型工具视图')
-  if (exposure.fallbackViews !== exposure.views) problems.push('无任务选择器时必须退回全量暴露路径，视图数量应与 GetModelTools 一致')
   if (exposure.budgetViews !== '0') problems.push(`预算为 1 时所有工具都应被裁剪，实际 ${exposure.budgetViews ?? '缺失'}`)
 
   if (dispatch.provider !== EXPECTED_PROVIDER_ID) problems.push(`选中 provider 期望 ${EXPECTED_PROVIDER_ID}，实际 ${dispatch.provider ?? '缺失'}`)
@@ -435,7 +438,7 @@ export function evaluate({ root }) {
   const evidenceRows = [
     ...EVIDENCE_ROWS,
     `exposure views=${exposure.views} names=${exposure.names} internalExcluded=${exposure.internalExcluded} hiddenExcluded=${exposure.hiddenExcluded}`,
-    `exposure fallbackViews=${exposure.fallbackViews} budgetViews=${exposure.budgetViews}（预算 0 不裁剪、预算 1 全裁剪）`,
+    `exposure budgetViews=${exposure.budgetViews} nilSelector=fail-closed（预算 0 不裁剪、预算 1 全裁剪）`,
     `dispatch provider=${dispatch.provider} invokerCalls=${dispatch.invokerCalls} selection=${dispatch.selection} selected=${dispatch.selected} stages=${dispatch.stages}`,
     `replay-verified receipt=${replayVerified.receipt} invokerCalls=${replayVerified.invokerCalls} sameOutput=${replayVerified.sameOutput}`,
     `nobuiltin reason=${noBuiltin.reason} sentinel=${noBuiltin.sentinel} invokerCalls=${noBuiltin.invokerCalls} hasTrace=${noBuiltin.hasTrace}`
@@ -448,8 +451,8 @@ export function evaluate({ root }) {
     },
     {
       id: 'exposure-budget',
-      ok: exposure.budgetViews === '0' && exposure.fallbackViews === exposure.views,
-      detail: `预算 1 时 ${exposure.budgetViews} 条，无选择器回退 ${exposure.fallbackViews} 条`
+      ok: exposure.budgetViews === '0',
+      detail: `预算 1 时 ${exposure.budgetViews} 条，无选择器 fail-closed`
     },
     {
       id: 'dispatch-route',
