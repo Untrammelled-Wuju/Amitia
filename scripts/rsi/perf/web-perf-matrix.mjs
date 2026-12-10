@@ -2,8 +2,10 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   METRIC_KIND,
+  discoverFixturePackages,
   discoverRealPackages,
   envSnapshot,
+  mergePackageDiscoveries,
   parseVitestSummary,
   projectNode,
   readInstalledPlugins,
@@ -12,6 +14,7 @@ import {
   runCapture,
   writeJson
 } from './provenance.mjs'
+import { measureRealPackagePerf } from './real-package-harness.mjs'
 
 const FRONT = resolve(repoRoot, 'front')
 const ARTIFACT_DIR = resolve(repoRoot, 'artifacts/rsi/r08-05')
@@ -33,9 +36,11 @@ function loadIfExists(path) {
   return existsSync(path) ? readJson(path) : null
 }
 
-export function buildWebReport({ skipRun = false } = {}) {
+export async function buildWebReport({ skipRun = false } = {}) {
   const environment = envSnapshot()
-  const disk = discoverRealPackages(repoRoot)
+  // plugin/ 是 gitignore 缓存，唯一包数量不足 10；默认叠加官方 fixture（scripts/rsi/perf/fixtures/agent-identity）
+  // 按 manifest id 去重后并入，使 0/1/3/5/10 五档常态可达；plugin/ 有则保留、fixture 只补缺。
+  const disk = mergePackageDiscoveries(discoverRealPackages(repoRoot), discoverFixturePackages(repoRoot))
   const installed = readInstalledPlugins(repoRoot)
   const vitest = skipRun
     ? { status: null, stdout: '', stderr: '', summary: { passed: 0, failed: 0, total: 0, skipped: true } }
@@ -43,7 +48,9 @@ export function buildWebReport({ skipRun = false } = {}) {
 
   const syntheticCatalog = loadIfExists(resolve(repoRoot, 'artifacts/rsi/m10-s07/bench.json'))
   const syntheticComplex = loadIfExists(resolve(repoRoot, 'artifacts/rsi/m10-s11/complex-ui.json'))
-  const realMetadata = loadIfExists(resolve(ARTIFACT_DIR, 'web-real-plugin-perf.json'))
+  const realMetadata = skipRun
+    ? loadIfExists(resolve(ARTIFACT_DIR, 'web-real-plugin-perf.json'))
+    : (await measureRealPackagePerf(repoRoot, resolve(ARTIFACT_DIR, 'web-real-plugin-perf.json'))).report
 
   const metrics = []
   if (syntheticCatalog) {
@@ -123,12 +130,14 @@ export function buildWebReport({ skipRun = false } = {}) {
     realPlugins: {
       diskUniquePackages: disk.uniqueIds,
       diskFileCount: disk.fileCount,
+      packageSources: disk.sources,
       installed: installed.available
         ? { total: installed.total, enabled: installed.enabled, thirdParty: installed.thirdParty.length, source: installed.source }
         : { available: false, reason: installed.reason }
     },
     commands: {
-      vitest: `cd front && ${projectNode} node_modules/vitest/vitest.mjs run ${TEST_FILES.join(' ')}`
+      vitest: `cd front && ${projectNode} node_modules/vitest/vitest.mjs run ${TEST_FILES.join(' ')}`,
+      realPackageHarness: `${projectNode} scripts/rsi/perf/real-package-harness.mjs`
     },
     vitest: vitest.summary,
     metrics,
@@ -141,11 +150,15 @@ export function buildWebReport({ skipRun = false } = {}) {
   }
 }
 
-function main() {
-  const report = buildWebReport()
+async function main() {
+  const report = await buildWebReport()
   const target = writeJson(resolve(ARTIFACT_DIR, 'web-perf-matrix.json'), report)
-  process.stdout.write(`${JSON.stringify({ output: target, vitest: report.vitest, metrics: report.metrics.length, diskUniquePackages: report.realPlugins.diskUniquePackages.length }, null, 2)}\n`)
+  const realTiers = report.metrics
+    .filter((metric) => metric.name === 'realPackage.plan')
+    .map((metric) => ({ tier: metric.tier, kind: metric.kind, descriptors: metric.descriptors }))
+  process.stdout.write(`${JSON.stringify({ output: target, vitest: report.vitest, metrics: report.metrics.length, diskUniquePackages: report.realPlugins.diskUniquePackages.length, realTiers }, null, 2)}\n`)
   if (report.vitest.failed > 0 || report.vitest.passed === 0) process.exit(1)
+  if (realTiers.some((row) => row.kind !== 'measured-real-metadata')) process.exit(1)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {

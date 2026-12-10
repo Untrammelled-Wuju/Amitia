@@ -16,9 +16,18 @@ function stripVersion(name: string): string {
   return name.replace(/-\d+(?:\.\d+)*\.amitiax$/, "");
 }
 
+// 真实包口径与 web-perf-matrix.mjs、pluginCatalogBench/complexUiBench 对齐：
+// plugin/ 缓存 + 官方 fixture（scripts/rsi/perf/fixtures/agent-identity），按 manifest 文件名去重。
+function realPackageSources(root: string): string[] {
+  return [
+    resolve(root, "plugin"),
+    resolve(root, "scripts/rsi/perf/fixtures/agent-identity")
+  ].filter((dir) => existsSync(dir));
+}
+
 function discoverPackages(root: string): RealPackage[] {
-  const pluginDir = resolve(root, "plugin");
-  if (!existsSync(pluginDir)) return [];
+  const sources = realPackageSources(root);
+  if (sources.length === 0) return [];
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -30,16 +39,16 @@ function discoverPackages(root: string): RealPackage[] {
       if (entry.name.endsWith(".amitiax")) files.push(full);
     }
   };
-  walk(pluginDir);
+  for (const dir of sources) walk(dir);
   const latest = new Map<string, RealPackage>();
   for (const file of files) {
     const id = stripVersion(file.split("/").pop() ?? "");
     const previous = latest.get(id);
     if (!previous || file > previous.absolutePath) {
-      latest.set(id, { id, file: file.slice(pluginDir.length + 1), absolutePath: file });
+      latest.set(id, { id, file: file.slice(sources[0].length + 1), absolutePath: file });
     }
   }
-  return Array.from(latest.values()).sort((left, right) => left.id.localeCompare(right.id));
+  return Array.from(latest.values()).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
 function manifestOf(pkg: RealPackage): Record<string, unknown> | null {
@@ -227,7 +236,7 @@ describe("R08-05 真实插件包性能矩阵", () => {
       card: "R08-05",
       generatedAt: new Date().toISOString(),
       environment: "node-harness-real-package-metadata",
-      source: resolve(root, "plugin"),
+      source: realPackageSources(root).join("|"),
       packages: facts,
       tiers: rows,
       requiredTiers: tiers,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   INP_THRESHOLD_MS,
@@ -25,8 +25,12 @@ function samples(): InteractionSample[] {
   ];
 }
 
+// 真实包口径与 web-perf-matrix.mjs 对齐：plugin/ 缓存 + 官方 fixture（scripts/rsi/perf/fixtures/agent-identity）。
 function countRealPlugins(): number {
-  const root = resolve(process.cwd(), "..", "plugin");
+  const root = resolve(process.cwd(), "..");
+  const roots = [resolve(root, "plugin"), resolve(root, "scripts/rsi/perf/fixtures/agent-identity")].filter((dir) =>
+    existsSync(dir)
+  );
   const found = new Set<string>();
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -39,7 +43,7 @@ function countRealPlugins(): number {
       found.add(entry.name.replace(/-\d+(?:\.\d+)*\.amitiax$/, ""));
     }
   };
-  walk(root);
+  for (const dir of roots) walk(dir);
   return found.size;
 }
 

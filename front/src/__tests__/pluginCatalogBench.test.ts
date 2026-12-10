@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   SLO,
@@ -13,6 +13,13 @@ import {
   runBenchSuite,
 } from "../ui-runtime/pluginCatalogBench";
 import { PluginListChannel } from "../ui-runtime/pluginListWindow";
+
+// 真实包口径与 web-perf-matrix.mjs 对齐：plugin/ 缓存 + 官方 fixture（scripts/rsi/perf/fixtures/agent-identity）。
+function realPluginRoots(root: string): string[] {
+  return [resolve(root, "plugin"), resolve(root, "scripts/rsi/perf/fixtures/agent-identity")].filter((dir) =>
+    existsSync(dir)
+  );
+}
 
 function collectRealPlugins(root: string): BenchPlugin[] {
   const found = new Map<string, BenchPlugin>();
@@ -36,7 +43,7 @@ function collectRealPlugins(root: string): BenchPlugin[] {
       }
     }
   };
-  walk(root);
+  for (const dir of realPluginRoots(root)) walk(dir);
   return Array.from(found.values());
 }
 
@@ -139,14 +146,14 @@ describe("插件规模基准", () => {
     expect(emptyReport.slo.longTaskFree).toBe(true);
     expect(emptyReport.realPlugins).toEqual({ observed: 0, required: [1, 3, 5, 10], blocked: [1, 3, 5, 10] });
 
-    const realPlugins = collectRealPlugins(resolve(process.cwd(), "..", "plugin"));
+    const realPlugins = collectRealPlugins(resolve(process.cwd(), ".."));
     const report = runBenchSuite([0, 100, 1000, 2000], { realPlugins });
     expect(report.realPlugins.observed).toBe(realPlugins.length);
     expect(report.realPlugins.blocked).toEqual([1, 3, 5, 10].filter((n) => n > realPlugins.length));
   });
 
   it("基准结果落盘为可审计工件", () => {
-    const realPlugins = collectRealPlugins(resolve(process.cwd(), "..", "plugin"));
+    const realPlugins = collectRealPlugins(resolve(process.cwd(), ".."));
     const report = runBenchSuite([0, 100, 1000, 2000], { realPlugins });
     const target = resolve(process.cwd(), "..", "artifacts", "rsi", "m10-s07");
     mkdirSync(target, { recursive: true });

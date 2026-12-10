@@ -2937,3 +2937,11 @@ R10-03 打包级 provenance 收口（2026-12-10，改动提交后主线执行）
 - verify-packaged-core：以 desktop 根为 unpackedDir（resources/core/macos-arm64/AmitiaCore 直接位于根）→ **PASS**，SourceGate=e709d053…，SHA 一致。说明： electron 正式打包（app.asar/release-*）仍需在签名机构建，本条验证的是「当前源码构建的 Core 与 stamp 一致且可被包装校验」这一环。
 结论：R10-03 残余中的「freeze manifest/Core provenance」由 BLOCKED 转为已闭环（附上述口径说明）。
 ```
+
+```text
+R10-03 残余收尾：Web §6 十档常态化 + B 系列声明语义（2026-12-10）
+- 新增官方 fixture scripts/rsi/perf/fixtures/agent-identity/（5 个真实包，源 artifacts/qa-20261112-fifth/isolated/bundled-plugins/agent-identities，哈希核对 MATCH）；scripts/rsi/perf/web-perf-matrix.mjs 默认并入 fixture（与 plugin/ 按 id 去重），diskUniquePackages=12，五档 0/1/3/5/10 全部 measured-real-metadata；顺带修复既有缺陷：版本比较误用绝对/相对路径、localeCompare 排序在部分 ICU 下不传递。
+- front 三个基准/实测测试统一口径：pluginCatalogBench/complexUiBench 已适配；r08RealPluginPerf.test.ts 经主线补齐同等适配（realPackageSources() 并入 fixture、码点排序、report.source 标注多源）→ 单跑即 12 包、blockedTiers=[]、五档可测；vitest 三文件 28 tests passed。
+- b-series-matrix builtinDeclaration 语义修正：从「空锚点反推」改为由 S01/S02 的 coverage.builtinDeclaration 事实推导（一致取值/不一致 Partial/无卡件 Pending），verifyMatrix 增一致性校验；重生成 MATRIX：modules=51 anchors=102 empty=0 builtin={Builtin:1,NoBuiltin:50,Partial:0,Pending:0}（旧版 {Pending:51}）。
+- 遗留决策项：fixture 侧 id 用 manifest plugin.id（斜杠形）、plugin/ 侧用文件名去版本（点号形），当前无交集；未来同包时需统一为 manifest id。
+```
