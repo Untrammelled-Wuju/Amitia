@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/u-ai/backend/internal/extension/kernel/domain"
 )
 
 var (
@@ -210,8 +212,13 @@ func (s *DefaultSupervisor) ReclaimIdleInstances(ctx context.Context, now time.T
 		return nil
 	}
 	cutoff := now.Add(-maxIdle)
+	type reclaimCandidate struct {
+		id          string
+		extensionID domain.ExtensionID
+	}
 	s.mu.RLock()
-	var victims []string
+	guard := s.residentGuard
+	var candidates []reclaimCandidate
 	for id, entry := range s.instances {
 		if entry.actual != ActualReady && entry.actual != ActualDegraded {
 			continue
@@ -224,10 +231,19 @@ func (s *DefaultSupervisor) ReclaimIdleInstances(ctx context.Context, now time.T
 			reference = entry.startedAt
 		}
 		if reference == nil || reference.Before(cutoff) {
-			victims = append(victims, id)
+			candidates = append(candidates, reclaimCandidate{id: id, extensionID: entry.identity.ExtensionID})
 		}
 	}
 	s.mu.RUnlock()
+	// 常驻判定在监督器锁外调用，避免 guard 回调（读 enablement 簿记）与监督器
+	// 锁形成反向加锁顺序。
+	var victims []string
+	for _, candidate := range candidates {
+		if guard != nil && candidate.extensionID != "" && guard(candidate.extensionID) {
+			continue
+		}
+		victims = append(victims, candidate.id)
+	}
 	var stopped []string
 	for _, id := range victims {
 		if err := s.Stop(ctx, id, StopReasonDrain); err == nil {

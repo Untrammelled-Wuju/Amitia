@@ -642,6 +642,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	instRepo := sqlite.NewInstallationRepository(db)
 	runtimeRepo := sqlite.NewRuntimeRepository(db)
 	moduleRepo := sqlite.NewModuleRepository(db)
+	extensionStateStore := sqlite.NewExtensionStateStore(db)
 	contribRepo := sqlite.NewContributionRepository(db)
 	opRepo := sqlite.NewOperationRepository(db)
 	scopeRepo := sqlite.NewScopeRepository(db)
@@ -699,7 +700,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		log.Printf("[original-error] %v", err)
 	}
 
-	pluginActivation, err := newPluginActivationCoordinator(ctx, instRepo, moduleRepo, supervisor, defaultPluginSweepInterval)
+	pluginActivation, err := newPluginActivationCoordinator(ctx, instRepo, moduleRepo, supervisor, defaultPluginSweepInterval, extensionStateStore)
 	if err != nil {
 		return nil, err
 	}
@@ -1302,7 +1303,6 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	hostAPIGateway.SetScopeChecker(host_api.NewManagerScopeChecker(scopeManager, host_api.NewSnapshotStoreAdapter(scopeStore)))
 	hostAPIGateway.SetPermissionSnapshotChecker(host_api.NewBrokerPermissionSnapshotChecker(host_api.NewPermissionSnapshotStoreAdapter(permSnapshotStore)).WithValidator(permIDValidator))
 	hostAPIGateway.SetAuditWriter(newHostAPIAuditWriter(sqlite.NewHostAPIAuditRepository(db)))
-	extensionStateStore := sqlite.NewExtensionStateStore(db)
 	charReader := b.characterReader
 	if charReader == nil {
 		charReader = NewDefaultCharacterReader()

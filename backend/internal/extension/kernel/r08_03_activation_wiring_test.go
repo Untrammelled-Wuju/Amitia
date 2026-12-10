@@ -237,7 +237,7 @@ func TestR08KernelIdleSweeperReclaimsTriggeredHost(t *testing.T) {
 	rt, container := newR08WiringRuntime(t, ctx, fakeRT)
 	defer container.Close()
 
-	reaper, err := newPluginActivationCoordinatorWithTTL(ctx, container.InstallationRepository, container.ModuleRepository, container.RuntimeSupervisor, 5*time.Millisecond, 20*time.Millisecond)
+	reaper, err := newPluginActivationCoordinatorWithTTL(ctx, container.InstallationRepository, container.ModuleRepository, container.RuntimeSupervisor, 5*time.Millisecond, 20*time.Millisecond, nil)
 	if err != nil {
 		t.Fatalf("coordinator: %v", err)
 	}

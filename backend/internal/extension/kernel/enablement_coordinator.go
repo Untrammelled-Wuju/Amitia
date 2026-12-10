@@ -2,8 +2,10 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
@@ -48,6 +50,26 @@ const (
 	defaultPluginSweepInterval = time.Minute
 	defaultPluginIdleTTL       = 5 * time.Minute
 )
+
+// residentWhitelistStorageKey 是常驻白名单在既有 versioned KV 存储中的键，
+// 命名与 rsi.runtime.state.v1 的「版本化 JSON 单键」风格一致。
+const residentWhitelistStorageKey = "rsi.plugin.resident.v1"
+
+// residentWhitelistNamespace 是全局命名空间：常驻白名单不属于任何单个扩展，
+// 复用 extension_kv_state 时用保留前缀避免与真实扩展 ID 冲突。
+const residentWhitelistNamespace = "__kernel__"
+
+// ResidentWhitelistStore 是常驻白名单的持久化端口，生产实现由既有
+// sqlite.ExtensionStateStoreRepository（extension_kv_state）适配，不新造平行存储。
+type ResidentWhitelistStore interface {
+	Get(ctx context.Context, extensionID, moduleID, key string) (json.RawMessage, int64, bool, error)
+	Set(ctx context.Context, extensionID, moduleID, key string, value json.RawMessage) (int64, error)
+}
+
+type residentWhitelistPayload struct {
+	SchemaVersion int      `json:"schemaVersion"`
+	ExtensionIDs  []string `json:"extensionIds"`
+}
 
 // pluginRuntimeHandle 是对监督器实例的轻量句柄，Close 只在实例仍存活时停止它。
 type pluginRuntimeHandle struct {
@@ -131,15 +153,17 @@ type PluginActivationCoordinator struct {
 	supervisor    runtime_supervisor.Supervisor
 	installer     *enablement.Installer
 	reaper        *enablement.IdleReaper
+	residents     ResidentWhitelistStore
+	idleTTL       time.Duration
 	stopSweeper   func()
 	sweepStarted  bool
 }
 
-func newPluginActivationCoordinator(ctx context.Context, installations domain.InstallationRepository, modules sqlite.ModuleRepository, supervisor runtime_supervisor.Supervisor, sweepInterval time.Duration) (*PluginActivationCoordinator, error) {
-	return newPluginActivationCoordinatorWithTTL(ctx, installations, modules, supervisor, sweepInterval, defaultPluginIdleTTL)
+func newPluginActivationCoordinator(ctx context.Context, installations domain.InstallationRepository, modules sqlite.ModuleRepository, supervisor runtime_supervisor.Supervisor, sweepInterval time.Duration, residents ResidentWhitelistStore) (*PluginActivationCoordinator, error) {
+	return newPluginActivationCoordinatorWithTTL(ctx, installations, modules, supervisor, sweepInterval, defaultPluginIdleTTL, residents)
 }
 
-func newPluginActivationCoordinatorWithTTL(ctx context.Context, installations domain.InstallationRepository, modules sqlite.ModuleRepository, supervisor runtime_supervisor.Supervisor, sweepInterval time.Duration, idleTTL time.Duration) (*PluginActivationCoordinator, error) {
+func newPluginActivationCoordinatorWithTTL(ctx context.Context, installations domain.InstallationRepository, modules sqlite.ModuleRepository, supervisor runtime_supervisor.Supervisor, sweepInterval time.Duration, idleTTL time.Duration, residents ResidentWhitelistStore) (*PluginActivationCoordinator, error) {
 	if supervisor == nil {
 		return nil, errors.New("kernel: plugin activation coordinator requires a runtime supervisor")
 	}
@@ -162,13 +186,80 @@ func newPluginActivationCoordinatorWithTTL(ctx context.Context, installations do
 		supervisor:    supervisor,
 		installer:     installer,
 		reaper:        reaper,
+		residents:     residents,
+		idleTTL:       idleTTL,
 		stopSweeper:   func() {},
 	}
 	installer.WithActivity(reaper.Observe)
 	reaper.WithResidentCheck(installer.Resident)
+	if defender, ok := supervisor.(*runtime_supervisor.DefaultSupervisor); ok {
+		defender.SetResidentGuard(func(extensionID domain.ExtensionID) bool {
+			return installer.Resident(string(extensionID))
+		})
+	}
+	if residents != nil {
+		if err := coordinator.restoreResidents(ctx); err != nil {
+			return nil, err
+		}
+	}
+	reaper.WithTick(func(tickCtx context.Context) {
+		coordinator.ReclaimIdleInstances(tickCtx, coordinator.idleTTL)
+	})
 	coordinator.stopSweeper = reaper.StartSweeper(ctx, sweepInterval)
 	coordinator.sweepStarted = true
 	return coordinator, nil
+}
+
+// restoreResidents 从持久化白名单恢复显式常驻登记；已卸载/未安装的条目直接
+// 丢弃，避免卸载残留把常驻语义带回已经不存在的扩展。
+func (c *PluginActivationCoordinator) restoreResidents(ctx context.Context) error {
+	raw, _, found, err := c.residents.Get(ctx, residentWhitelistNamespace, "", residentWhitelistStorageKey)
+	if err != nil {
+		return fmt.Errorf("kernel: load resident whitelist: %w", err)
+	}
+	if !found || len(raw) == 0 {
+		return nil
+	}
+	var payload residentWhitelistPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return fmt.Errorf("kernel: decode resident whitelist: %w", err)
+	}
+	installed := make(map[string]struct{})
+	insts, err := c.installations.ListInstallations(ctx)
+	if err != nil {
+		return fmt.Errorf("kernel: list installations for resident restore: %w", err)
+	}
+	for _, inst := range insts {
+		if inst.InstallationState == domain.InstallationStateInstalled {
+			installed[string(inst.ExtensionID)] = struct{}{}
+		}
+	}
+	for _, id := range payload.ExtensionIDs {
+		if _, ok := installed[id]; !ok {
+			continue
+		}
+		c.installer.SetResident(id, true)
+	}
+	return nil
+}
+
+// persistResidents 把当前常驻集合写回既有 KV 存储；错误原样返回给调用方。
+func (c *PluginActivationCoordinator) persistResidents(ctx context.Context) error {
+	if c.residents == nil {
+		return nil
+	}
+	ids := c.installer.ResidentIDs()
+	if ids == nil {
+		ids = []string{}
+	}
+	raw, err := json.Marshal(residentWhitelistPayload{SchemaVersion: 1, ExtensionIDs: ids})
+	if err != nil {
+		return fmt.Errorf("kernel: encode resident whitelist: %w", err)
+	}
+	if _, err := c.residents.Set(ctx, residentWhitelistNamespace, "", residentWhitelistStorageKey, raw); err != nil {
+		return fmt.Errorf("kernel: save resident whitelist: %w", err)
+	}
+	return nil
 }
 
 func resolvePluginInstance(supervisor runtime_supervisor.Supervisor) enablement.InstanceResolver {
@@ -308,11 +399,16 @@ func (c *PluginActivationCoordinator) stopInstances(ctx context.Context, instanc
 	return errors.Join(errs...)
 }
 
-func (c *PluginActivationCoordinator) SetResident(pluginID string, resident bool) {
-	if c == nil || c.installer == nil {
-		return
+// SetResident 显式登记/解除常驻插件，并把白名单落盘；错误原样返回。
+func (c *PluginActivationCoordinator) SetResident(pluginID string, resident bool) error {
+	if c == nil {
+		return nil
+	}
+	if c.installer == nil {
+		return errors.New("kernel: plugin activation coordinator is not ready")
 	}
 	c.installer.SetResident(pluginID, resident)
+	return c.persistResidents(context.Background())
 }
 
 func (c *PluginActivationCoordinator) Resident(pluginID string) bool {
@@ -329,15 +425,28 @@ func (c *PluginActivationCoordinator) ResidentIDs() []string {
 	return c.installer.ResidentIDs()
 }
 
+// ReclaimIdleInstances 是生产唯一回收入口：先由 IdleReaper 回收 enablement
+// 状态机跟踪的插件实例（drain + 生命周期回退），确认这一阶段没有出错后，再让
+// supervisor 级空闲回收处理其余宿主；常驻扩展在两阶段都被排除，且在途调用跳过。
+// 两阶段同 tick 顺序执行，不会出现同一实例被两条链重复 Stop。
 func (c *PluginActivationCoordinator) ReclaimIdleInstances(ctx context.Context, maxIdle time.Duration) []string {
 	if c == nil {
 		return nil
 	}
-	supervisor, ok := c.supervisor.(*runtime_supervisor.DefaultSupervisor)
-	if !ok {
-		return nil
+	reported, err := c.reaper.Sweep(ctx)
+	out := append([]string{}, reported.Released...)
+	if err != nil || maxIdle <= 0 {
+		sort.Strings(out)
+		return out
 	}
-	return supervisor.ReclaimIdleInstances(ctx, time.Now().UTC(), maxIdle)
+	defender, ok := c.supervisor.(*runtime_supervisor.DefaultSupervisor)
+	if !ok {
+		sort.Strings(out)
+		return out
+	}
+	out = append(out, defender.ReclaimIdleInstances(ctx, time.Now().UTC(), maxIdle)...)
+	sort.Strings(out)
+	return out
 }
 
 func (c *PluginActivationCoordinator) Stop() {

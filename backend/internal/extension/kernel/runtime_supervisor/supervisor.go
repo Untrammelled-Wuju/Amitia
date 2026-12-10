@@ -44,6 +44,18 @@ type DefaultSupervisor struct {
 	admission      AdmissionConfig
 	governor       *ColdPoolManager
 	rateLimiter    *EventRateLimiter
+	residentGuard  func(domain.ExtensionID) bool
+}
+
+// SetResidentGuard 注入常驻扩展判定：空闲回收必须跳过这些扩展的宿主，
+// 否则显式常驻会被当成普通空闲实例回收。guard 为 nil 时恢复默认（不豁免）。
+func (s *DefaultSupervisor) SetResidentGuard(guard func(domain.ExtensionID) bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.residentGuard = guard
+	s.mu.Unlock()
 }
 
 type CircuitConfig struct {

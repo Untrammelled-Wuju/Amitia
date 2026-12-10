@@ -455,8 +455,20 @@ func TestRSIP01P02ToolDiscoveryPluginAndContinuity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "pause", "goalId": unbound.ID}); err == nil {
-		t.Fatal("unbound goal cannot claim successful pause")
+	unboundPause, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "pause", "goalId": unbound.ID})
+	if err != nil {
+		t.Fatalf("goal without continuity must still accept goal-level pause: %v", err)
+	}
+	unboundGoal, ok := unboundPause["goal"].(interaction.EvolutionGoal)
+	if !ok || unboundGoal.Status != interaction.EvolutionGoalPaused {
+		t.Fatalf("goal-level pause must persist paused state: %+v", unboundPause)
+	}
+	if campaigns, ok := unboundPause["campaigns"].([]RSICampaignRecord); !ok || len(campaigns) != 0 {
+		t.Fatalf("goal-level pause without a campaign must not invent campaign records: %+v", unboundPause)
+	}
+	listGoals, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.RSIGoalControlToolName, map[string]any{"action": "list"})
+	if err != nil || listGoals["count"].(int) == 0 {
+		t.Fatalf("goal list must include goal-level goals: res=%v err=%v", listGoals, err)
 	}
 	listCont, err := runner.ExecuteRSIControlTool(ownerCtx, execCtx, builtin.ContinuityManageToolName, map[string]any{"action": "list"})
 	if err != nil || listCont["count"].(int) == 0 {

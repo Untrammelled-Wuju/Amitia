@@ -611,7 +611,27 @@ func (r *serverRSIControlToolRunner) handleRSIGoalControl(ctx context.Context, a
 				threadID = id
 			}
 		}
-		if threadID == "" || strings.TrimSpace(goal.CharacterID) == "" {
+		if threadID == "" {
+			campaigns, err := campaignRunner.controlGoalCampaigns(ctx, goal.ID, actor.SpaceID.String(), action)
+			if err != nil {
+				return nil, unknownControlOutcomeError{err: err}
+			}
+			updated, err := r.services.EvolutionStore.UpdateGoalStatusCAS(ctx, goalID, expectedRev, nextState)
+			if err != nil {
+				return nil, unknownControlOutcomeError{err: fmt.Errorf("campaign %s succeeded but goal update failed: %w", action, err)}
+			}
+			for _, campaign := range campaigns {
+				var live RSICampaignRecord
+				if err := campaignRunner.db.WithContext(ctx).Where("id = ? AND space_id = ? AND goal_id = ?", campaign.ID, goal.SpaceID, goal.ID).Take(&live).Error; err != nil {
+					return nil, unknownControlOutcomeError{err: fmt.Errorf("campaign %s readback failed: %w", campaign.ID, err)}
+				}
+				if live.Status != campaign.Status || live.Revision != campaign.Revision {
+					return nil, unknownControlOutcomeError{err: fmt.Errorf("campaign %s changed during goal control: expected status=%s revision=%d, actual status=%s revision=%d", campaign.ID, campaign.Status, campaign.Revision, live.Status, live.Revision)}
+				}
+			}
+			return map[string]interface{}{"action": action, "goal": updated, "campaigns": campaigns}, nil
+		}
+		if strings.TrimSpace(goal.CharacterID) == "" {
 			return nil, errors.New("goal has no verified continuity and character binding")
 		}
 		for offset := 0; ; offset += 200 {

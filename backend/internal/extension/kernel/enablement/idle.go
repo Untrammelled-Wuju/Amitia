@@ -45,6 +45,7 @@ type IdleReaper struct {
 	resolve       InstanceResolver
 	now           func() time.Time
 	residentCheck func(string) bool
+	tick          func(context.Context)
 	mu            sync.Mutex
 	last          map[string]time.Time
 }
@@ -85,6 +86,14 @@ func (r *IdleReaper) WithResidentCheck(check func(string) bool) *IdleReaper {
 	return r
 }
 
+// WithTick 用统一回收入口替换默认的 Sweep 单步驱动：生产装配把
+// 「enablement 生命周期回收 + supervisor 级空闲回收」合并为一次 tick，
+// 避免两条 tick 各自回收造成重复 Stop。tick 为 nil 时退回 Sweep。
+func (r *IdleReaper) WithTick(tick func(context.Context)) *IdleReaper {
+	r.tick = tick
+	return r
+}
+
 // StartSweeper 启动周期性空闲回收，返回停止函数。
 func (r *IdleReaper) StartSweeper(ctx context.Context, interval time.Duration) (stop func()) {
 	if r == nil || interval <= 0 {
@@ -102,6 +111,10 @@ func (r *IdleReaper) StartSweeper(ctx context.Context, interval time.Duration) (
 			case <-done:
 				return
 			case <-ticker.C:
+				if r.tick != nil {
+					r.tick(ctx)
+					continue
+				}
 				if _, err := r.Sweep(ctx); err != nil {
 					if ctx.Err() != nil {
 						return

@@ -3046,3 +3046,11 @@ R10-03 残余收口：macOS 打包与包装级校验通过（2026-12-10，用户
 - 结果：产出未签名 Amitia.app（CSC_IDENTITY_AUTO_DISCOVERY=false，跳过签名），包装级完整性校验 PASS——这是「当前源码构建的 Core 与 stamp 一致且可被包装校验」的完整证据；正式 Developer ID 签名与公证仍需签名机构（按用户口径记录，不在本机伪造）。
 - 说明：打包产物在 desktop/.rsi_tmp_evidence/mac-dir/（临时证据区，未入库）。
 ```
+
+```text
+残余收口两项（R01-02 目标级控制 / R08-03 回收与常驻持久化，2026-12-10，子代理执行，主线复核）
+- R01-02：rsi.goal.control 按 ThreadID 分流——有 continuity 走原路径（逐字未改）；无 continuity 跳过共享线程段直接对该目标自身 campaign 集合执行 controlGoalCampaigns + UpdateGoalStatusCAS + readback。space 归属、revision CAS、campaign 状态门、builtin system.admin/origin 校验全部保留；ThreadID 存在但 CharacterID 缺失仍拒绝。测试：无 ThreadID pause/resume/cancel 全链+readback、跨 space/过期 revision/非 owner/伪造 origin 全拒、有 ThreadID 原路径回归；./cmd/server -run TestRSI ok 39.763s。
+  残余：目标级分支复用 ControlCampaign 语义，无 continuity 那样的 operationID 幂等——成功后再重试会得到确定性冲突错误而非静默成功；如产品要求目标级幂等另立卡。
+- R08-03(a) supervisor 级空闲回收接入生产：DefaultSupervisor.SetResidentGuard + ReclaimIdleInstances 锁外常驻豁免；coordinator.ReclaimIdleInstances 重写为两阶段单一入口（IdleReaper.Sweep→supervisor 回收），IdleReaper.WithTick 让既有 ticker 每拍驱动。(b) 常驻白名单持久化：复用 kernel ExtensionStateStore（extension_kv_state，键 rsi.plugin.resident.v1，命名空间 __kernel__），构造时 restoreResidents 并按 ListInstallations 丢弃未安装条目，SetResident 落盘返回 error。测试 5 例（常驻豁免/在途跳过/tick 驱动重启回收/重启恢复常驻并 eager）。kernel 整包 ok 104.477s。
+  残余：①supervisor 阶段按全部受管实例空闲超时回收，可能波及 trusted_service/provider/gamehost 等非插件宿主（默认 TTL 5min），如需限定插件域需引入来源标记；②SetResident 用 context.Background() 落盘且错误上抛，调用方须检查；③卸载后白名单需下次启动才清除（功能正确，存储短残留）；④借用 __kernel__ 扩展域 KV，未来若有人 DeleteByExtension('__kernel__') 会误伤（当前无此调用）。
+```
