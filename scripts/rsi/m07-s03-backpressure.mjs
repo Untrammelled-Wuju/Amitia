@@ -10,6 +10,7 @@ export const EXIT_BACKPRESSURE = 75
 export const EXPECTED_PASSED = 14
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAG, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const QUEUE_FILE = 'bounded_queue.go'
+export const QUEUE_FIXTURE_FILE = 'bounded_queue_fixture_test.go'
 export const QUEUE_TEST_FILE = 'bounded_queue_test.go'
 
 export const EVIDENCE_ROWS = [
@@ -89,23 +90,23 @@ export function validateIsolation(evidence) {
   const defaultFiles = Array.isArray(evidence?.defaultFiles) ? evidence.defaultFiles : []
   const taggedFiles = Array.isArray(evidence?.taggedFiles) ? evidence.taggedFiles : []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
-  const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
-  if (!defaultFiles.includes(QUEUE_FILE)) problems.push(`default build missing ${QUEUE_FILE}`)
-  if (!taggedFiles.includes(QUEUE_FILE)) problems.push(`tagged build missing ${QUEUE_FILE}`)
+  // BoundedQueue 已降级为压力测试资产：生产文件必须缺席，类型/行为只存在于 *_test.go。
+  if (defaultFiles.includes(QUEUE_FILE)) problems.push(`default build 仍含生产文件 ${QUEUE_FILE}`)
+  if (taggedFiles.includes(QUEUE_FILE)) problems.push(`tagged build 仍含生产文件 ${QUEUE_FILE}`)
   if (!defaultTests.includes(QUEUE_TEST_FILE)) problems.push(`default tests missing ${QUEUE_TEST_FILE}`)
-  if (!taggedTests.includes(QUEUE_TEST_FILE)) problems.push(`tagged tests missing ${QUEUE_TEST_FILE}`)
+  if (!defaultTests.includes(QUEUE_FIXTURE_FILE)) problems.push(`default tests missing ${QUEUE_FIXTURE_FILE}`)
   if (taggedFiles.length !== defaultFiles.length) problems.push(`tagged files=${taggedFiles.length} want default=${defaultFiles.length}`)
   return problems
 }
 
 export function validateSource(root) {
-  const path = resolve(root, 'backend', 'internal', 'extension', 'kernel', 'task_runtime', QUEUE_FILE)
+  const path = resolve(root, 'backend', 'internal', 'extension', 'kernel', 'task_runtime', QUEUE_FIXTURE_FILE)
   const body = readFileSync(path, 'utf8')
-  return SOURCE_GUARDS.filter((guard) => !body.includes(guard)).map((guard) => `bounded queue is missing ${guard}`)
+  return SOURCE_GUARDS.filter((guard) => !body.includes(guard)).map((guard) => `bounded queue fixture is missing ${guard}`)
 }
 
 export function validateHardBound(root) {
-  const path = resolve(root, 'backend', 'internal', 'extension', 'kernel', 'task_runtime', QUEUE_FILE)
+  const path = resolve(root, 'backend', 'internal', 'extension', 'kernel', 'task_runtime', QUEUE_FIXTURE_FILE)
   const body = readFileSync(path, 'utf8')
   const problems = []
   if (body.includes('isP0P1')) problems.push('bounded queue must not copy the legacy priority bypass')

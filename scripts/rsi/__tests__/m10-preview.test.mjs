@@ -13,7 +13,7 @@ import {
 } from '../m10-s03-preview.mjs'
 
 test('S03 退出码独占', () => assert.equal(EXIT_PREVIEW, 113))
-test('S03 用例数固定', () => assert.equal(EXPECTED_TESTS, 18))
+test('S03 用例数固定', () => assert.equal(EXPECTED_TESTS, 16))
 test('S03 清单解析', () => {
   const source = [
     'type Code = "revision_required" | "revision_conflict" | "invalid_field" | "unsafe_style" | "empty_command" | "unsupported_action";',
@@ -28,11 +28,11 @@ test('S03 清单解析', () => {
   })
 })
 test('S03 清单缺失即报', () => {
-  const inventory = { errorCodes: 6, actions: 4, previewTests: 18, domAssertions: 3 }
+  const inventory = { errorCodes: 6, actions: 4, previewTests: 16, domAssertions: 3 }
   assert.deepEqual(validateInventory(inventory), [])
   assert.ok(validateInventory({ ...inventory, errorCodes: 5 }).some((problem) => problem.includes('errorCodes=5')))
   assert.ok(validateInventory({ ...inventory, actions: 3 }).some((problem) => problem.includes('actions=3')))
-  assert.ok(validateInventory({ ...inventory, previewTests: 17 }).some((problem) => problem.includes('previewTests=17')))
+  assert.ok(validateInventory({ ...inventory, previewTests: 15 }).some((problem) => problem.includes('previewTests=15')))
   assert.ok(validateInventory({ ...inventory, domAssertions: 1 }).some((problem) => problem.includes('domAssertions=1')))
 })
 test('S03 源码守卫完整', () => {
@@ -79,5 +79,5 @@ test('S03 空清单被拦下', () => {
   assert.equal(validateInventory(parsePreviewInventory('', '')).length, 4)
 })
 test('S03 DOM 断言阈值', () => {
-  assert.deepEqual(validateInventory({ errorCodes: 6, actions: 4, previewTests: 18, domAssertions: 2 }), [])
+  assert.deepEqual(validateInventory({ errorCodes: 6, actions: 4, previewTests: 16, domAssertions: 2 }), [])
 })

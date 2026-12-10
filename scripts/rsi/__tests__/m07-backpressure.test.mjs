@@ -9,6 +9,7 @@ import {
   GO_TEST_FLAGS,
   PACKAGE_PATH,
   QUEUE_FILE,
+  QUEUE_FIXTURE_FILE,
   QUEUE_TEST_FILE,
   RUN_PATTERN,
   SOURCE_GUARDS,
@@ -29,10 +30,10 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultFiles: ['queue.go', 'service.go', QUEUE_FILE].sort(),
-    taggedFiles: ['queue.go', 'service.go', QUEUE_FILE].sort(),
-    defaultTests: ['queue_test.go', QUEUE_TEST_FILE].sort(),
-    taggedTests: ['queue_test.go', QUEUE_TEST_FILE].sort()
+    defaultFiles: ['queue.go', 'service.go'].sort(),
+    taggedFiles: ['queue.go', 'service.go'].sort(),
+    defaultTests: ['queue_test.go', QUEUE_TEST_FILE, QUEUE_FIXTURE_FILE].sort(),
+    taggedTests: ['queue_test.go', QUEUE_TEST_FILE, QUEUE_FIXTURE_FILE].sort()
   }
 }
 
@@ -65,17 +66,18 @@ test('S03 未带 race、退出非零或数量不符时拦下', () => {
   assert.ok(validateEvidence({ ...rowSet(), failed: 1 }).some((p) => p.includes('failed=1')))
 })
 
-test('S03 关闭态：队列与测试不得进入默认构建', () => {
-  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go'] })
-  assert.ok(leaked.some((p) => p.includes(`default build missing ${QUEUE_FILE}`)))
-  const missing = validateIsolation({ ...isolation(), taggedFiles: ['queue.go'] })
-  assert.ok(missing.some((p) => p.includes(`tagged build missing ${QUEUE_FILE}`)))
-  const leakedTest = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
-  assert.ok(leakedTest.some((p) => p.includes(`default tests missing ${QUEUE_TEST_FILE}`)))
+test('S03 关闭态：生产文件必须缺席、fixture 与测试必须在默认构建', () => {
+  const leaked = validateIsolation({ ...isolation(), defaultFiles: ['base.go', QUEUE_FILE] })
+  assert.ok(leaked.some((p) => p.includes(`default build 仍含生产文件 ${QUEUE_FILE}`)))
+  const taggedLeak = validateIsolation({ ...isolation(), taggedFiles: ['queue.go', QUEUE_FILE] })
+  assert.ok(taggedLeak.some((p) => p.includes(`tagged build 仍含生产文件 ${QUEUE_FILE}`)))
+  const missingFixture = validateIsolation({ ...isolation(), defaultTests: ['base_test.go'] })
+  assert.ok(missingFixture.some((p) => p.includes(`default tests missing ${QUEUE_TEST_FILE}`)))
+  assert.ok(missingFixture.some((p) => p.includes(`default tests missing ${QUEUE_FIXTURE_FILE}`)))
 })
 
-test('S03 标签构建必须恰好新增一个生产文件', () => {
-  const extra = validateIsolation({ ...isolation(), taggedFiles: ['queue.go', 'service.go', QUEUE_FILE, 'extra.go'].sort() })
+test('S03 标签构建不得新增生产文件', () => {
+  const extra = validateIsolation({ ...isolation(), taggedFiles: ['queue.go', 'service.go', 'extra.go'].sort() })
   assert.ok(extra.some((p) => p.includes('tagged files=')))
 })
 
@@ -124,9 +126,9 @@ test('S03 标签与包路径固定', () => {
   assert.ok(GO_TEST_FLAGS.includes('rsi_backpressure'))
 })
 
-test('S03 渲染结果包含隔离计数与 13 行证据', () => {
+test('S03 渲染结果包含隔离计数与 14 行证据', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
+  assert.ok(text.includes('isolation: default_files=2 tagged_files=2 default_tests=3 tagged_tests=3'))
   assert.ok(text.includes('invocation=backpressure package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))
   assert.deepEqual(parseRows(text), EVIDENCE_ROWS)

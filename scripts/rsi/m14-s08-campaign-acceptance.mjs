@@ -33,7 +33,7 @@ export const SOURCE_GUARDS = [
   'TestM14C08CampaignEvidenceSummary',
   'TestM14C08CompletedStageRejectsFurtherResume',
   'CheckResumeEligibility',
-  'CampaignStageTaskRunID',
+  'func m14StageRunID(',
   'ResumeDecisionResume'
 ]
 

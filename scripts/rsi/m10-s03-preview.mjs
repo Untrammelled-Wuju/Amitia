@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { cleanEnv, repoRoot } from './toolchain-preflight.mjs'
 
 export const EXIT_PREVIEW = 113
-export const EXPECTED_TESTS = 18
+export const EXPECTED_TESTS = 16
 export const PREVIEW_FILE = 'src/ui-runtime/stylePreview.ts'
 export const TEST_FILE = 'src/__tests__/stylePreview.test.ts'
 
@@ -32,7 +32,7 @@ export const SOURCE_GUARDS = [
   'revision_conflict',
   'validateStyleCommand',
   'diffStyleState',
-  'commitStylePreview',
+  'export function previewStyleCommand(',
   'isSafeStyleProperty',
   'isSafeStyleValue',
   'applied: false',

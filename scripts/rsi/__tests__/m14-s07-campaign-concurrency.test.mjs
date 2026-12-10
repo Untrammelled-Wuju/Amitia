@@ -1,24 +1,28 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { repoRoot } from '../toolchain-preflight.mjs'
-import { EVIDENCE_ROWS, EXIT_CAMPAIGN_CONCURRENCY, SOURCE_GUARDS, TEST_PREFIX, renderEvidence, validateSource } from '../m14-s07-campaign-concurrency.mjs'
+import { verifyRetiredGate, renderRetiredEvidence } from '../lib/retired-gate.mjs'
+import { CARD_PREFIX, EXIT_CAMPAIGN_CONCURRENCY, RETIREMENT, runRetirement, validateSource } from '../m14-s07-campaign-concurrency.mjs'
 
-test('M14S07 退出码独占', () => assert.equal(EXIT_CAMPAIGN_CONCURRENCY, 164))
-test('M14S07 用例数固定', () => assert.equal(EVIDENCE_ROWS.length, 8))
-test('M14S07 源码守卫完整', () => {
+test('S07 退出码为该步独占', () => assert.equal(EXIT_CAMPAIGN_CONCURRENCY, 164))
+
+test('S07 退役规格固定', () => {
+  assert.ok(RETIREMENT.absent.includes('internal/continuity/m14_s07_concurrency_test.go'))
+  assert.equal(RETIREMENT.successors[0].symbol, 'DecideStageTaskSubmission')
+})
+
+test('S07 真实仓库通过退役核验', () => {
   assert.deepEqual(validateSource(repoRoot), [])
-  assert.equal(SOURCE_GUARDS.length, 10)
 })
-test('M14S07 用例前缀统一', () => assert.equal(TEST_PREFIX, 'TestM14AS07'))
-test('M14S07 渲染同时给出普通与竞态结果', () => {
-  const text = renderEvidence({ exit: 0, passed: 8, raceExit: 0, racePassed: 8 })
-  assert.ok(text.includes('rows=8 guards=19 goPassed=8 racePassed=8'))
-  assert.ok(text.includes('race exit=0'))
-  assert.equal((text.match(/m14-s07 /g) ?? []).length, 8)
+
+test('S07 退役证据行渲染', () => {
+  const text = renderRetiredEvidence(CARD_PREFIX, RETIREMENT, runRetirement(repoRoot))
+  assert.ok(text.includes(`invocation=${CARD_PREFIX} retired=true`))
+  assert.ok(text.includes('absent internal/continuity/campaign_protocol.go=true'))
+  assert.ok(text.includes('successor_tests ./internal/extension/kernel/task_runtime -run TestM14C09 exit=0 passed=5'))
 })
-test('M14S07 证据行固定', () => {
-  assert.ok(EVIDENCE_ROWS[0].includes('dispatches a stage task once'))
-  assert.ok(EVIDENCE_ROWS[2].includes('continues from checkpoint'))
-  assert.ok(EVIDENCE_ROWS[4].includes('stale lease write'))
-  assert.ok(EVIDENCE_ROWS[5].includes('thirty two concurrent claims'))
+
+test('S07 未删净会被报出', () => {
+  const leaked = verifyRetiredGate(repoRoot, { ...RETIREMENT, absent: [...RETIREMENT.absent, 'internal/extension/kernel/task_runtime/models.go'] })
+  assert.ok(leaked.problems.some((p) => p.includes('已退役实现仍存在')))
 })

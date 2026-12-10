@@ -41,8 +41,8 @@ export const LAYERS = [
   },
   {
     name: 'ts-approval',
-    file: 'front/src/stores/styleCommandApproval.ts',
-    tokens: ['expectedRevision', 'commitStyleCommandPreview', 'preview']
+    file: 'front/src/ui-runtime/styleCommand.ts',
+    tokens: ['expectedRevision', 'serializeStyleCommand', 'runStyleCommand']
   }
 ]
 
