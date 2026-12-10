@@ -2945,3 +2945,10 @@ R10-03 残余收尾：Web §6 十档常态化 + B 系列声明语义（2026-12-1
 - b-series-matrix builtinDeclaration 语义修正：从「空锚点反推」改为由 S01/S02 的 coverage.builtinDeclaration 事实推导（一致取值/不一致 Partial/无卡件 Pending），verifyMatrix 增一致性校验；重生成 MATRIX：modules=51 anchors=102 empty=0 builtin={Builtin:1,NoBuiltin:50,Partial:0,Pending:0}（旧版 {Pending:51}）。
 - 遗留决策项：fixture 侧 id 用 manifest plugin.id（斜杠形）、plugin/ 侧用文件名去版本（点号形），当前无交集；未来同包时需统一为 manifest id。
 ```
+
+```text
+R10-03 残余②③收口：底模不变量守卫 + 真实包 id 命名空间统一（2026-12-10）
+- 新增 scripts/check-base-model-invariance.mjs（白名单式扫描，非全仓盲扫）：仅扫 backend/mobile_app/front/desktop 四根、白名单代码/配置扩展名+显式依赖清单；排除 docs/artifacts/qa/testdata/third_party/vendor/node_modules/dist/build/.dart_tool/release* 等，锁文件与压缩产物跳过、单文件>2MiB 跳过；行级放行 ExplorationEvidence/pretrained 等既有命名。22 条规则 7 族（fine-tune入口/训练循环/训练数据/训练框架/依赖清单/启动命令/LoRA 配置），命中输出「规则码 文件:行号 原因」，四个扫描根缺失或读失败 fail-closed BLOCKED。实测：**PASS**（scannedFiles=8439，scannedLines=1,805,909，rules=22，hits=0）。单测 node --test 10/10（正反夹具、退出码 0/1、确定性排序、大文件/锁跳过）。
+- 真实包 id 命名空间统一：perf 脚本与三个前端测试统一取 `manifest.plugin.id → （兼容旧版）manifest.extension.id → 文件名去版本`；关键发现 plugin/ 有 168 个旧 manifest 只有 extension.id（斜杠形权威 id），若只读 plugin.id 会把同名包分裂成两个 id——新口径下三源去重后恒为 12 个唯一 id（旧版 4 个与新版本完全重合）。来源序保持 plugin/ 优先、fixture 补缺（避免字典序挤占低档位）；tier10 descriptors 仍 31。五档复跑全部 measured-real-metadata、blockedTiers=[]；vitest 3 files/28 tests 通过；web-perf-matrix EXIT=0；性能同量级（planMs 0.008–0.144ms、sliceMs≤0.021ms）。
+- 残余：静态白名单不覆盖运行时下载依赖/远程训练脚本/二进制产物；latest 选择仍为绝对路径字典序（既有行为未改）；id 命名空间仅统一 Web perf 三处，后端与其它端各自取 id 的现状保留；plugin.id 与 extension.id 若未来不一致需再定优先级。
+```

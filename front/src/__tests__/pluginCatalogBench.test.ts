@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -14,11 +15,36 @@ import {
 } from "../ui-runtime/pluginCatalogBench";
 import { PluginListChannel } from "../ui-runtime/pluginListWindow";
 
-// 真实包口径与 web-perf-matrix.mjs 对齐：plugin/ 缓存 + 官方 fixture（scripts/rsi/perf/fixtures/agent-identity）。
+// 真实包口径与 web-perf-matrix.mjs、complexUiBench/r08RealPluginPerf 对齐：
+// plugin/ 缓存 + 官方 fixture（scripts/rsi/perf/fixtures/agent-identity），按 manifest.plugin.id 去重。
 function realPluginRoots(root: string): string[] {
   return [resolve(root, "plugin"), resolve(root, "scripts/rsi/perf/fixtures/agent-identity")].filter((dir) =>
     existsSync(dir)
   );
+}
+
+function stripVersion(name: string): string {
+  return name.replace(/-\d+(?:\.\d+)*\.amitiax$/, "");
+}
+
+function readManifest(absolutePath: string): Record<string, unknown> | null {
+  const result = spawnSync("unzip", ["-p", absolutePath, "manifest.json"], { encoding: "utf8", maxBuffer: 64 << 20 });
+  if (result.status !== 0) return null;
+  try {
+    return JSON.parse(result.stdout) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function manifestIdOf(manifest: Record<string, unknown> | null): string | null {
+  for (const key of ["plugin", "extension"] as const) {
+    const section = manifest?.[key];
+    if (!section || typeof section !== "object") continue;
+    const id = (section as Record<string, unknown>).id;
+    if (typeof id === "string" && id) return id;
+  }
+  return null;
 }
 
 function collectRealPlugins(root: string): BenchPlugin[] {
@@ -31,7 +57,7 @@ function collectRealPlugins(root: string): BenchPlugin[] {
         continue;
       }
       if (!entry.name.endsWith(".amitiax")) continue;
-      const baseId = entry.name.replace(/-\d+(?:\.\d+)*\.amitiax$/, "");
+      const baseId = manifestIdOf(readManifest(full)) ?? stripVersion(entry.name);
       if (!found.has(baseId)) {
         found.set(baseId, {
           pluginId: baseId,

@@ -10,14 +10,37 @@ interface RealPackage {
   id: string;
   file: string;
   absolutePath: string;
+  manifest: Record<string, unknown> | null;
+  rank: number;
 }
 
 function stripVersion(name: string): string {
   return name.replace(/-\d+(?:\.\d+)*\.amitiax$/, "");
 }
 
+function readManifest(absolutePath: string): Record<string, unknown> | null {
+  const result = spawnSync("unzip", ["-p", absolutePath, "manifest.json"], { encoding: "utf8", maxBuffer: 64 << 20 });
+  if (result.status !== 0) return null;
+  try {
+    return JSON.parse(result.stdout) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+// manifest.plugin.id 为权威 id；旧版清单只有 extension.id 时同样视为权威 id。
+function manifestIdOf(manifest: Record<string, unknown> | null): string | null {
+  for (const key of ["plugin", "extension"] as const) {
+    const section = manifest?.[key];
+    if (!section || typeof section !== "object") continue;
+    const id = (section as Record<string, unknown>).id;
+    if (typeof id === "string" && id) return id;
+  }
+  return null;
+}
+
 // 真实包口径与 web-perf-matrix.mjs、pluginCatalogBench/complexUiBench 对齐：
-// plugin/ 缓存 + 官方 fixture（scripts/rsi/perf/fixtures/agent-identity），按 manifest 文件名去重。
+// plugin/ 缓存 + 官方 fixture（scripts/rsi/perf/fixtures/agent-identity），按 manifest id 去重，文件名仅在无 id 时兜底。
 function realPackageSources(root: string): string[] {
   return [
     resolve(root, "plugin"),
@@ -42,23 +65,15 @@ function discoverPackages(root: string): RealPackage[] {
   for (const dir of sources) walk(dir);
   const latest = new Map<string, RealPackage>();
   for (const file of files) {
-    const id = stripVersion(file.split("/").pop() ?? "");
+    const manifest = readManifest(file);
+    const id = manifestIdOf(manifest) ?? stripVersion(file.split("/").pop() ?? "");
+    const rank = sources.findIndex((dir) => file.startsWith(`${dir}/`));
     const previous = latest.get(id);
-    if (!previous || file > previous.absolutePath) {
-      latest.set(id, { id, file: file.slice(sources[0].length + 1), absolutePath: file });
+    if (!previous || rank < previous.rank || (rank === previous.rank && file > previous.absolutePath)) {
+      latest.set(id, { id, file: file.slice(sources[0].length + 1), absolutePath: file, manifest, rank });
     }
   }
-  return Array.from(latest.values()).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-}
-
-function manifestOf(pkg: RealPackage): Record<string, unknown> | null {
-  const result = spawnSync("unzip", ["-p", pkg.absolutePath, "manifest.json"], { encoding: "utf8" });
-  if (result.status !== 0) return null;
-  try {
-    return JSON.parse(result.stdout) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+  return Array.from(latest.values()).sort((left, right) => left.rank - right.rank || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
 interface ManifestFacts {
@@ -206,7 +221,7 @@ describe("R08-05 真实插件包性能矩阵", () => {
   it("按磁盘真实包动态发现并测量 0/1/3/5/10 档", () => {
     const root = resolve(process.cwd(), "..");
     const packages = discoverPackages(root);
-    const manifests = new Map(packages.map((pkg) => [pkg.id, manifestOf(pkg)]));
+    const manifests = new Map(packages.map((pkg) => [pkg.id, pkg.manifest]));
     const facts = packages.map((pkg) => factsOf(pkg, manifests.get(pkg.id) ?? null));
     const tiers = [0, 1, 3, 5, 10];
     const rows = tiers.map((tier) => {

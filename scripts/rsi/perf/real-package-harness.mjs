@@ -5,22 +5,11 @@ import {
   discoverRealPackages,
   mergePackageDiscoveries,
   repoRoot,
-  runCapture,
   writeJson
 } from './provenance.mjs'
 
 const FRONT = resolve(repoRoot, 'front')
 export const REAL_PACKAGE_TIERS = [0, 1, 3, 5, 10]
-
-function manifestOf(pkg) {
-  const result = runCapture('unzip', ['-p', pkg.absolutePath, 'manifest.json'])
-  if (result.status !== 0) return null
-  try {
-    return JSON.parse(result.stdout)
-  } catch {
-    return null
-  }
-}
 
 function factsOf(pkg, manifest) {
   const modules = Array.isArray(manifest?.modules) ? manifest.modules : []
@@ -149,10 +138,10 @@ function measureTier(tier, pkgs, manifests, runtime) {
 }
 
 // 在 node harness 中真实执行 PageModuleLoader/PluginListWindow，测量 plugin/ + 官方 fixture 合并后的五档。
-// vitest 用例 front/src/__tests__/r08RealPluginPerf.test.ts 仍按自身口径扫描 plugin/；本 harness 只负责矩阵口径。
+// 包发现与 vitest 用例 front/src/__tests__/r08RealPluginPerf.test.ts 同口径：manifest.plugin.id（兼容旧版 extension.id）去重。
 export async function measureRealPackagePerf(root = repoRoot, outputPath) {
   const merged = mergePackageDiscoveries(discoverRealPackages(root), discoverFixturePackages(root))
-  const manifests = new Map(merged.packages.map((pkg) => [pkg.id, manifestOf(pkg)]))
+  const manifests = new Map(merged.packages.map((pkg) => [pkg.id, pkg.manifest ?? null]))
   const facts = merged.packages.map((pkg) => factsOf(pkg, manifests.get(pkg.id)))
   const runtime = await loadFrontRuntime()
   const tiers = REAL_PACKAGE_TIERS.map((tier) => {

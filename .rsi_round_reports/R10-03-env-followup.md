@@ -223,3 +223,67 @@ ls: desktop/release-ci: No such file or directory
 - 报告：`/Users/untrammelled/Desktop/Project/U-AI/.rsi_round_reports/R10-03-env-followup.md`
 - 性能产物：`artifacts/rsi/r08-05/web-real-plugin-perf.json`、`artifacts/rsi/r08-05/web-perf-matrix.json`
 - 日志/脚本：`.rsi_tmp_evidence/r1003-env/`（freeze-verify.log、prebuild.log、verify-packaged-core.log、source-gate-current.{mjs,json}、web-perf-matrix.log、r1003-*.log、staged-packages/）
+
+## 7. 追加（2026-12-10）：R10-03 残余②「底模固定为推理服务、不进入模型训练」可执行守卫
+
+### 7.1 结论
+
+原第 5.2 条缺口已补齐：新增 `scripts/check-base-model-invariance.mjs`，把设计不变量转为白名单式可执行断言；真实仓库当前 PASS（hits=0）。配套单测 `scripts/rsi/__tests__/check-base-model-invariance.test.mjs` 10/10 通过。
+
+### 7.2 扫描规则摘要
+
+- 范围白名单：仅 `backend`、`mobile_app`、`front`、`desktop` 四个根；只读源码/配置扩展名（代码 `.go/.dart/.ts/.tsx/.js/.jsx/.mjs/.cjs/.vue/.py/.rb/.java/.kt/.kts/.rs/.sh/.bash/.zsh/.ps1/.bat/.cmd`；配置 `.json/.yaml/.yml/.toml/.ini/.cfg/.conf/.mod/.sum/.gradle/.xml/.properties/.env`；清单名 `requirements*.txt/pyproject.toml/setup.py/setup.cfg/Pipfile/environment*.yml/conda.yaml/manifest.txt`）。不做全仓关键字盲扫。
+- 目录排除：`node_modules`、`dist`、`dist-types`、`build`、`out`、`.dart_tool`、`.git`、`target`、`coverage`、`.venv`、`venv`、`env`、`__pycache__`、`third_party`、`vendor`、`testdata`、`artifacts`、`docs`、`doc`、`qa`、`.rsi_tmp_evidence`、`.rsi_round_reports`、`logs`、`log`、`.cache`、`.vite`、`.gradle` 等；锁文件（`package-lock.json/pnpm-lock.yaml/yarn.lock/pubspec.lock` 等）与压缩产物（`*.min.js/*.map/*.d.ts/*.freezed.dart/*.g.dart/*.gr.dart`）跳过；单文件 >2 MiB 跳过。
+- 规则 22 条，分 7 族：fine-tune-entry（`FINE_TUNE_WORD/HF_TRAINER/PEFT_USAGE/RLHF_ALGO/SAVE_PRETRAINED/JS_FINETUNE_API`）、training-loop（`BACKWARD_CALL/OPTIMIZER_STEP/ZERO_GRAD/GRADIENT_TAPE/FIT_CALL/TRAINABLE_TRUE/TRAIN_STEP_SYMBOL/TRAIN_FN_DEF`）、training-data（`DATASET_TRAIN`）、training-framework（`TORCH_TRAIN/TF_TRAIN`）、dependency-manifest（`PY_TRAIN_DEP/GO_TRAIN_DEP`）、training-entrypoint（`SHELL_TRAIN_ENTRY`）、fine-tune-config（`LORA_KEYS/CONFIG_TRAIN_KEY`）。每条命中输出 `规则码 文件:行号 原因` 与源码行片段。
+- 假阳性抑制：`ExplorationEvidence`/`exploratory`/`from_pretrained`/`pretrained` 行级放行（与既有 RSI 证据命名一致）；规则使用词边界，避免 `Explora…` 误命中 `lora` 之类子串。fail-closed：四个扫描根全部缺失、或任一本该可读文件读取失败 → BLOCKED，不伪造 PASS。
+
+### 7.3 用法
+
+```
+AmitiaData/node/bin/node scripts/check-base-model-invariance.mjs
+AmitiaData/node/bin/node scripts/check-base-model-invariance.mjs --root <repo>
+AmitiaData/node/bin/node scripts/check-base-model-invariance.mjs --json
+AmitiaData/node/bin/node --test scripts/rsi/__tests__/check-base-model-invariance.test.mjs
+```
+
+### 7.4 PASS 实测输出（2026-12-10）
+
+```
+[base-model-invariance] PASS
+root=/Users/untrammelled/Desktop/Project/U-AI
+scope=backend,mobile_app,front,desktop
+scannedFiles=8439 scannedLines=1805909 rules=22 hits=0
+fileCounts={"code":8340,"config":99}
+excludedDirsMatched=.dart_tool,.gradle,artifacts,build,dist,dist-types,docs,log,logs,node_modules,out,testdata,third_party,vendor
+SCAN_EXIT=0
+```
+
+### 7.5 单测结果（10/10）
+
+```
+✔ 真实仓库底模不变量扫描通过且覆盖面足够
+✔ 正常推理服务源码与配置不误报
+✔ 训练循环代码被检出并给出行号
+✔ 微调库、LoRA 配置与 OpenAI 微调 API 被检出
+✔ 排除 docs/artifacts/qa 证据目录与构建产物，已知假阳性词不误报
+✔ 白名单只接受源码与配置扩展名
+✔ 扫描结果确定且命中按文件行号稳定排序
+✔ CLI 退出码：正常 fixture 为 0，训练 fixture 为 1
+✔ collectScanFiles 跳过锁文件、压缩产物与超限文件
+✔ 缺失全部扫描根时 BLOCKED 且不伪造 PASS
+ℹ tests 10  pass 10  fail 0
+```
+
+fixtures 全部构造在临时目录（`os.tmpdir()`），测试后清理，不污染仓库。
+
+### 7.6 残余与风险
+
+1. 静态白名单只能证明「四个根内可扫描文本中无训练/微调入口」，不能覆盖运行时下载依赖、远程拉起的训练脚本或二进制产物中的训练逻辑。
+2. 通用 ML 框架（torch/tensorflow/keras 等）单纯出现在依赖清单不直接判 BLOCKED（避免误伤推理部署），仅在出现训练组件/循环/梯度等强信号时命中；若未来有人以裸框架手写训练而不触发上述模式，需人工复核。
+3. 排除目录（`docs/artifacts/qa/third_party/vendor/testdata` 等）与 >2 MiB 大文件不在扫描内；放在这些位置或更大文件中的训练代码不会被此门禁用例捕获。
+4. 非白名单扩展名（除显式清单名外的 `.txt/.md` 等）不扫描；依赖若只存在于 lockfile 而不在直接清单中，由代码层规则兜底而非依赖规则。
+5. 规则为正则模式，存在被同义词绕过的可能；发布前如需更强保证，应结合 freeze manifest/产物 hash 一并核验。
+
+### 7.7 改动面与证据
+
+新增仅两个脚本文件并追加本报告小节：`scripts/check-base-model-invariance.mjs`、`scripts/rsi/__tests__/check-base-model-invariance.test.mjs`、本报告第 7 节。未触碰 `backend/mobile_app/front/desktop` 源码、其他 `scripts`、`artifacts` 与台账主文档；未执行 git pull/push/commit。

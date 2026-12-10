@@ -74,6 +74,32 @@ function compareIds(left, right) {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
+export function readManifestJson(absolutePath) {
+  const result = runCapture('unzip', ['-p', absolutePath, 'manifest.json'], { maxBuffer: 64 << 20 })
+  if (result.status !== 0) return null
+  try {
+    return JSON.parse(result.stdout)
+  } catch {
+    return null
+  }
+}
+
+// manifest 缺失 plugin.id 时兼容旧版 extension.id；两者都是清单内的权威扩展 id。
+export function manifestPluginId(manifest) {
+  for (const key of ['plugin', 'extension']) {
+    const section = manifest?.[key]
+    if (!section || typeof section !== 'object') continue
+    const id = section.id
+    if (typeof id === 'string' && id) return id
+  }
+  return null
+}
+
+// 统一真实包命名空间：优先 manifest.plugin.id（兼容旧版 extension.id），文件名仅在 manifest 无 id 时兜底。
+export function packageIdOf(manifest, fileName) {
+  return manifestPluginId(manifest) ?? stripVersion(fileName)
+}
+
 export function discoverRealPackages(root = repoRoot) {
   const pluginDir = resolve(root, 'plugin')
   if (!existsSync(pluginDir)) return { source: pluginDir, packages: [], uniqueIds: [] }
@@ -92,9 +118,10 @@ export function discoverRealPackages(root = repoRoot) {
   const latest = new Map()
   for (const file of files) {
     const name = file.slice(pluginDir.length + 1)
-    const id = stripVersion(name.split('/').pop())
+    const manifest = readManifestJson(file)
+    const id = packageIdOf(manifest, name.split('/').pop())
     const previous = latest.get(id)
-    if (!previous || file > previous.absolutePath) latest.set(id, { id, file: name, absolutePath: file })
+    if (!previous || file > previous.absolutePath) latest.set(id, { id, file: name, absolutePath: file, manifest })
   }
   const packages = Array.from(latest.values()).sort((left, right) => compareIds(left.id, right.id))
   return {
@@ -109,20 +136,7 @@ export function discoverRealPackages(root = repoRoot) {
 // 用于在 plugin/ 缓存不足 10 个唯一包时把 Web §6 的 0/1/3/5/10 五档变成常态可达。
 export const FIXTURE_PACKAGE_DIR = 'scripts/rsi/perf/fixtures/agent-identity'
 
-function manifestPluginId(absolutePath) {
-  const result = runCapture('unzip', ['-p', absolutePath, 'manifest.json'])
-  if (result.status !== 0) return null
-  try {
-    const manifest = JSON.parse(result.stdout)
-    const id = manifest?.plugin?.id
-    return typeof id === 'string' && id ? id : null
-  } catch {
-    return null
-  }
-}
-
-// fixture 包按 manifest 的 plugin.id 去重；文件名本身已采用 <manifestId>-<version>.amitiax 规范命名，
-// 因此 manifest 缺失时回退到文件名去版本，保持与 plugin/ 发现一致的口径。
+// fixture 包与 plugin/ 缓存共用同一命名空间：manifest.plugin.id（兼容旧版 extension.id）优先，文件名兜底。
 export function discoverFixturePackages(root = repoRoot) {
   const dir = resolve(root, FIXTURE_PACKAGE_DIR)
   if (!existsSync(dir)) return { source: dir, fileCount: 0, packages: [], uniqueIds: [] }
@@ -141,9 +155,10 @@ export function discoverFixturePackages(root = repoRoot) {
   const latest = new Map()
   for (const file of files) {
     const fileName = file.slice(dir.length + 1)
-    const id = manifestPluginId(file) ?? stripVersion(fileName.split('/').pop())
+    const manifest = readManifestJson(file)
+    const id = packageIdOf(manifest, fileName.split('/').pop())
     const previous = latest.get(id)
-    if (!previous || file > previous.file) latest.set(id, { id, file: fileName, absolutePath: file })
+    if (!previous || file > previous.file) latest.set(id, { id, file: fileName, absolutePath: file, manifest })
   }
   const packages = Array.from(latest.values()).sort((left, right) => compareIds(left.id, right.id))
   return {
@@ -154,7 +169,8 @@ export function discoverFixturePackages(root = repoRoot) {
   }
 }
 
-// 合并多个来源的真实包发现结果，按 manifest id 去重；先传入的来源优先（plugin/ 行为保持不变，fixture 只补缺）。
+// 合并多个来源的真实包发现结果，按 manifest id 去重；先传入的来源优先（plugin/ 行为保持不变，fixture 只补缺），
+// 返回顺序为来源插入序（每个来源内部按 id 码点排序），不再做全局重排。
 export function mergePackageDiscoveries(...discoveries) {
   const merged = new Map()
   let fileCount = 0
@@ -164,7 +180,7 @@ export function mergePackageDiscoveries(...discoveries) {
       if (!merged.has(pkg.id)) merged.set(pkg.id, pkg)
     }
   }
-  const packages = Array.from(merged.values()).sort((left, right) => compareIds(left.id, right.id))
+  const packages = Array.from(merged.values())
   return {
     sources: discoveries.map((discovery) => discovery.source),
     fileCount,

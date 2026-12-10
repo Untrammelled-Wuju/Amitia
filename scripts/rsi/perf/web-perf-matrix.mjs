@@ -38,8 +38,9 @@ function loadIfExists(path) {
 
 export async function buildWebReport({ skipRun = false } = {}) {
   const environment = envSnapshot()
-  // plugin/ 是 gitignore 缓存，唯一包数量不足 10；默认叠加官方 fixture（scripts/rsi/perf/fixtures/agent-identity）
-  // 按 manifest id 去重后并入，使 0/1/3/5/10 五档常态可达；plugin/ 有则保留、fixture 只补缺。
+  // plugin/ 是 gitignore 缓存，唯一包数量不足 10；默认叠加官方 fixture（scripts/rsi/perf/fixtures/agent-identity）。
+  // 两侧均以 manifest.plugin.id（兼容旧版 extension.id）为权威 id，plugin/ 优先、fixture 只补缺，按唯一 id 去重后并入，
+  // 使 0/1/3/5/10 五档常态可达。
   const disk = mergePackageDiscoveries(discoverRealPackages(repoRoot), discoverFixturePackages(repoRoot))
   const installed = readInstalledPlugins(repoRoot)
   const vitest = skipRun
