@@ -3,11 +3,13 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
+	"github.com/u-ai/backend/internal/extension/kernel/enablement"
 	"github.com/u-ai/backend/internal/extension/kernel/execution"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/schedule"
@@ -314,6 +316,26 @@ func (a *SupervisorRuntimeHandlerAdapter) Invoke(ctx context.Context, handlerID 
 		ResultJSON: result.Output,
 	}, nil
 }
+
+// TaskPluginActivator 把内核 PluginActivationCoordinator 适配成任务运行时的
+// 按需激活端口；触发语义固定为 TriggerTask（任务执行需要目标扩展宿主就绪）。
+type TaskPluginActivator struct {
+	Coordinator *PluginActivationCoordinator
+}
+
+func NewTaskPluginActivator(coordinator *PluginActivationCoordinator) *TaskPluginActivator {
+	return &TaskPluginActivator{Coordinator: coordinator}
+}
+
+func (a *TaskPluginActivator) Activate(ctx context.Context, extensionID string) error {
+	if a == nil || a.Coordinator == nil {
+		return errors.New("kernel: plugin activation coordinator is not ready")
+	}
+	_, err := a.Coordinator.EnsureActivated(ctx, extensionID, enablement.TriggerTask)
+	return err
+}
+
+var _ task_runtime.PluginActivationPort = (*TaskPluginActivator)(nil)
 
 func BuildScheduleTaskEnqueueFunc(service *task_runtime.TaskRuntimeService) schedule.TaskEnqueueFunc {
 	adapter := NewTaskRuntimeEnqueueAdapter(service)

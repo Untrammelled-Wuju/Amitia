@@ -1125,6 +1125,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 			}
 			return root, release, nil
 		}
+		taskCfg.PluginActivator = NewTaskPluginActivator(pluginActivation)
 		taskRuntimeService = task_runtime.NewTaskRuntimeService(taskRepo, taskCfg)
 		taskHandler = task_runtime.NewTaskRuntimeHandler(taskRuntimeService)
 	}
@@ -2525,6 +2526,9 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	supervisor.SetCrashObserver(container.PluginBroker)
 	// Provider 失效/恢复经真实探测后增量同步到能力注册表，避免用注册记录当健康。
 	supervisor.SetHealthObserver(kernelProviderHealthObserver{reconciler: extensionProviderReconciler})
+	// 按需激活成功后立即用真实探测健康回填 provider 实例，修复非 builtin
+	// provider 启用/恢复后长期停留在 unknown 的展示问题。
+	supervisor.SetActivationObserver(kernelActivationHealthBackfill{supervisor: supervisor})
 	if err := registerPluginBrokerRoutes(hostAPIGateway, container.PluginBroker); err != nil {
 		return nil, fmt.Errorf("kernel: register plugin broker routes: %w", err)
 	}
@@ -3323,6 +3327,23 @@ func (o kernelProviderHealthObserver) RuntimeProbed(_ context.Context, result ru
 		}
 	}
 	return nil
+}
+
+// kernelActivationHealthBackfill 在按需激活成功后用真实探测结果回填 provider
+// 实例健康。回填值只来自 Probe（真实宿主 Health），探测不健康时同步为
+// unhealthy/degraded；同步失败原样记录，不影响已成功的激活。
+type kernelActivationHealthBackfill struct {
+	supervisor *runtime_supervisor.DefaultSupervisor
+}
+
+func (b kernelActivationHealthBackfill) RuntimeActivated(ctx context.Context, result runtime_supervisor.ReconcileResult) {
+	if b.supervisor == nil || result.DefinitionID == "" {
+		return
+	}
+	probeResult := b.supervisor.Probe(context.WithoutCancel(ctx), result.DefinitionID)
+	if probeResult.SyncError != nil {
+		log.Printf("[activation-health] %v", probeResult.SyncError)
+	}
 }
 
 func kernelCapabilityHealthStatus(status runtime_supervisor.HealthStatus) capability.HealthStatus {

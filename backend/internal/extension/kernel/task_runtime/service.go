@@ -693,6 +693,15 @@ func (s *TaskRuntimeService) executeTaskRun(ctx context.Context, run *TaskRun) {
 		return
 	}
 
+	// 本地任务在进程启动前按 TriggerTask 语义激活目标扩展宿主；失败原样落终态，
+	// 不吞异常、不改权限边界。远程放置的宿主由目标设备/云端各自激活，不在核心重复启动。
+	if s.config.PluginActivator != nil {
+		if err := s.config.PluginActivator.Activate(ctx, run.ExtensionID); err != nil {
+			s.failRun(ctx, run, ErrTaskRuntimeStartFailed, "activate extension host: "+err.Error())
+			return
+		}
+	}
+
 	workspace, err := s.createTaskWorkspace(run.TaskRunID)
 	if err != nil {
 		s.failRun(ctx, run, ErrTaskRuntimeStartFailed, fmt.Sprintf("workspace: %v", err))

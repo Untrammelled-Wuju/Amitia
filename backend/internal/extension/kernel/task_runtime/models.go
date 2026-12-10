@@ -423,6 +423,11 @@ type TaskQueueEntry struct {
 	CreatedAt      time.Time  `json:"createdAt"`
 }
 
+// PluginActivationPort 是任务执行前按 TriggerTask 语义确保目标扩展宿主就绪的窄端口。
+type PluginActivationPort interface {
+	Activate(ctx context.Context, extensionID string) error
+}
+
 type TaskRuntimeConfig struct {
 	AuthoritySnapshots           TaskAuthoritySnapshotStore
 	OwnedExecutionGuard          OwnedTaskExecutionGuard
@@ -457,6 +462,7 @@ type TaskRuntimeConfig struct {
 	HostArtifactResolver         script_host.ArtifactResolver
 	ProcessDiagnostics           io.Writer
 	EntryResolver                func(context.Context, *TaskDefinition) (string, error)
+	PluginActivator              PluginActivationPort
 	LeaseDuration                time.Duration
 	CancelGracePeriod            time.Duration
 	PauseGracePeriod             time.Duration

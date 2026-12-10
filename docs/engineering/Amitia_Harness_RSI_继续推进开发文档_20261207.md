@@ -3054,3 +3054,11 @@ R10-03 残余收口：macOS 打包与包装级校验通过（2026-12-10，用户
 - R08-03(a) supervisor 级空闲回收接入生产：DefaultSupervisor.SetResidentGuard + ReclaimIdleInstances 锁外常驻豁免；coordinator.ReclaimIdleInstances 重写为两阶段单一入口（IdleReaper.Sweep→supervisor 回收），IdleReaper.WithTick 让既有 ticker 每拍驱动。(b) 常驻白名单持久化：复用 kernel ExtensionStateStore（extension_kv_state，键 rsi.plugin.resident.v1，命名空间 __kernel__），构造时 restoreResidents 并按 ListInstallations 丢弃未安装条目，SetResident 落盘返回 error。测试 5 例（常驻豁免/在途跳过/tick 驱动重启回收/重启恢复常驻并 eager）。kernel 整包 ok 104.477s。
   残余：①supervisor 阶段按全部受管实例空闲超时回收，可能波及 trusted_service/provider/gamehost 等非插件宿主（默认 TTL 5min），如需限定插件域需引入来源标记；②SetResident 用 context.Background() 落盘且错误上抛，调用方须检查；③卸载后白名单需下次启动才清除（功能正确，存储短残留）；④借用 __kernel__ 扩展域 KV，未来若有人 DeleteByExtension('__kernel__') 会误伤（当前无此调用）。
 ```
+
+```text
+残余收口两项（任务触发缝 / 按需激活健康回填，2026-12-10，子代理执行，主线复核）
+- 任务触发缝：追踪确认 SupervisorRuntimeBridge 的 InstanceResolver 生产恒 nil（唯一构造点 NewSupervisorRuntimeBridge(cfg.Supervisor, nil)），第三方 hook 实际不可用。收口方案：task_runtime/models.go 增 PluginActivationPort；service.go executeTaskRun 在本地路径 persistExecutionAttempt 后、建工作区/启进程前调 EnsureActivated(..., TriggerTask)，失败原样上抛为任务终态；schedule_target_adapters.go 增 TaskPluginActivator（固定 enablement.TriggerTask）+ 编译期断言；container_builder +1 行装配。hook/runtime_bridge.go 构造器改单参并注入 newInstanceResolver（按 SnapshotByExtension 实时解析），删除死分支 InstanceResolver==nil、instanceCache/ClearCache/ClearAllCache/Unbind。测试：激活恰好一次/失败置 Failed(ErrTaskRuntimeStartFailed)且错误原文保留；真实 coordinator 端到端（启用后 instances=1 ready=1 starts=1）；hook 无宿主 not-ready→激活后 ready。回归 task_runtime/hook/enablement/kernel 全绿。
+  残余：任务若指向「已安装未启用」扩展会因 ErrExecuteDenied fail-closed（权限边界不变前提下的行为收紧，需确认可接受）；device/cloud 放置不在核心激活，设备侧需各自补缝。
+- 健康回填：信号链 Reconcile 成功 → ActivationObserver.RuntimeActivated → kernelActivationHealthBackfill → DefaultSupervisor.Probe(defID)（真实 Health）→ kernelProviderHealthObserver → ExtensionProviderReconciler.ReconcileRuntimeHealth → UpdateInstanceHealth/Availability。仅 Actual∈{ready,degraded} 且 Desired∈{running,connected} 且无 error 时通知；探测 unhealthy→unhealthy+unavailable，绝不写 healthy。实测：enabled_health=unknown → activated_health=ready availability=available；degraded/unhealthy/unknown 三态如实回填。
+  残余：复用已激活句柄（installer 直接返回 handle 不 Reconcile）不触发强刷，展示依赖下次真实启动或路由 Probe；startInstance 的 ReconcileResult.Health 仍为 HealthHealthy 未经探测（未扩大爆炸半径）；每次成功激活多一次 Health()（2s 超时、失败仅记日志）。
+```

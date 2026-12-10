@@ -65,7 +65,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 
 	var runtimeBridge RuntimeBridge
 	if cfg.Supervisor != nil {
-		runtimeBridge = NewSupervisorRuntimeBridge(cfg.Supervisor, nil)
+		runtimeBridge = NewSupervisorRuntimeBridge(cfg.Supervisor)
 	} else {
 		runtimeBridge = NewDirectRuntimeBridge()
 	}

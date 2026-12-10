@@ -28,12 +28,6 @@ func (b *DirectRuntimeBridge) Bind(contributionID string, handler HandlerFunc) {
 	b.handlers[contributionID] = handler
 }
 
-func (b *DirectRuntimeBridge) Unbind(contributionID string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	delete(b.handlers, contributionID)
-}
-
 func (b *DirectRuntimeBridge) Invoke(ctx context.Context, contrib HookContributionDefinition, input HookInvocationInput) (HookResult, error) {
 	b.mu.RLock()
 	handler, ok := b.handlers[contrib.ContributionID]
@@ -54,39 +48,41 @@ func (b *DirectRuntimeBridge) IsReady(_ context.Context, contrib HookContributio
 type SupervisorRuntimeBridge struct {
 	Supervisor       runtime_supervisor.Supervisor
 	InstanceResolver func(ctx context.Context, contrib HookContributionDefinition) (string, error)
-	mu               sync.RWMutex
-	instanceCache    map[string]string
 }
 
-func NewSupervisorRuntimeBridge(supervisor runtime_supervisor.Supervisor, resolver func(ctx context.Context, contrib HookContributionDefinition) (string, error)) *SupervisorRuntimeBridge {
+func NewSupervisorRuntimeBridge(supervisor runtime_supervisor.Supervisor) *SupervisorRuntimeBridge {
 	return &SupervisorRuntimeBridge{
 		Supervisor:       supervisor,
-		InstanceResolver: resolver,
-		instanceCache:    make(map[string]string),
+		InstanceResolver: newInstanceResolver(supervisor),
+	}
+}
+
+// newInstanceResolver 把贡献所属扩展的活跃宿主实例解析出来，供 hook 运行时桥调用。
+func newInstanceResolver(supervisor runtime_supervisor.Supervisor) func(ctx context.Context, contrib HookContributionDefinition) (string, error) {
+	return func(ctx context.Context, contrib HookContributionDefinition) (string, error) {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if supervisor == nil {
+			return "", fmt.Errorf("hook: runtime supervisor is not configured")
+		}
+		lister, ok := supervisor.(interface {
+			SnapshotByExtension(context.Context, string, string) []runtime_supervisor.RuntimeHealthSnapshot
+		})
+		if !ok {
+			return "", fmt.Errorf("hook: runtime supervisor does not support instance lookup")
+		}
+		for _, snapshot := range lister.SnapshotByExtension(ctx, contrib.ExtensionID, contrib.ModuleID) {
+			if snapshot.InstanceID != "" && snapshot.Actual != runtime_supervisor.ActualStopped {
+				return snapshot.InstanceID, nil
+			}
+		}
+		return "", fmt.Errorf("hook: extension %s has no running instance", contrib.ExtensionID)
 	}
 }
 
 func (b *SupervisorRuntimeBridge) resolveInstance(ctx context.Context, contrib HookContributionDefinition) (string, error) {
-	b.mu.RLock()
-	if id, ok := b.instanceCache[contrib.ContributionID]; ok {
-		b.mu.RUnlock()
-		return id, nil
-	}
-	b.mu.RUnlock()
-
-	if b.InstanceResolver == nil {
-		return "", fmt.Errorf("hook: no instance resolver configured")
-	}
-
-	instanceID, err := b.InstanceResolver(ctx, contrib)
-	if err != nil {
-		return "", err
-	}
-
-	b.mu.Lock()
-	b.instanceCache[contrib.ContributionID] = instanceID
-	b.mu.Unlock()
-	return instanceID, nil
+	return b.InstanceResolver(ctx, contrib)
 }
 
 func (b *SupervisorRuntimeBridge) Invoke(ctx context.Context, contrib HookContributionDefinition, input HookInvocationInput) (HookResult, error) {
@@ -128,16 +124,4 @@ func (b *SupervisorRuntimeBridge) IsReady(ctx context.Context, contrib HookContr
 	}
 	_, err = b.Supervisor.GetInstance(ctx, instanceID)
 	return err == nil
-}
-
-func (b *SupervisorRuntimeBridge) ClearCache(contributionID string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	delete(b.instanceCache, contributionID)
-}
-
-func (b *SupervisorRuntimeBridge) ClearAllCache() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.instanceCache = make(map[string]string)
 }

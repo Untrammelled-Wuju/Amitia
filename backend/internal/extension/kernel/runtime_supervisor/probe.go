@@ -45,6 +45,13 @@ type HealthObserver interface {
 	RuntimeProbed(ctx context.Context, result ProbeResult) error
 }
 
+// ActivationObserver 在受管实例按需启动/复用成功后被通知。它本身不产生健康
+// 信号，只把「激活成功」这一事实转交给既有 Probe 观察者链，由真实探测结果
+// 回填展示层健康；探测不通过时不得据此伪装 healthy。
+type ActivationObserver interface {
+	RuntimeActivated(ctx context.Context, result ReconcileResult)
+}
+
 // Prober 是可对指定运行定义执行真实探测的监督器。
 type Prober interface {
 	Probe(ctx context.Context, defID DefinitionID) ProbeResult
@@ -57,6 +64,13 @@ func (s *DefaultSupervisor) SetHealthObserver(observer HealthObserver) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.healthObserver = observer
+}
+
+// SetActivationObserver 注册激活成功观察者。传 nil 清除。
+func (s *DefaultSupervisor) SetActivationObserver(observer ActivationObserver) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.activationObserver = observer
 }
 
 // Probe 逐个探测指定运行定义下的真实宿主：直接调用 ManagedRuntime.Health，

@@ -41,10 +41,13 @@ type DefaultSupervisor struct {
 	circuitConfig  CircuitConfig
 	crashObserver  CrashObserver
 	healthObserver HealthObserver
-	admission      AdmissionConfig
-	governor       *ColdPoolManager
-	rateLimiter    *EventRateLimiter
-	residentGuard  func(domain.ExtensionID) bool
+	// activationObserver 只在实例按需启动/复用成功后收到通知，用于触发真实
+	// 探测回填；nil 表示不启用（默认）。
+	activationObserver ActivationObserver
+	admission          AdmissionConfig
+	governor           *ColdPoolManager
+	rateLimiter        *EventRateLimiter
+	residentGuard      func(domain.ExtensionID) bool
 }
 
 // SetResidentGuard 注入常驻扩展判定：空闲回收必须跳过这些扩展的宿主，
@@ -120,6 +123,33 @@ func (s *DefaultSupervisor) RegisterFactory(factory RuntimeFactory) error {
 }
 
 func (s *DefaultSupervisor) Reconcile(ctx context.Context, request ReconcileRequest) ReconcileResult {
+	result := s.reconcile(ctx, request)
+	s.notifyActivation(ctx, result)
+	return result
+}
+
+// notifyActivation 只在本次调用确实让实例处于可用状态时通知观察者；失败、停止
+// 或隔离结果不触发回填。观察者复用真实 Probe，失败不会被当作 healthy。
+func (s *DefaultSupervisor) notifyActivation(ctx context.Context, result ReconcileResult) {
+	if s == nil || result.Error != nil || result.InstanceID == "" {
+		return
+	}
+	if result.Actual != ActualReady && result.Actual != ActualDegraded {
+		return
+	}
+	if result.Desired != DesiredRunning && result.Desired != DesiredConnected {
+		return
+	}
+	s.mu.RLock()
+	observer := s.activationObserver
+	s.mu.RUnlock()
+	if observer == nil {
+		return
+	}
+	observer.RuntimeActivated(ctx, result)
+}
+
+func (s *DefaultSupervisor) reconcile(ctx context.Context, request ReconcileRequest) ReconcileResult {
 	if err := ctx.Err(); err != nil {
 		return ReconcileResult{
 			DefinitionID: request.DefinitionID,
