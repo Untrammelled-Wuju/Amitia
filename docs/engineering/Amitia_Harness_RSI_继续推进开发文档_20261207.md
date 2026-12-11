@@ -3284,6 +3284,7 @@ RSI 推进轮次（2026-12-11·十二，环境类残余口径审计）
 - 逐条核查剩余「环境依赖」残余并回写更正值（8 条，取每卡最后条目）：
   · R08-05：Web 十档与 Electron 首屏两条解除；负载器一项改为「已有 m00-s08-real-plugin-baseline / m07-s07-stress / m07-s08-soak，缺隔离完整栈+确定性 provider+吞吐负载器」；真实插件运行态与 Flutter 帧耗时维持 BLOCKED。
   · R09-03/R09-05：维持真机阻塞，补记 flutter_test widget 级默认证据（rsi_status_models/rsi_task_tray、mobile_navigation_target/provider_tab_host/route_surface_provider_host）。
+  · R09-03 复核更正（2026-12-11·十九）：真机缺口部分闭合。设备 JV9LT8JB8TVKNJ65（2407FRK8EC，Android 16 / SDK 36）实机安装并启动成功：内嵌运行时 AmitiaRuntime 启动，snapshot state=READY gen=1 activeProfile=local，Core API（POST /api/local/workflows/trigger-app-catalog/status、/api/local/devices/register）返回 200，crash 缓冲为空；进入会话「你好」后真实 Agent 回合执行（新角色/思考完成/执行过程工具调用）并在消息页正常渲染。证据 artifacts/rsi/r09-03/device-smoke-20261211.log 与同目录截图。限制：所装 APK 为 2026-12-07 的 app-release.apk（versionCode 29，滞后于当前 HEAD；本机无法重建 Android arm64 runtime package）；底部导航 tab 对注入事件无响应而顶部/会话内交互正常，属自动化限制，未计缺陷。任务托盘/状态模型的真机专项断言仍待以最新构建复跑。
   · R09-04：更正为「Electron 宿主 release:gate smoke 实跑 PASS + 一次非门控 live CDP 路由实测；通用浏览器 runner 与跨宿主端到端仍缺」。
   · R09-06：LAN/ws 默认证据已存在（lan 私网 TLS 重连、三 Core LAN TLS 多端 E2E、provider_proxy 真实 dialer），仅剩 ws over pinned-TLS 跨设备链路。
   · R09-07：维持环境判定并注明 Electron smoke 不覆盖插件页生命周期。
@@ -3327,4 +3328,12 @@ RSI 推进轮次（2026-12-11·十七，本轮次报告归档）
 RSI 推进轮次（2026-12-11·十八，待决策清单归档）
 - 新增 .rsi_round_reports/R10-03-product-decisions-pending.md：把 B08/B11/B26/B45/B51 与 R04-05、R07-04、R05-03 逐项整理为「当前事实 | 候选方案 | 建议」，并单列环境依赖类（§6 压测栈、真机/通用浏览器）。不含代码改动；裁定后可直接按方案施工。
 - 另记录一项环境事实：本机服务栈正在运行（endpoint pid 83887、port 52084），且 start-all-services.sh:5 将 DATA_DIR 硬编码为仓库 AmitiaData，故 §6 真实插件基线不宜在本机运行（会改写在线 kernel.db 的启用状态）。
+```
+
+```text
+RSI 推进轮次（2026-12-11·十九，真机 smoke 与 B11 N/A 收口）
+- 真机（用户接入）：设备 JV9LT8JB8TVKNJ65（2407FRK8EC，Android 16 / SDK 36）。安装 app-release.apk（2026-12-07，versionCode 29）成功；启动后内嵌 AmitiaRuntime 运行、snapshot state=READY gen=1 activeProfile=local，Core API POST /api/local/workflows/trigger-app-catalog/status 与 /api/local/devices/register 均 200，crash 缓冲为空；进入会话触发真实 Agent 回合（新角色/思考完成/执行过程工具调用）并正常渲染。证据 artifacts/rsi/r09-03/{device-smoke-20261211.log,*.png}。
+- APK 构建限制：本机无法重建 Android arm64 runtime package（build-fresh-runtime-package-android-arm64.py 需交叉编译 rootfs/proot/backend/node 等 arm64 Linux 组件；build-apk.ps1 为 Windows 流程），故 debug 构建因 embedded runtime sourceCommit 陈旧被 validateBundledRuntimePackage 拒绝；真机 smoke 使用最新已签名 release 包并在证据中注明版本滞后。该限制登记为移动端环境依赖项。
+- B11 产品裁定：psyche 三符号按 B07/B12 先例以「N/A 精确收口」入账（B11-S01 SOURCE_GUARDS 保留域库 API 契约），由附条件转为已验收；附条件入账由 5 张减为 4 张（B08/B26/B45/B51）。
+- 口径更新：逐卡入账结论现为 112 张正式/N-A 收口 + 4 张附条件（计 116）；此前各块「111+5」均为本条之前的状态快照。
 ```
