@@ -32,8 +32,8 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultTests: ['enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort(),
-    taggedTests: ['enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort()
+    defaultTests: ['enablement_test.go', 'execute_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort(),
+    taggedTests: ['enablement_test.go', 'execute_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort()
   }
 }
 

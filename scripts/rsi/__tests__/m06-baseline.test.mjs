@@ -27,8 +27,8 @@ function rowSet() {
 
 function isolation() {
   return {
-    defaultTests: ['baseline_test.go', 'enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort(),
-    taggedTests: ['baseline_test.go', 'enablement_test.go', 'execute_test.go', 'hot_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort()
+    defaultTests: ['baseline_test.go', 'enablement_test.go', 'execute_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort(),
+    taggedTests: ['baseline_test.go', 'enablement_test.go', 'execute_test.go', 'idle_test.go', 'install_metadata_test.go', 'leak_test.go', 'lifecycle_state_test.go'].sort()
   }
 }
 
