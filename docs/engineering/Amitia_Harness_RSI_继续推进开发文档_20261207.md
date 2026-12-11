@@ -3298,3 +3298,10 @@ RSI 推进轮次（2026-12-11·十三，ws over pinned-TLS 缺口补齐）
 - 协议事实：lan.PinnedTLS 要求 https 且主机为 RFC1918 私网 IP，故本机用 en0 172.16.87.134；无 RFC1918 地址的环境按约束 Skip，不弱化校验。
 - 实跑：新用例 4/4 PASS（≤0.04s）；整包 go test ./internal/devicemesh/agent/ ok；gofmt/vet 干净。提交 1b5227b02；freeze 12597 项 --verify PASS。R09-06 残余⑤解除。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·十四，产品/架构类残余真伪终核）
+- 对 R03-06、R05-01、R05-02（①②③④）、R07-03、R09-01、R10-02、B08/B26/B45/B51 共 10 条「产品/架构类」残余逐条对照源码终核（HEAD=6ce210243），结论：全部仍成立，无一条因后续接线而闭环，也无须由「残余」转「已闭环」。关键证据：R03-06 rsi_skill_promotion.go:39 仍显式拒绝且 RSI 晋升未接 ExecutePackageUpdate；R05-01 cycleExperienceEvidence 固定 Verified:false（rsi_orchestrator.go:1184）；R05-02 UI 直读 :4083、回滚内存 :3628-3637、ON CONFLICT :192、Prune :285-330；R07-03 Router.Verify:389 生产零调用、无指纹仅 fail-closed（guard.go:65-77）；R09-01 open 不可执行 :978、RouteKey 未透出（host.go:100 vs :253-282）；B08 无消费者、B26 唯一入口 SharedCoreAdminOnly、B45 serviceID 零登记、B51 指标/审计仍管理员面。
+- 两处纯行号漂移：R09-01 页面 open 975→978；B26 submit_handler 64→63（后续引用按符号重新定位）。
+- 口径维持：附条件入账 5 张（B08/B11/B26/B45/B51）；其余卡残余均为环境依赖或产品决策，已在台账分级标注。
+```
