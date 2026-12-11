@@ -3311,3 +3311,9 @@ RSI 推进轮次（2026-12-11·十五，B 域口径澄清与 Web 性能矩阵复
 - B 域总表「复核补记」原仅计本批 37 张的 1 张附条件，易误读；已补注总数口径：连同既有 B08/B26/B45/B51，附条件合计 5 张（B08/B11/B26/B45/B51），其余 46 张正式入账。
 - scripts/rsi/perf/web-perf-matrix.mjs 复跑 rc=0：五档（3/6/17/31 descriptors）均为 measured-real-metadata，官方 fixture（scripts/rsi/perf/fixtures/agent-identity/）+ 真实包来源有效，Web 十档证据在当前 HEAD 仍成立。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·十六，最终权威刷新）
+- M02-ADMISSION 重跑：verdict=READY_FOR_APPROVAL、blockers=0、checks 265 全 ok、gates 222 退出码 0、unwiredSymbols=0；manifest files=299。
+- 顶层 scripts/rsi/ci-gate.mjs 重跑：exitCode 0，四步（CI-RSI-UNIT / ISOLATION-NEGATIVE / RELEASE-NEGATIVE / T-SERIES）全部 PASSED。
+```
