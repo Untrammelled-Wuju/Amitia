@@ -2948,7 +2948,7 @@ B01/B02/B03 用户侧证据补齐与正式入账（2026-12-10，只读取证）
 仍需环境的残余（如实登记，不构成代码缺陷）：隔离 data-root 完整栈的插件崩溃→回退门控 E2E（javascript_main 5 例 Skip）、§6 压测（≥10 真实插件+负载器；Web 10 档缺 3 包）、Electron renderer/pet 首屏（需重建 desktop/dist + GUI 会话）、freeze manifest 重建（需改动收敛后主线 --write）、Core 不被运行时自改/底模未训练 provenance 按当前源码重跑、B 域 11 附条件域与 51 域 builtinDeclaration 收口、R09-06 websocket/LAN 传输级 E2E。
 依据用户「能做的都做了之后标记通过」的授权，本卡按现状整卡验收；上述环境类残余逐条列明所需条件，后续具备环境时可复跑补证。
 状态：已验收（附环境残余）。本轮累计：64/116（55.17%）
-复核更正（2026-12-11·四）：多项已闭环——Electron 首屏（renderer-smoke/desktop-pet-electron-smoke PASS）；Web 十档改用官方 fixture scripts/rsi/perf/fixtures/agent-identity/；底模不变量守卫 scripts/check-base-model-invariance.mjs PASS；B 域 builtinDeclaration Pending=0；freeze manifest 已重建且 --verify PASS（DESKTOP_PET_FINALIZATION_SHA256SUMS.txt 12594 项）。仍存在：Core 打包级 provenance 需重跑构建、隔离栈插件崩溃回退 E2E、§6 压测、websocket/LAN E2E（环境依赖）。
+复核更正（2026-12-11·四；2026-12-11·八补正）：多项已闭环——Electron 首屏（renderer-smoke/desktop-pet-electron-smoke PASS）；Web 十档改用官方 fixture scripts/rsi/perf/fixtures/agent-identity/；底模不变量守卫 scripts/check-base-model-invariance.mjs PASS；B 域 builtinDeclaration Pending=0；freeze manifest 重建且 --verify PASS；Core 打包级 provenance 已重建（CORE_COMMIT 对齐 HEAD）。插件进程崩溃→回退现有门控真实子进程证据：backend/internal/extension/kernel/javascript_main/crash_fallback_e2e_test.go 在 AMITIA_JS_MAIN_CRASH_E2E=1 下用真实 AmitiaData node + plugin-host dist 跑通 Start Ready → invoke 失败 → HostStateCrashed(CrashCount=1) → 二次 invoke not ready → Stop 收敛，默认未设变量时 Skip、缺工件时 Fatalf。仍存在：隔离 data-root 全栈插件崩溃回退 E2E（需完整 Core+Mesh 栈）、§6 压测、websocket/LAN E2E（环境依赖）。
 ```
 
 ```text
@@ -3240,4 +3240,12 @@ RSI 推进轮次（2026-12-11·七，桌面发布门禁全链通过）
 - Electron 真实环境 smoke 全过：renderer-smoke「production renderer mounted」PASS；desktop-pet-electron-smoke「Package V1 -> RuntimeReady -> first frame -> action switch/completion -> hit mask -> click/drag -> renderer reload recovery」PASS。
 - 发布门禁链条（release:gate 的手工等价序列，因本地 node 的 npm/pnpm 包装脚本损坏而逐项直调 .bin）全绿：verify-release-prerequisites、typecheck、source-hygiene、build、renderer-smoke、pet-player-singleton、desktop-pet-runtime-singletrack、runtime-lifecycle-semantics、desktop-pet-finalization、cloud-device-execution-finalization、desktop-pet-device-agent-freeze-gate、electron-pet-smoke、freeze-scope --verify、release-integrity --pre-build 全部 PASS。
 - 内置插件市场打包校验：plugins-builtin/plugin-market build-package.mjs PASS（amitia-plugin-market-1.4.5.amitiax，treeHash=b27fb1f8…）、verify-package.mjs PASS；freeze-scope --verify 保持 PASS。
+```
+
+```text
+RSI 推进轮次（2026-12-11·八，插件进程崩溃回退的真实子进程证据）
+- 新增 backend/internal/extension/kernel/javascript_main/crash_fallback_e2e_test.go：环境变量 AMITIA_JS_MAIN_CRASH_E2E=1 门控；用真实仓库根 AmitiaData/node/bin/node 启动 AmitiaData/plugin-host/dist/index.js，插件入口在被调用时写 CRASH_TOOL_MARKER 并 process.exit(7)。
+- 真实断言链（均有状态机依据）：Start 成功且 State==Ready（host.go:335-349）；首次 invoke 返回错误且 <15s；轮询至 HostStateCrashed、CrashCount==1、LastError 含 exited unexpectedly（readLoop→markDone→handleUnexpectedExit→MarkCrashed，host.go:707-723/1321-1340）；二次 invoke 立即失败且含 not ready（InvokeWithContext ready 前置检查 host.go:1171-1174）；Stop 在 crashed 态收敛 nil、cleanupProcess 后 PID()==0。
+- 实跑：默认模式 `go test ./internal/extension/kernel/javascript_main/...` ok（49 PASS/7 SKIP，新用例 Skip）；门控模式 -v PASS 0.06s 且 stderr 出现真实子进程 [js-runtime:inst-crash-e2e] CRASH_TOOL_MARKER；-count=10 稳定；gofmt/vet 干净、无残留进程。提交 f3851f6aa。
+- 口径更新：原「隔离栈插件崩溃→回退 E2E」残余细化为「宿主级进程崩溃→回退已有真实证据；隔离 data-root 全栈回退仍需完整 Core+Mesh 栈」。既有 host_test.go 的 5 例占位用例仍按原样 Skip（本测试不替代其假件路径，后续可另卡清理）。
 ```
