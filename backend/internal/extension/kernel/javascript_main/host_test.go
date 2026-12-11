@@ -57,12 +57,24 @@ func writeTestFile(t *testing.T, path, content string) {
 }
 
 func TestPluginHostStart(t *testing.T) {
-	t.Skip("javascript_main: requires real node subprocess environment")
-	host := makeTestHost(t)
+	if os.Getenv(crashE2EEnvGate) != "1" {
+		t.Skip("javascript_main: real subprocess e2e disabled; set AMITIA_JS_MAIN_CRASH_E2E=1 to run")
+	}
+	entryBody := `function activate(ctx) {
+  ctx.handlers.bindTool("ping_tool", async function () { return { ok: true }; });
+}
+globalThis.defineExtension({ id: "com.example/host-start-e2e", name: "host-start-e2e", activate: activate });
+`
+	workDir := t.TempDir()
+	entry := writeCrashE2EScenarioPackage(t, workDir, entryBody)
+	host := newCrashE2EScenarioHost(t, "inst-host-start-e2e", "com.example/host-start-e2e", entry, []string{"ping_tool"}, runtime.DefaultResourceLimits())
+
 	if host.State() != HostStateCreated {
 		t.Fatalf("expected created, got %s", host.State())
 	}
-	result := host.Start(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	result := host.Start(ctx)
 	if !result.Success {
 		t.Fatalf("expected success, got %s: %s", result.Reason, result.Steps)
 	}
@@ -74,6 +86,12 @@ func TestPluginHostStart(t *testing.T) {
 	}
 	if !host.Session().Ready {
 		t.Fatal("expected session ready")
+	}
+	if host.PID() == 0 {
+		t.Fatal("expected live subprocess pid while ready")
+	}
+	if !host.Watchdog().IsRunning() {
+		t.Fatal("expected watchdog running while ready")
 	}
 }
 
@@ -130,14 +148,47 @@ func TestPluginHostNetworkDisabledEnvironment(t *testing.T) {
 }
 
 func TestPluginHostStop(t *testing.T) {
-	t.Skip("javascript_main: requires real node subprocess environment")
-	host := makeTestHost(t)
-	host.Start(context.Background())
-	if err := host.Stop(context.Background(), "test stop"); err != nil {
+	if os.Getenv(crashE2EEnvGate) != "1" {
+		t.Skip("javascript_main: real subprocess e2e disabled; set AMITIA_JS_MAIN_CRASH_E2E=1 to run")
+	}
+	entryBody := `function activate(ctx) {
+  ctx.handlers.bindTool("ping_tool", async function () { return { ok: true }; });
+}
+globalThis.defineExtension({ id: "com.example/host-stop-e2e", name: "host-stop-e2e", activate: activate });
+`
+	workDir := t.TempDir()
+	entry := writeCrashE2EScenarioPackage(t, workDir, entryBody)
+	host := newCrashE2EScenarioHost(t, "inst-host-stop-e2e", "com.example/host-stop-e2e", entry, []string{"ping_tool"}, runtime.DefaultResourceLimits())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	startCrashE2EReadyHost(t, host, ctx)
+
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer stopCancel()
+	if err := host.Stop(stopCtx, "test stop"); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 	if host.State() != HostStateStopped {
 		t.Fatalf("expected stopped, got %s", host.State())
+	}
+	if host.PID() != 0 {
+		t.Fatalf("expected pid cleared after stop, got %d", host.PID())
+	}
+	if host.Watchdog().IsRunning() {
+		t.Fatal("expected watchdog stopped after stop")
+	}
+
+	restartStart := time.Now()
+	restartResult := host.Start(context.Background())
+	if restartResult.Success {
+		t.Fatal("expected start after stop to be rejected instead of silently restarting")
+	}
+	if elapsed := time.Since(restartStart); elapsed > 2*time.Second {
+		t.Fatalf("start after stop hung for %s", elapsed)
+	}
+	if !strings.Contains(restartResult.Reason, "expected created") {
+		t.Fatalf("expected created-state guard reason, got %q", restartResult.Reason)
 	}
 }
 
@@ -194,9 +245,19 @@ func TestPluginHostCleanupDoesNotRecloseExitedProcessPipe(t *testing.T) {
 }
 
 func TestPluginHostMarkCrashed(t *testing.T) {
-	t.Skip("javascript_main: requires real node subprocess environment")
-	host := makeTestHost(t)
-	host.Start(context.Background())
+	if os.Getenv(crashE2EEnvGate) != "1" {
+		t.Skip("javascript_main: real subprocess e2e disabled; set AMITIA_JS_MAIN_CRASH_E2E=1 to run")
+	}
+	entryBody := `globalThis.defineExtension({ id: "com.example/mark-crashed-e2e", name: "mark-crashed-e2e", activate: function () {} });
+`
+	workDir := t.TempDir()
+	entry := writeCrashE2EScenarioPackage(t, workDir, entryBody)
+	host := newCrashE2EScenarioHost(t, "inst-mark-crashed-e2e", "com.example/mark-crashed-e2e", entry, nil, runtime.DefaultResourceLimits())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	startCrashE2EReadyHost(t, host, ctx)
+
 	host.MarkCrashed("panic in handler")
 	if host.State() != HostStateCrashed {
 		t.Fatalf("expected crashed, got %s", host.State())
@@ -206,6 +267,15 @@ func TestPluginHostMarkCrashed(t *testing.T) {
 	}
 	if host.LastError() != "panic in handler" {
 		t.Fatalf("expected error message, got %s", host.LastError())
+	}
+
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stopCancel()
+	if err := host.Stop(stopCtx, "after manual crash"); err != nil {
+		t.Fatalf("stop on manually crashed host should converge without error, got %v", err)
+	}
+	if host.State() != HostStateCrashed {
+		t.Fatalf("expected crashed state preserved after stop, got %s", host.State())
 	}
 }
 
@@ -341,64 +411,131 @@ func TestInvocationDispatcherRejectsAfterShutdown(t *testing.T) {
 }
 
 func TestRuntimeFactoryCreate(t *testing.T) {
-	t.Skip("javascript_main: requires real node subprocess environment")
+	if os.Getenv(crashE2EEnvGate) != "1" {
+		t.Skip("javascript_main: real subprocess e2e disabled; set AMITIA_JS_MAIN_CRASH_E2E=1 to run")
+	}
+	entryBody := `function activate(ctx) {
+  ctx.handlers.bindTool("ping_tool", async function () { return { ok: true }; });
+}
+globalThis.defineExtension({ id: "com.example/factory-create-e2e", name: "factory-create-e2e", activate: activate });
+`
+	workDir := t.TempDir()
+	entry := writeCrashE2EScenarioPackage(t, workDir, entryBody)
+	nodePath, pluginHostPath := resolveCrashE2EArtifacts(t)
+
 	factory := NewRuntimeFactory()
-	host, err := factory.Create(context.Background(), CreateHostRequest{
-		ExtensionID:    "com.example/weather",
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	host, err := factory.Create(ctx, CreateHostRequest{
+		ExtensionID:    "com.example/factory-create-e2e",
 		ModuleID:       "main",
-		Entry:          "modules/main/dist/index.js",
-		DefinitionHash: "sha256:abc",
+		Entry:          entry,
+		DefinitionHash: "sha256:factory-create-e2e",
 		HostAPIVersion: "1",
-		SessionToken:   "token-1",
+		SessionToken:   "token-factory-create-e2e",
 		AllowedContributions: []AllowedContribution{
-			{ContributionID: "get_weather", EntryType: "tool", EntryName: "get_weather"},
+			{ContributionID: "ping_tool", EntryType: "tool", EntryName: "ping_tool"},
 		},
-		ResourceLimits: runtime.DefaultResourceLimits(),
+		ResourceLimits:   runtime.DefaultResourceLimits(),
+		NodePath:         nodePath,
+		PluginHostPath:   pluginHostPath,
+		WorkingDirectory: workDir,
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	t.Cleanup(func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer stopCancel()
+		_ = host.Stop(stopCtx, "test cleanup")
+		_ = factory.Remove(host.InstanceID())
+	})
 	if host.State() != HostStateCreated {
 		t.Fatalf("expected created, got %s", host.State())
 	}
-	host.Start(context.Background())
+	startResult := host.Start(ctx)
+	if !startResult.Success {
+		t.Fatalf("expected start success, got %s: %s", startResult.Reason, startResult.Steps)
+	}
 	if factory.ActiveCount() != 1 {
 		t.Fatalf("expected 1 active, got %d", factory.ActiveCount())
+	}
+	got, err := factory.Get(host.InstanceID())
+	if err != nil || got != host {
+		t.Fatalf("expected factory to track the started host, got=%p want=%p err=%v", got, host, err)
 	}
 }
 
 func TestRuntimeFactoryStopAll(t *testing.T) {
-	t.Skip("javascript_main: requires real node subprocess environment")
+	if os.Getenv(crashE2EEnvGate) != "1" {
+		t.Skip("javascript_main: real subprocess e2e disabled; set AMITIA_JS_MAIN_CRASH_E2E=1 to run")
+	}
+	entryBody := `function activate(ctx) {
+  ctx.handlers.bindTool("ping_tool", async function () { return { ok: true }; });
+}
+globalThis.defineExtension({ id: "com.example/factory-stop-all-e2e", name: "factory-stop-all-e2e", activate: activate });
+`
+	workDir := t.TempDir()
+	entry := writeCrashE2EScenarioPackage(t, workDir, entryBody)
+	nodePath, pluginHostPath := resolveCrashE2EArtifacts(t)
+
+	newRequest := func(extensionID, token string) CreateHostRequest {
+		return CreateHostRequest{
+			ExtensionID:    extensionID,
+			ModuleID:       "main",
+			Entry:          entry,
+			DefinitionHash: "sha256:" + token,
+			HostAPIVersion: "1",
+			SessionToken:   token,
+			AllowedContributions: []AllowedContribution{
+				{ContributionID: "ping_tool", EntryType: "tool", EntryName: "ping_tool"},
+			},
+			ResourceLimits:   runtime.DefaultResourceLimits(),
+			NodePath:         nodePath,
+			PluginHostPath:   pluginHostPath,
+			WorkingDirectory: workDir,
+		}
+	}
+
 	factory := NewRuntimeFactory()
-	host1, _ := factory.Create(context.Background(), CreateHostRequest{
-		ExtensionID:    "com.example/ext1",
-		ModuleID:       "main",
-		Entry:          "entry.js",
-		DefinitionHash: "h1",
-		HostAPIVersion: "1",
-		SessionToken:   "t1",
-		ResourceLimits: runtime.DefaultResourceLimits(),
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	host1, err := factory.Create(ctx, newRequest("com.example/factory-stop-all-e2e-1", "token-stop-all-1"))
+	if err != nil {
+		t.Fatalf("create host1: %v", err)
+	}
+	host2, err := factory.Create(ctx, newRequest("com.example/factory-stop-all-e2e-2", "token-stop-all-2"))
+	if err != nil {
+		t.Fatalf("create host2: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = factory.Remove(host1.InstanceID())
+		_ = factory.Remove(host2.InstanceID())
 	})
-	host2, _ := factory.Create(context.Background(), CreateHostRequest{
-		ExtensionID:    "com.example/ext2",
-		ModuleID:       "main",
-		Entry:          "entry.js",
-		DefinitionHash: "h2",
-		HostAPIVersion: "1",
-		SessionToken:   "t2",
-		ResourceLimits: runtime.DefaultResourceLimits(),
-	})
-	host1.Start(context.Background())
-	host2.Start(context.Background())
-	errs := factory.StopAll(context.Background(), "shutdown")
+
+	for i, host := range []*PluginHost{host1, host2} {
+		if result := host.Start(ctx); !result.Success {
+			t.Fatalf("start host%d failed: reason=%s err=%v steps=%+v", i+1, result.Reason, result.Err, result.Steps)
+		}
+	}
+	if factory.ActiveCount() != 2 {
+		t.Fatalf("expected 2 active hosts, got %d", factory.ActiveCount())
+	}
+
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stopCancel()
+	errs := factory.StopAll(stopCtx, "shutdown")
 	if len(errs) != 0 {
-		t.Fatalf("expected no errors, got %d", len(errs))
+		t.Fatalf("expected no errors, got %d: %v", len(errs), errs)
 	}
 	if host1.State() != HostStateStopped {
 		t.Fatalf("expected host1 stopped, got %s", host1.State())
 	}
 	if host2.State() != HostStateStopped {
 		t.Fatalf("expected host2 stopped, got %s", host2.State())
+	}
+	if factory.ActiveCount() != 0 {
+		t.Fatalf("expected 0 active after StopAll, got %d", factory.ActiveCount())
 	}
 }
 
@@ -411,14 +548,151 @@ func TestWatchdogReport(t *testing.T) {
 }
 
 func TestHealthReport(t *testing.T) {
-	t.Skip("javascript_main: requires real node subprocess environment")
-	host := makeTestHost(t)
-	host.Start(context.Background())
+	if os.Getenv(crashE2EEnvGate) != "1" {
+		t.Skip("javascript_main: real subprocess e2e disabled; set AMITIA_JS_MAIN_CRASH_E2E=1 to run")
+	}
+	entryBody := `function activate(ctx) {
+  ctx.handlers.bindTool("ping_tool", async function () { return { ok: true }; });
+}
+globalThis.defineExtension({ id: "com.example/health-e2e", name: "health-e2e", activate: activate });
+`
+	workDir := t.TempDir()
+	entry := writeCrashE2EScenarioPackage(t, workDir, entryBody)
+	nodePath, pluginHostPath := resolveCrashE2EArtifacts(t)
+
+	host, err := NewPluginHost(PluginHostConfig{
+		InstanceID:  "inst-health-e2e",
+		ExtensionID: "com.example/health-e2e",
+		ModuleID:    "main",
+		BootstrapSpec: runtime.BootstrapSpec{
+			InstanceID:     "inst-health-e2e",
+			ExtensionID:    "com.example/health-e2e",
+			ModuleID:       "main",
+			Entry:          entry,
+			HostAPIVersion: "1",
+			SessionToken:   "token-health-e2e",
+			ResourceLimits: runtime.DefaultResourceLimits(),
+		},
+		ProcessBoundary:  runtime.DefaultProcessBoundary(),
+		DefinitionHash:   "sha256:health-e2e",
+		HostAPIVersion:   "1",
+		NodePath:         nodePath,
+		PluginHostPath:   pluginHostPath,
+		WorkingDirectory: workDir,
+		AllowedContributions: []AllowedContribution{
+			{ContributionID: "ping_tool", EntryType: "tool", EntryName: "ping_tool"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create host: %v", err)
+	}
+	t.Cleanup(func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer stopCancel()
+		_ = host.Stop(stopCtx, "test cleanup")
+		_ = host.cleanupProcess()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	startCrashE2EReadyHost(t, host, ctx)
+
 	report := host.Health()
-	if report.InstanceID != "inst-1" {
-		t.Fatalf("expected inst-1, got %s", report.InstanceID)
+	if report.InstanceID != "inst-health-e2e" {
+		t.Fatalf("expected inst-health-e2e, got %s", report.InstanceID)
 	}
 	if report.State != HostStateReady {
 		t.Fatalf("expected ready, got %s", report.State)
+	}
+	if report.CrashCount != 0 {
+		t.Fatalf("expected zero crash count, got %d", report.CrashCount)
+	}
+	if !report.Watchdog.Healthy {
+		t.Fatalf("expected healthy watchdog, got %+v", report.Watchdog)
+	}
+	if report.ActiveInvocations != 0 || report.QueuedInvocations != 0 {
+		t.Fatalf("expected idle dispatcher, got active=%d queued=%d", report.ActiveInvocations, report.QueuedInvocations)
+	}
+}
+
+func TestPluginHostStartTimeoutDoesNotHang(t *testing.T) {
+	if os.Getenv(crashE2EEnvGate) != "1" {
+		t.Skip("javascript_main: real subprocess e2e disabled; set AMITIA_JS_MAIN_CRASH_E2E=1 to run")
+	}
+	_, pluginHostPath := resolveCrashE2EArtifacts(t)
+
+	workDir := t.TempDir()
+	fakeNode := filepath.Join(workDir, "node")
+	writeTestFile(t, fakeNode, "#!/bin/sh\nexec sleep 30\n")
+	if err := os.Chmod(fakeNode, 0o755); err != nil {
+		t.Fatalf("chmod fake node: %v", err)
+	}
+	entry := filepath.Join(workDir, "entry.cjs")
+	writeTestFile(t, entry, `globalThis.defineExtension({ id: "com.example/never-hello-e2e", name: "never-hello-e2e", activate: function () {} });`)
+
+	host, err := NewPluginHost(PluginHostConfig{
+		InstanceID:  "inst-start-timeout-e2e",
+		ExtensionID: "com.example/never-hello-e2e",
+		ModuleID:    "main",
+		BootstrapSpec: runtime.BootstrapSpec{
+			InstanceID:     "inst-start-timeout-e2e",
+			ExtensionID:    "com.example/never-hello-e2e",
+			ModuleID:       "main",
+			Entry:          entry,
+			HostAPIVersion: "1",
+			SessionToken:   "token-start-timeout-e2e",
+			ResourceLimits: runtime.DefaultResourceLimits(),
+		},
+		ProcessBoundary:  runtime.DefaultProcessBoundary(),
+		DefinitionHash:   "sha256:start-timeout-e2e",
+		HostAPIVersion:   "1",
+		NodePath:         fakeNode,
+		PluginHostPath:   pluginHostPath,
+		WorkingDirectory: workDir,
+	})
+	if err != nil {
+		t.Fatalf("create host: %v", err)
+	}
+	defer func() {
+		_ = host.cleanupProcess()
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	result := host.Start(ctx)
+	elapsed := time.Since(start)
+	if result.Success {
+		t.Fatal("expected start to fail when the runtime never sends hello")
+	}
+	if result.Err == nil || result.Reason == "" {
+		t.Fatalf("expected observable start failure, got err=%v reason=%q steps=%+v", result.Err, result.Reason, result.Steps)
+	}
+	if !strings.Contains(result.Err.Error(), "timeout waiting for runtime.hello") {
+		t.Fatalf("expected hello timeout detail, got %v", result.Err)
+	}
+	if elapsed < 8*time.Second {
+		t.Fatalf("start returned before internal hello timeout: %s", elapsed)
+	}
+	if elapsed > 16*time.Second {
+		t.Fatalf("start hung beyond internal hello timeout: %s", elapsed)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		state := host.State()
+		if state == HostStateFailed || state == HostStateCrashed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("start timeout never converged to a terminal state: state=%s lastError=%s", state, host.LastError())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if session := host.Session(); session != nil && session.Ready {
+		t.Fatalf("session must not be ready after start timeout: %+v", session)
+	}
+	if host.PID() != 0 {
+		t.Fatalf("expected pid cleared after failed start, got %d", host.PID())
 	}
 }
