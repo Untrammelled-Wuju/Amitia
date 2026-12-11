@@ -3234,3 +3234,10 @@ RSI 推进轮次（2026-12-11·六，全栈本地验证与一处真实回归修�
 - 工作树卫生：清理 .rsi_tmp_evidence 与 desktop/.rsi_tmp_evidence 临时证据目录（移入系统 Trash，约 592M），scripts/audit/verify-source-hygiene.mjs 由 FAILED(2) 转 PASSED(0 blocking)。
 - 发布链补充：desktop/scripts/verify-release-prerequisites.mjs PASS；desktop/scripts/release-integrity.mjs --pre-build PASS（12594 项 freeze、source gate 7f64db1ef8f7…）。Electron GUI smoke 未执行（需图形环境）。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·七，桌面发布门禁全链通过）
+- Electron 真实环境 smoke 全过：renderer-smoke「production renderer mounted」PASS；desktop-pet-electron-smoke「Package V1 -> RuntimeReady -> first frame -> action switch/completion -> hit mask -> click/drag -> renderer reload recovery」PASS。
+- 发布门禁链条（release:gate 的手工等价序列，因本地 node 的 npm/pnpm 包装脚本损坏而逐项直调 .bin）全绿：verify-release-prerequisites、typecheck、source-hygiene、build、renderer-smoke、pet-player-singleton、desktop-pet-runtime-singletrack、runtime-lifecycle-semantics、desktop-pet-finalization、cloud-device-execution-finalization、desktop-pet-device-agent-freeze-gate、electron-pet-smoke、freeze-scope --verify、release-integrity --pre-build 全部 PASS。
+- 内置插件市场打包校验：plugins-builtin/plugin-market build-package.mjs PASS（amitia-plugin-market-1.4.5.amitiax，treeHash=b27fb1f8…）、verify-package.mjs PASS；freeze-scope --verify 保持 PASS。
+```
