@@ -3305,3 +3305,9 @@ RSI 推进轮次（2026-12-11·十四，产品/架构类残余真伪终核）
 - 两处纯行号漂移：R09-01 页面 open 975→978；B26 submit_handler 64→63（后续引用按符号重新定位）。
 - 口径维持：附条件入账 5 张（B08/B11/B26/B45/B51）；其余卡残余均为环境依赖或产品决策，已在台账分级标注。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·十五，B 域口径澄清与 Web 性能矩阵复跑）
+- B 域总表「复核补记」原仅计本批 37 张的 1 张附条件，易误读；已补注总数口径：连同既有 B08/B26/B45/B51，附条件合计 5 张（B08/B11/B26/B45/B51），其余 46 张正式入账。
+- scripts/rsi/perf/web-perf-matrix.mjs 复跑 rc=0：五档（3/6/17/31 descriptors）均为 measured-real-metadata，官方 fixture（scripts/rsi/perf/fixtures/agent-identity/）+ 真实包来源有效，Web 十档证据在当前 HEAD 仍成立。
+```
