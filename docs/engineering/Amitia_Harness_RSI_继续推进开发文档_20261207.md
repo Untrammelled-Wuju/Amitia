@@ -3256,3 +3256,10 @@ RSI 推进轮次（2026-12-11·九，JS 运行时恢复语义补齐）
 - 实跑：默认模式 javascript_main 包 ok（新用例 Skip）；门控 -v 5/5 PASS（ToolSuccess/ToolErrorIsolation/StartupCrash/InvokeTimeout/CrashFallback），连跑稳定，gofmt/vet 干净、无本测试残留进程。提交 baa6e83bb；freeze manifest 12596 项 --verify PASS。
 - 口径：R08/R10 中「插件崩溃→回退」现具备宿主级正常/失败/崩溃/超时四类真实证据；全栈隔离 data-root 回退仍需完整 Core+Mesh 栈。既有 host_test.go 5 例占位保持 Skip，留待另卡清理。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·十，host 占位用例去死代码化）
+- host_test.go 中实际有 6 例无条件 Skip（并非此前记录的五例），全部改造为门控真实子进程测试：TestPluginHostStart/Stop/MarkCrashed/RuntimeFactoryCreate/RuntimeFactoryStopAll/HealthReport 复用真实 AmitiaData node + plugin-host dist，保留并增强原断言（PID、watchdog、Stop-after-Start、ActiveCount、Health 字段）；新增 TestPluginHostStartTimeoutDoesNotHang（自定义 NodePath 脚本制造 hello 超时，断言 [8s,16s] 有界、reason=timeout waiting for runtime.hello、终态 Failed/Crashed、PID 清零）。原「requires real node subprocess environment」文案已清零。
+- 实跑：默认模式该包 ok（2.7s，所有 Skip 均为 AMITIA_JS_MAIN_CRASH_E2E 门控文案）；门控全量 61 PASS / 0 fail（15.3s）；转换用例 -count=3 稳定；gofmt/vet 干净。提交 90a3874d3；freeze 12596 项 --verify PASS。
+- 口径：javascript_main 不再有「永不执行的死用例」；invoke-timeout 场景由 crash_fallback_e2e_scenarios_test.go 承担，reload 在接口层无对应 API 故未编造。另观察到宿主机上存在一个先于本任务的孤儿 plugin-host 进程（PID 83937，Dec 10 启动），非本测试产生。
+```
