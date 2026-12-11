@@ -2227,6 +2227,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 定向测试（子代理 + 主线复核）：./cmd/server/ -run 'TestR1001' 3 例 PASS（2.524s；主线复跑相关集合 ok 2.879s）；go build/vet 通过。
 残余：U07/U09/U16/U18 等需环境（真机/多端/压测）；新增测试用全局 builtin.SetRSIControlToolRunner 已 t.Cleanup 复位，并行执行理论上存在全局注册表竞争（当前顺序执行无冲突）；开工窗口曾出现并行半提交导致的瞬时编译失败（自愈）。
 状态：已验收（附条件/未覆盖项列明）。本轮累计：53/116（45.69%）
+复核更正（2026-12-11·十二）：U09 由「需真机」更正为「已有 jsdom / flutter_test 关闭释放默认证据」；U16 补注「已有三 Core LAN TLS 本机替身 E2E（mesh_three_core_business_test.go），真机两端仍缺」；U07 / U18 维持环境依赖。
 ```
 
 ```text
@@ -2282,6 +2283,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 口径表环境：macOS 26.2 / Apple M1 Pro / Node v26.12.1 / go1.26.1 darwin/arm64 / Flutter 3.47.7 / HEAD b23eba86。
 残余（BLOCKED 项均写入 F-p10 §9.4 并注明所需环境，未用模拟规模证明真实整机）：真实复杂插件运行态启动/驻留内存/聊天交互（需隔离 data-root 完整栈+≥10 真实包）、Web 10 档缺 3 包、Flutter 真机指标（需设备）、后端聊天链路 P50/P95 与实时任务吞吐（需隔离栈+负载器）、Electron 首屏/原生回退。
 状态：已验收（带上述残余说明）。本轮累计：49/116（42.24%）
+复核更正（2026-12-11·十二）：§9.4 第2条（Web 十档）与第5条（Electron 首屏/原生回退）已解除；第4条更正为「已有 m07-s07-stress / m07-s08-soak / m00-s08-real-plugin-baseline 负载与测量脚本，缺隔离完整栈 + 确定性本地 provider + 吞吐型负载器」，原「仓库无现成负载器」表述作废；第1、3条维持 BLOCKED（真实插件运行态 / Flutter 真机帧耗时），其中第1条真实包可由磁盘 7 包 + 官方 fixture 5 包凑足 12 唯一 id，阻塞点仅为隔离 data-root 授权运行。
 ```
 
 ```text
@@ -2413,6 +2415,7 @@ B 域逐卡复核批次结论（2026-12-09，只读复核 + 门禁脚本修复�
 残余：①校验器当前由定向测试驱动，尚未接 cmd/server 真实跨设备派发入口（属并行范围），需注入 SetReceiptProofVerifier/Verifier.Surfaces+Authorize/Resume(revision) 的真实调用方。②未做开发机两端真机 smoke（无运行中的 Core+绑定设备环境），以 Mock 客户端回执与双端模拟替代。③iOS：desktop 无 iOS 宿主路径，Electron 桥只对桌面生效；手机端能力与 iOS 后台限制待移动端实测。④回执 proof 签名算法/密钥分发未定义，仅提供可注入来源校验接口（不自造密码学方案）。
 状态：已验收（带上述残余说明；①的接线属后续卡/主线）。本轮累计：45/116（38.79%）
 复核更正（2026-12-11·四）：①已闭环——RequireReceipt 恒 true（cross_device_gate.go:111）、local_handler.go:192 注入 SignReceipt、mesh_client.go:803 签发；②③④⑤仍在。
+复核更正（2026-12-11·十二）：残余⑤更正——LAN 传输级与本机 ws 双端已有默认证据：internal/devicemesh/lan/transport_test.go:113 TestPinnedTLSReconnectsAfterServerRestart（真实私网 TLS 重启重连，本机有 172.16.87.134 故默认执行）、cmd/server/mesh_three_core_business_test.go:321 三 Core LAN TLS 多端 E2E、internal/devicemesh/agent/provider_proxy_test.go:76 真实 websocket dialer；仅剩 ws over pinned-TLS 的跨设备端到端链路未验。
 ```
 
 ```text
@@ -2426,6 +2429,7 @@ B 域逐卡复核批次结论（2026-12-09，只读复核 + 门禁脚本修复�
 生产接入：页面/元数据分离依据 Web PluginPageCatalog.setItems(元数据)+materialize(PageModuleLoader)、Flutter resolveProviderTabMetadata 选路后构建；释放点 Web `${extensionId}/${pageId}` closePage+onBeforeUnmount 兜底，Flutter key `provider-tab:<route>`/`route-surface:<route>` didUpdateWidget+dispose。
 残余：①未做真机/真浏览器验证（jsdom + flutter_test；帧预算与 300/500 插件为 synthetic 计数/计时代理指标）。②MobilePageFailureBoundary 仍捕获 builder 同步异常（既有机制口径）。③ExtensionSlot 窗口参数暂无内置槽位传入（大列表在 DSH 宿主插件内），能力就绪、调用点待接；PluginPageCatalog/metadataFromContribution 目前由测试与基准消费。
 状态：已验收（带上述残余说明）。本轮累计：46/116（39.66%）
+复核更正（2026-12-11·十二）：维持环境依赖判定；补注 Electron renderer/pet smoke 只证首屏挂载，不覆盖插件页 300/500 生命周期语义，不作为本卡真机/真浏览器替代。
 ```
 
 ```text
@@ -2476,6 +2480,7 @@ B 域逐卡复核批次结论（2026-12-09，只读复核 + 门禁脚本修复�
 定向测试（子代理 + 主线复核）：flutter test mobile_navigation_target_test.dart +8 All tests passed；test/core/ui_runtime +256 All tests passed（主线复跑同结果）；扩展组合 +317 passed；用例覆盖异客户端/议会话忽略且不回执、本机未注册/离线不误报、失败回 fromRoute 且 restoredRoute/原始错误透传、非法目标回默认页、不受支持 dispatch kind 落卷显示限制、插件页传输异常回原生兜底。
 残余：①**未做真机验证**（按约束未向 8864cd52 安装，签名 Release APK 需在签名机构建），真机 smoke 待补。②客户端 SSE 过滤对非本机命令静默忽略（观测性弱于 CommandHost 侧）。③styleRevision 取导航时刻样式文档 revision（与 Web 口径一致；若布局 patch 与导航同批到达，revision 为导航发起时快照）。④既有两处 analyzer warning 为存量代码。
 状态：已验收（带上述残余说明）。本轮累计：43/116（37.07%）
+复核更正（2026-12-11·十二）：维持真机阻塞（adb devices 为空）；补记本机默认证据 test/core/ui_runtime/mobile_navigation_target_test.dart、provider_tab_host_test.dart:206、route_surface_provider_host_test.dart:266（widget 级异客户端忽略 / 失败回滚 / 退出释放）。
 ```
 
 ```text
@@ -2512,6 +2517,7 @@ B 域逐卡复核批次结论（2026-12-09，只读复核 + 门禁脚本修复�
 定向测试（子代理 + 主线复核）：本地 Node v26.12.1 vitest 两文件 → 2 files/12 tests passed（主线复跑同结果）；全部引用 ui-runtime 的测试 59 files/386 tests 全过；前端全量 293 files/1516 tests 全过；vue-tsc --noEmit exit=0（主线复跑 TYPECHECK_OK）；vite build 成功（28.10s）。用例覆盖：主机不匹配 ignore 且不写日志、中途 push 后失败也回滚默认页、非目标设备不受影响。
 残余：①未做真机/真实浏览器 smoke（仓库无 Playwright/Puppeteer/CDP），需主线上机复核。②导航「显式撤销上一次」未接线（需后端新指令协议，发射层在 extension/kernel 超范围）；布局 patch 的 undo/reset 已存在并有测试。③新建页面与导航同轮发出时若 contributions 快照（300ms 防抖）未完成，导航可能失败回滚而非重试——未实现重试，建议评估。④跨端导航属 R09-06。
 状态：已验收（带上述残余说明）。本轮累计：39/116（33.62%）
+复核更正（2026-12-11·十二）：残余①更正——Electron 桌面宿主已有 release:gate 内 renderer-smoke / desktop-pet-electron-smoke 实跑 PASS（Electron/Blink，非通用浏览器），另有一次 live Electron+Core CDP 路由实测（artifacts/rsi/m10-s07/electron-cdp-probe.json，2026-12-06，非默认门控）；仓库具备自研 CDP（internal/browser）但无默认 Playwright/Puppeteer runner，通用浏览器与跨宿主导航/布局指令端到端仍缺。
 ```
 
 ```text
@@ -2582,6 +2588,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试（子代理 + 主线复核）：`export PATH="$HOME/.cargo/bin:/usr/local/share/flutter/bin:$PATH" && cd mobile_app && flutter test test/core/settings/rsi_status_models_test.dart test/features/chat/rsi_task_tray_test.dart test/features/settings/rsi_evolution_page_test.dart` → `00:01 +21: All tests passed!`（11 model + 6 tray + 4 页面用例全绿）；`flutter analyze` 所列文件 No issues found；扩大回归 test/core/settings + test/features/chat + test/features/settings → +202 -1，唯一失败 task_maintenance_test.dart（断言 builtin_route_catalog.dart 含 /settings/decision-viz，属他人未提交改动，与本卡无关）。
 残余：本轮**未做真机安装/adb 验证**（按派单约定仅交付代码+测试证据）；托盘展开会遮挡首条消息；后端不可达时托盘显示「读取失败 + 原始错误」，对未开通 RSI 用户可能有干扰（可加开关）；ChatMessage/AssistantTurnDto 无 evolutionReceipt 字段，故未做气泡内联任务卡（任务引用以 goalId+campaignId 呈现；后续可补 fromReceipt 而不改 UI）；HIDDEN_STATUSES 与 Web 对齐导致「已核验」徽标不在托盘出现（刻意，非缺陷）。
 状态：已验收（带上述残余说明）。本轮累计：24/116（20.69%）
+复核更正（2026-12-11·十二）：维持真机阻塞（adb devices 为空）；补记本机默认证据 test/core/settings/rsi_status_models_test.dart、test/features/chat/rsi_task_tray_test.dart（flutter_test widget 级，台账 2582 行实跑 +21 passed），避免读者误判为无任何证据。
 ```
 
 ```text
@@ -2949,6 +2956,7 @@ B01/B02/B03 用户侧证据补齐与正式入账（2026-12-10，只读取证）
 依据用户「能做的都做了之后标记通过」的授权，本卡按现状整卡验收；上述环境类残余逐条列明所需条件，后续具备环境时可复跑补证。
 状态：已验收（附环境残余）。本轮累计：64/116（55.17%）
 复核更正（2026-12-11·四；2026-12-11·八补正；2026-12-11·十一再补正）：多项已闭环——Electron 首屏（renderer-smoke/desktop-pet-electron-smoke PASS）；Web 十档改用官方 fixture scripts/rsi/perf/fixtures/agent-identity/；底模不变量守卫 scripts/check-base-model-invariance.mjs PASS；B 域 builtinDeclaration Pending=0；freeze manifest 重建且 --verify PASS；Core 打包级 provenance 已重建（CORE_COMMIT 对齐 HEAD）。插件崩溃→回退证据已充分：①全栈真实用例 backend/internal/extension/kernel/p10_real_plugin_crash_fallback_test.go::TestP10RealNodePluginCrashReadFallbackToCoreAndWriteNoDoubleExec 默认套件即跑（无需环境变量），用真实 AmitiaData node + plugin-host dist，断言插件 invoke 时 process.exit(1) 后读路径回退 Core、写路径不双执行，实测 PASS（0.07s）；②javascript_main crash_fallback_e2e*_test.go 在 AMITIA_JS_MAIN_CRASH_E2E=1 下提供宿主级 Ready→Crashed→not ready→Stop 与工具成功/异常隔离/启动崩/超时四类证据。原「隔离 data-root 全栈插件崩溃回退仍需完整 Core+Mesh 栈」表述作废（P10 即为该层证据）。仍存在：§6 压测、websocket/LAN 跨设备 E2E、真机/CDP（环境依赖）。
+复核更正（2026-12-11·十二）：§6 压测措辞更正——负载/测量脚本（m00-s08-real-plugin-baseline、m07-s07-stress、m07-s08-soak）与 Web 五档 fixture 已备齐，真实包可由磁盘 7 包 + fixture 5 包凑 12 唯一 id；阻塞收敛为隔离 data-root 完整栈授权运行 + 确定性本地 provider + 吞吐型负载器，而非「无负载器」。
 ```
 
 ```text
@@ -3269,4 +3277,17 @@ RSI 推进轮次（2026-12-11·十一，真实 Node 门控套件与残余口径�
 - 用本机真实工件（AmitiaData/node/bin/node、AmitiaData/plugin-host）跑通三包环境门控用例：internal/extension/kernel、kernel/task_runtime、internal/system 共 30 PASS / 2 SKIP（两条 SKIP 为 macOS 无原生进程数/内存限制，属平台语义），含 TestCandidatePromotedActivationRealNodeHostExecutesThroughProviderRoute（候选晋升经 ProviderRoute 调真实实例）、TestTaskMaintenanceRealHTTPQueueSQLiteAndNode、Round25Cloud 主机/节点权限三项、TaskProcess 协议矩阵（错误协议/伪造握手/未确认结果/取消/失败退出保留等）。
 - 重要口径更正：p10_real_plugin_crash_fallback_test.go 的 TestP10RealNodePluginCrashReadFallbackToCoreAndWriteNoDoubleExec 无需环境变量即随默认套件运行且 PASS（读路径回退 Core、写路径不双执行）；原「隔离 data-root 全栈插件崩溃回退仍需完整 Core+Mesh 栈」的环境依赖判定作废。
 - 汇总审计：scripts/rsi/release-group-audit.mjs exit 0——G1..G7 steps=229/38/22/36/46/11/12，missing=0 failed=0 blockedGroups=0，unresolved=0 externalConditions=2 allApproved=true。
+```
+
+```text
+RSI 推进轮次（2026-12-11·十二，环境类残余口径审计）
+- 逐条核查剩余「环境依赖」残余并回写更正值（8 条，取每卡最后条目）：
+  · R08-05：Web 十档与 Electron 首屏两条解除；负载器一项改为「已有 m00-s08-real-plugin-baseline / m07-s07-stress / m07-s08-soak，缺隔离完整栈+确定性 provider+吞吐负载器」；真实插件运行态与 Flutter 帧耗时维持 BLOCKED。
+  · R09-03/R09-05：维持真机阻塞，补记 flutter_test widget 级默认证据（rsi_status_models/rsi_task_tray、mobile_navigation_target/provider_tab_host/route_surface_provider_host）。
+  · R09-04：更正为「Electron 宿主 release:gate smoke 实跑 PASS + 一次非门控 live CDP 路由实测；通用浏览器 runner 与跨宿主端到端仍缺」。
+  · R09-06：LAN/ws 默认证据已存在（lan 私网 TLS 重连、三 Core LAN TLS 多端 E2E、provider_proxy 真实 dialer），仅剩 ws over pinned-TLS 跨设备链路。
+  · R09-07：维持环境判定并注明 Electron smoke 不覆盖插件页生命周期。
+  · R10-01：U09 由「需真机」更正为 jsdom/flutter_test 默认证据；U16 补三 Core LAN TLS 替身 E2E；U07/U18 维持。
+  · R10-03：§6 阻塞收敛为「隔离 data-root 完整栈授权运行 + 确定性 provider + 吞吐型负载器」，非「无负载器」。
+- 验证：`go test ./internal/devicemesh/...` 全树 EXIT=0；`TestPinnedTLSReconnectsAfterServerRestart` 本机真实私网地址默认执行 PASS。
 ```
