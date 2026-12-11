@@ -10,6 +10,16 @@ import {
   EXPECTED_REJECTED_PROVIDER_ID,
   EXPECTED_REJECT_REASON,
   EXPECTED_STAGES,
+  EXPECTED_CASE_COUNT,
+  EXPECTED_OFFLINE_EXEC_STATUS,
+  EXPECTED_OFFLINE_EXEC_CODE,
+  EXPECTED_WAITING_STATE,
+  EXPECTED_WAITING_REASON,
+  EXPECTED_DENIED_STATE,
+  EXPECTED_DENIED_REASON,
+  EXPECTED_EXPIRED_STATE,
+  EXPECTED_SIMULATION_CODE,
+  EXPECTED_SIMULATION_REASON,
   SOURCE_GUARDS,
   caseRows,
   dispatchOrder,
@@ -29,8 +39,8 @@ test('B36S04 退出码等于失败面 E2E 登记值', () => {
 })
 
 test('B36S04 证据行与守卫数量固定', () => {
-  assert.equal(EVIDENCE_ROWS.length, 10)
-  assert.equal(SOURCE_GUARDS.length, 8)
+  assert.equal(EVIDENCE_ROWS.length, 11)
+  assert.equal(SOURCE_GUARDS.length, 12)
   assert.equal(ABSENT_GUARDS.length, 4)
 })
 
@@ -39,21 +49,45 @@ test('B36S04 源码守卫在真实仓库全部命中', () => {
 })
 
 test('B36S04 渲染包含全部证据行与退出码', () => {
-  const text = renderEvidence(card, EVIDENCE_ROWS, { checks: 7, status: 'PASSED' })
-  assert.ok(text.includes('rows=10 exit=243'))
+  const text = renderEvidence(card, EVIDENCE_ROWS, { checks: 8, status: 'PASSED' })
+  assert.ok(text.includes('rows=11 exit=243'))
   assert.equal((text.match(/b36-s04 /g) ?? []).length, EVIDENCE_ROWS.length + 1)
   for (const row of EVIDENCE_ROWS) assert.ok(text.includes(row))
 })
 
-test('B36S04 只有三条进程内路径且派发命中候选 provider', () => {
+test('B36S04 只有四条进程内路径且派发命中候选 provider', () => {
   const probe = runGoProbe(repoRoot)
   assert.equal(probe.status, 0, probe.log)
   const cases = caseRows(probe.rows)
-  assert.equal(Object.keys(cases).length, 3)
+  assert.equal(Object.keys(cases).length, EXPECTED_CASE_COUNT)
   assert.equal(cases.routed.provider, EXPECTED_PROVIDER_ID)
   assert.equal(cases.routed.stages, EXPECTED_STAGES)
   assert.equal(cases.routed.observedAtInvoke, 'invoked')
   assert.equal(cases.routed.invokerCalls, '1')
+})
+
+test('B36S04 device-offline 定向：远程执行收口且等待队列离线决策原文保留', () => {
+  const probe = runGoProbe(repoRoot)
+  assert.equal(probe.status, 0, probe.log)
+  const offline = caseRows(probe.rows).offline
+  assert.equal(offline.execStatus, EXPECTED_OFFLINE_EXEC_STATUS)
+  assert.equal(offline.execCode, EXPECTED_OFFLINE_EXEC_CODE)
+  assert.equal(offline.execMessageHas, 'true')
+  assert.equal(offline.pending, 'false')
+  assert.equal(offline.lookups, '1')
+  assert.equal(offline.waitState, EXPECTED_WAITING_STATE)
+  assert.equal(offline.waitReason, EXPECTED_WAITING_REASON)
+  assert.equal(offline.deniedState, EXPECTED_DENIED_STATE)
+  assert.equal(offline.deniedReason, EXPECTED_DENIED_REASON)
+  assert.equal(offline.resumeOfflineState, EXPECTED_WAITING_STATE)
+  assert.equal(offline.pendingForDevice, '1')
+  assert.equal(offline.expiredCount, '1')
+  assert.equal(offline.expiredState, EXPECTED_EXPIRED_STATE)
+  assert.equal(offline.enqueueOk, 'true')
+  assert.equal(offline.resumeOk, 'true')
+  assert.equal(offline.simCode, EXPECTED_SIMULATION_CODE)
+  assert.equal(offline.simReason, EXPECTED_SIMULATION_REASON)
+  assert.equal(offline.simSentinel, 'true')
 })
 
 test('B36S04 Trace 保留候选与逐字拒绝理由', () => {

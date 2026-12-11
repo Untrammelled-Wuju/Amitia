@@ -3172,3 +3172,10 @@ RSI 推进轮次（2026-12-11·二，准入未接线收口）
 - 验证：node 全量单测 4528 pass / 0 fail（exit 0）；m01-audit 重建且 --verify=true；m02-admission 重建 exit 0、--verify=true（files=299）。生产 Go 零改动。
 - 顶层门禁复跑：scripts/rsi/ci-gate.mjs exit 0，四步 CI-RSI-UNIT / ISOLATION-NEGATIVE / RELEASE-NEGATIVE / T-SERIES 全 PASSED，证据篡改自检 detected=true。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·三，B36 附条件闭环与全量回归）
+- B36（本地/远程执行）由「附条件入账」转正式入账：S04 新增 case=offline 定向用例（EXPECTED_CASE_COUNT 3→4、SOURCE_GUARDS 8→12），断言目标设备会话离线时远程执行返回 recovery_required/task_runtime_session_binding_invalid 且不登记 pending；WaitingDeviceQueue 登记 WAITING_DEVICE、未授权判 FAILED、TTL 过期转 EXPIRED；协调模拟器判 device_offline。四门禁全 PASSED（S04 rows=15/checks=7 → rows=17/checks=8）；B 域 VERIFY.json 仍 204 passed/0 failed。
+- B 域口径更新：36 张正式入账 + 1 张附条件入账（仅 B11）；总表 B36 行与「复核补记」同步。
+- 全量回归：backend `go test ./...` EXIT=0；node 全量单测 4528 pass / 0 fail；b-series-verify 204/0/0；ci-gate 4/4 PASSED；m01/m02 manifest --verify=true。
+```

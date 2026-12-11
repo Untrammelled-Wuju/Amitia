@@ -18,6 +18,9 @@ export const TRACE_FILE = 'backend/internal/extension/kernel/providerrouter/trac
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
 export const REMOTE_EXECUTOR_FILE = 'backend/internal/extension/kernel/task_runtime/mesh_remote_executor.go'
 export const BINDING_GATE_FILE = 'backend/internal/devicemesh/agent/binding_gate.go'
+export const WAITING_DEVICE_FILE = 'backend/internal/devicemesh/coordination/waiting_device.go'
+export const PARTITION_SIMULATION_FILE = 'backend/internal/devicemesh/coordination/partition_simulation.go'
+export const CROSS_DEVICE_GATE_FILE = 'backend/internal/devicemesh/cross_device_gate.go'
 export const PROBE_PACKAGE = 'internal/extension/kernel/providerrouter'
 export const PROBE_TAG = 'rsi_b36'
 export const PROBE_RUN = 'TestB36RouterProbe'
@@ -29,7 +32,17 @@ export const EXPECTED_REJECTED_PROVIDER_ID = 'com.example.dsh/remote/task_runtim
 export const EXPECTED_STAGES = 'invoked>receipted>verified'
 export const EXPECTED_REJECT_REASON = '落地位 "cloud" 与请求要求的 "device" 不一致'
 export const EXPECTED_TRACE_ID = 'trace-b36'
-export const EXPECTED_CASE_COUNT = 3
+export const EXPECTED_CASE_COUNT = 4
+export const EXPECTED_OFFLINE_EXEC_STATUS = 'recovery_required'
+export const EXPECTED_OFFLINE_EXEC_CODE = 'task_runtime_session_binding_invalid'
+export const EXPECTED_OFFLINE_EXEC_MESSAGE = 'device session not active'
+export const EXPECTED_WAITING_STATE = 'WAITING_DEVICE'
+export const EXPECTED_WAITING_REASON = '设备离线，已进入 WAITING_DEVICE'
+export const EXPECTED_DENIED_STATE = 'FAILED'
+export const EXPECTED_DENIED_REASON = '设备离线且未获得等待授权，按失败处理'
+export const EXPECTED_EXPIRED_STATE = 'EXPIRED'
+export const EXPECTED_SIMULATION_CODE = 'device_offline'
+export const EXPECTED_SIMULATION_REASON = '目标设备离线，写入暂存等待恢复'
 
 export const SOURCE_GUARDS = [
   {
@@ -88,6 +101,44 @@ export const SOURCE_GUARDS = [
     file: SPEC_FILE,
     patterns: ['const CoreMemorySearchServiceID = "memory.search"'],
     why: '本地与远程执行域没有 CoreCapabilitySpec，S04 只借通用派发面而不伪造内置身份'
+  },
+  {
+    file: REMOTE_EXECUTOR_FILE,
+    patterns: [
+      'sessionID, generation, err := e.resolveDeviceSession(ctx, target)',
+      'return "", 0, fmt.Errorf("device session not active")',
+      'return "", 0, fmt.Errorf("no active connection for target device")'
+    ],
+    why: '远程执行必须先解析目标设备活跃会话，离线/无连接时不得下发任务信封'
+  },
+  {
+    file: WAITING_DEVICE_FILE,
+    patterns: [
+      'OfflineWaiting OfflineDecision = "WAITING_DEVICE"',
+      'entry.State = OfflineWaiting',
+      'entry.Reason = "设备离线，已进入 WAITING_DEVICE"',
+      'entry.State = OfflineFailed',
+      'entry.Reason = "设备离线且未获得等待授权，按失败处理"',
+      'entry.State = OfflineExpired'
+    ],
+    why: '设备离线决策状态机必须区分等待、未授权失败与过期三态并保留原文理由'
+  },
+  {
+    file: PARTITION_SIMULATION_FILE,
+    patterns: [
+      'ErrSimulationOffline    = errors.New("目标设备离线")',
+      'verdict.Code = "device_offline"',
+      'verdict.Reason = "目标设备离线，写入暂存等待恢复"'
+    ],
+    why: '协调模拟器对离线写入给出 device_offline 原文裁决且不得视为已受理'
+  },
+  {
+    file: CROSS_DEVICE_GATE_FILE,
+    patterns: [
+      'if _, err := g.Queue.Enqueue(command.CommandID, command.TargetDeviceID, space, true, command.Revision); err != nil {',
+      'return capability.UnifiedToolResult{}, &CrossDeviceWaitingError{OperationID: command.CommandID, Cause: ErrDeviceOffline}'
+    ],
+    why: '跨设备派发在目标离线时必须登记等待队列并保留 ErrDeviceOffline 原因'
   }
 ]
 
@@ -124,7 +175,8 @@ export const EVIDENCE_ROWS = [
   '同一 IdempotencyKey 在 invoked/receipted 未核验时重放被 ReasonUnknown 与 ErrUnknown 拦下',
   '图内无 task_runtime.remote_executor provider 时 Dispatch 返回 noBuiltin 且 invokerCalls=0',
   '所有探针运行在内存 MemoryReceiptStore 与 -overlay 包内，对 AmitiaData 零读写',
-  '源码守卫与禁止项全部命中，无 goroutine 绕过与回执删除入口'
+  '源码守卫与禁止项全部命中，无 goroutine 绕过与回执删除入口',
+  'device-offline 定向证据：目标设备会话离线时远程执行返回 recovery_required/session_binding_invalid 且不登记 pending；等待设备队列登记 WAITING_DEVICE、未授权判 FAILED、过期转 EXPIRED，协调模拟器判 device_offline'
 ]
 
 const PROBE_SOURCE = `//go:build rsi_b36
@@ -140,8 +192,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/u-ai/backend/internal/devicemesh/coordination"
+	"github.com/u-ai/backend/internal/devicemesh/server"
+	"github.com/u-ai/backend/internal/deviceruntime"
+	protocol "github.com/u-ai/backend/internal/deviceruntime/protocol"
 	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
 	"github.com/u-ai/backend/internal/extension/kernel/providerrouter"
+	"github.com/u-ai/backend/internal/extension/kernel/task_runtime"
+	"github.com/u-ai/backend/internal/runtimeidentity"
 )
 
 type b36ProbeInvoker struct {
@@ -204,6 +262,21 @@ func b36Request(key string) providerrouter.DispatchRequest {
 	}
 }
 
+type b36OfflineSessionLookup struct {
+	lookups int
+}
+
+func (l *b36OfflineSessionLookup) GetActiveSession(_ context.Context, space runtimeidentity.SpaceID, device runtimeidentity.DeviceID, runtime runtimeidentity.RuntimeID) (deviceruntime.RuntimeSession, error) {
+	l.lookups++
+	return deviceruntime.RuntimeSession{
+		ID:        runtimeidentity.RuntimeSessionID("session-b36-offline"),
+		SpaceID:   space,
+		DeviceID:  device,
+		RuntimeID: runtime,
+		Status:    protocol.SessionStatusClosed,
+	}, nil
+}
+
 func TestB36RouterProbe(t *testing.T) {
 	ctx := context.Background()
 	deviceProvider := b36Provider("com.example.dsh/candidate/task_runtime.remote_executor.provider", "candidate", plugincontract.ServicePlacementDevice, 10)
@@ -255,6 +328,54 @@ func TestB36RouterProbe(t *testing.T) {
 	_, noBuiltinErr := emptyRouter.Dispatch(ctx, b36Request("idem-empty"))
 	fmt.Printf("b36-s04 case=nobuiltin|reason=%s|sentinel=%t|invokerCalls=%d|err=%v\\n",
 		providerrouter.ReasonOf(noBuiltinErr), errors.Is(noBuiltinErr, providerrouter.ErrNoBuiltin), emptyInvoker.calls, noBuiltinErr)
+
+	offlineLookup := &b36OfflineSessionLookup{}
+	offlineExecutor := task_runtime.NewMeshRemoteTaskExecutor(server.NewConnectionHub(), offlineLookup)
+	offlineRunID := "run-b36-offline"
+	offlineOutcome, offlineErr := offlineExecutor.Execute(ctx, task_runtime.TaskExecutionRequest{
+		Run:        &task_runtime.TaskRun{TaskRunID: offlineRunID, ExecutionAttemptID: "attempt-b36-offline", Generation: 1},
+		Definition: &task_runtime.TaskDefinition{},
+		AttemptID:  "attempt-b36-offline",
+		Placement:  task_runtime.TaskExecutionPlacementDevice,
+		Target: task_runtime.TaskExecutionTarget{
+			SpaceID:  runtimeidentity.SpaceID("space-b36"),
+			DeviceID: runtimeidentity.DeviceID("device-offline"),
+			RuntimeID: runtimeidentity.RuntimeID("runtime-b36"),
+		},
+	})
+	_, offlinePending := offlineExecutor.PendingTasks.Get(offlineRunID)
+	offlineMessageHas := offlineErr != nil && strings.Contains(offlineErr.Error(), "device session not active")
+
+	offlineBase := time.Unix(1764547200, 0).UTC()
+	waitingQueue := &coordination.WaitingDeviceQueue{Now: func() time.Time { return offlineBase }, TTL: coordination.DefaultWaitingDeviceTTL}
+	waitingEntry, waitingEnqueueErr := waitingQueue.Enqueue("op-b36-waiting", "device-offline", "space-b36", true, 7)
+	deniedEntry, deniedEnqueueErr := waitingQueue.Enqueue("op-b36-denied", "device-offline", "space-b36", false, 7)
+	resumedOffline, resumeOfflineErr := waitingQueue.Resume("op-b36-waiting", false, 7)
+	pendingForDevice := waitingQueue.PendingForDevice("device-offline")
+
+	expiredNow := offlineBase
+	expiringQueue := &coordination.WaitingDeviceQueue{Now: func() time.Time { return expiredNow }, TTL: time.Hour}
+	if _, err := expiringQueue.Enqueue("op-b36-expire", "device-offline", "space-b36", true, 7); err != nil {
+		t.Fatalf("b36-s04 error=expire-enqueue 原因=%v", err)
+	}
+	expiredNow = offlineBase.Add(2 * time.Hour)
+	expiredEntries := expiringQueue.ExpireDue()
+	expiredState := "none"
+	if len(expiredEntries) > 0 {
+		expiredState = string(expiredEntries[0].State)
+	}
+
+	simulator := coordination.NewCoordinatorSimulator("owner-b36")
+	simulator.SetDeviceOnline("device-offline", false)
+	simulationVerdict, simulationErr := simulator.Apply(coordination.SimulationWrite{
+		OwnerID: "owner-b36", DeviceID: "device-offline", OperationID: "op-b36-sim", LeaseEpoch: 1, Revision: 1,
+	})
+
+	fmt.Printf("b36-s04 case=offline|execStatus=%s|execCode=%s|execMessageHas=%t|pending=%t|lookups=%d|waitState=%s|waitReason=%s|deniedState=%s|deniedReason=%s|resumeOfflineState=%s|pendingForDevice=%d|expiredCount=%d|expiredState=%s|simCode=%s|simReason=%s|simSentinel=%t|enqueueOk=%t|resumeOk=%t\\n",
+		offlineOutcome.Status, offlineOutcome.ErrorCode, offlineMessageHas, offlinePending, offlineLookup.lookups,
+		waitingEntry.State, waitingEntry.Reason, deniedEntry.State, deniedEntry.Reason, resumedOffline.State,
+		len(pendingForDevice), len(expiredEntries), expiredState, simulationVerdict.Code, simulationVerdict.Reason,
+		errors.Is(simulationErr, coordination.ErrSimulationOffline), waitingEnqueueErr == nil && deniedEnqueueErr == nil, resumeOfflineErr == nil)
 }
 `
 
@@ -330,6 +451,7 @@ export function evaluate({ root }) {
   const routed = cases.routed ?? {}
   const unknown = cases.unknown ?? {}
   const noBuiltin = cases.nobuiltin ?? {}
+  const offline = cases.offline ?? {}
 
   if (Object.keys(cases).length !== EXPECTED_CASE_COUNT) {
     problems.push(`探针路径数量期望 ${EXPECTED_CASE_COUNT}，实际 ${Object.keys(cases).length}`)
@@ -355,6 +477,36 @@ export function evaluate({ root }) {
   if (noBuiltin.reason !== 'no_builtin' || noBuiltin.sentinel !== 'true' || noBuiltin.invokerCalls !== '0') {
     problems.push('无候选远程执行路径未守住零调用保底')
   }
+  if (
+    offline.execStatus !== EXPECTED_OFFLINE_EXEC_STATUS ||
+    offline.execCode !== EXPECTED_OFFLINE_EXEC_CODE ||
+    offline.execMessageHas !== 'true' ||
+    offline.pending !== 'false' ||
+    offline.lookups !== '1'
+  ) {
+    problems.push(`设备离线时远程执行未按会话绑定失败收口：status=${offline.execStatus ?? '缺失'} code=${offline.execCode ?? '缺失'} messageHas=${offline.execMessageHas ?? '缺失'} pending=${offline.pending ?? '缺失'} lookups=${offline.lookups ?? '缺失'}`)
+  }
+  if (
+    offline.waitState !== EXPECTED_WAITING_STATE ||
+    offline.waitReason !== EXPECTED_WAITING_REASON ||
+    offline.deniedState !== EXPECTED_DENIED_STATE ||
+    offline.deniedReason !== EXPECTED_DENIED_REASON ||
+    offline.resumeOfflineState !== EXPECTED_WAITING_STATE ||
+    offline.pendingForDevice !== '1' ||
+    offline.expiredCount !== '1' ||
+    offline.expiredState !== EXPECTED_EXPIRED_STATE ||
+    offline.enqueueOk !== 'true' ||
+    offline.resumeOk !== 'true'
+  ) {
+    problems.push(`等待设备队列离线决策异常：wait=${offline.waitState ?? '缺失'}/${offline.waitReason ?? '缺失'} denied=${offline.deniedState ?? '缺失'}/${offline.deniedReason ?? '缺失'} resumeOffline=${offline.resumeOfflineState ?? '缺失'} pending=${offline.pendingForDevice ?? '缺失'} expired=${offline.expiredState ?? '缺失'}(${offline.expiredCount ?? '缺失'})`)
+  }
+  if (
+    offline.simCode !== EXPECTED_SIMULATION_CODE ||
+    offline.simReason !== EXPECTED_SIMULATION_REASON ||
+    offline.simSentinel !== 'true'
+  ) {
+    problems.push(`协调模拟器离线裁决异常：code=${offline.simCode ?? '缺失'} reason=${offline.simReason ?? '缺失'} sentinel=${offline.simSentinel ?? '缺失'}`)
+  }
 
   const order = dispatchOrder(root)
   if (!order.replayBeforeInvoke || !order.receiptBeforeInvoke || !order.advanceAfterInvoke) {
@@ -367,7 +519,8 @@ export function evaluate({ root }) {
     `实时解析 rejection provider=${routed.rejectedBy} reason=${routed.rejectReason}`,
     `实时解析 replay receipt=${routed.replayReceipt} invokerCalls=${routed.replayInvokerCalls} sameOutput=${routed.sameOutput}`,
     `实时解析 unknown reason=${unknown.reason} sentinel=${unknown.sentinel} calls=${unknown.invokerCallsBefore}->${unknown.invokerCallsAfter}`,
-    `实时解析 nobuiltin reason=${noBuiltin.reason} sentinel=${noBuiltin.sentinel} calls=${noBuiltin.invokerCalls}`
+    `实时解析 nobuiltin reason=${noBuiltin.reason} sentinel=${noBuiltin.sentinel} calls=${noBuiltin.invokerCalls}`,
+    `实时解析 offline exec=${offline.execStatus}/${offline.execCode} pending=${offline.pending} lookups=${offline.lookups} wait=${offline.waitState}/${offline.waitReason} denied=${offline.deniedState}/${offline.deniedReason} resumeOffline=${offline.resumeOfflineState} expired=${offline.expiredState} sim=${offline.simCode}/${offline.simReason}`
   ]
   const checks = [
     { id: 'routed-selection', ok: routed.provider === EXPECTED_PROVIDER_ID && routed.rejectedBy === EXPECTED_REJECTED_PROVIDER_ID && routed.rejectReason === EXPECTED_REJECT_REASON, detail: `选中 ${routed.provider}，cloud 拒绝理由原样保留` },
@@ -375,6 +528,7 @@ export function evaluate({ root }) {
     { id: 'verified-replay', ok: routed.replayInvokerCalls === '1' && routed.replayReceipt === 'verified' && routed.sameOutput === 'true', detail: `verified 重放调用次数=${routed.replayInvokerCalls}` },
     { id: 'unknown-guard', ok: unknown.reason === 'unknown' && unknown.sentinel === 'true' && unknown.invokerCallsAfter === '1', detail: '未核验回执重放返回 ErrUnknown' },
     { id: 'nobuiltin-fallback', ok: noBuiltin.reason === 'no_builtin' && noBuiltin.sentinel === 'true' && noBuiltin.invokerCalls === '0', detail: '无候选路径返回 ErrNoBuiltin，invoker 零调用' },
+    { id: 'device-offline', ok: offline.execStatus === EXPECTED_OFFLINE_EXEC_STATUS && offline.execCode === EXPECTED_OFFLINE_EXEC_CODE && offline.pending === 'false' && offline.waitState === EXPECTED_WAITING_STATE && offline.deniedState === EXPECTED_DENIED_STATE && offline.expiredState === EXPECTED_EXPIRED_STATE && offline.simCode === EXPECTED_SIMULATION_CODE, detail: `离线执行 ${offline.execStatus}/${offline.execCode}，等待队列 ${offline.waitState}→${offline.expiredState}` },
     { id: 'source-guards', ok: !problems.some((item) => item.includes('缺少') && item.includes('.go')), detail: `${SOURCE_GUARDS.length} 组锚点守卫全部命中` },
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` }
   ]
@@ -386,9 +540,12 @@ export function evaluate({ root }) {
       stages: routed.stages ?? '',
       replayCalls: Number(routed.replayInvokerCalls ?? 0),
       unknownBlocked: unknown.reason === 'unknown',
-      noBuiltinCalls: Number(noBuiltin.invokerCalls ?? 0)
+      noBuiltinCalls: Number(noBuiltin.invokerCalls ?? 0),
+      offlineExecStatus: offline.execStatus ?? '',
+      offlineWaitingState: offline.waitState ?? '',
+      offlineSimulationCode: offline.simCode ?? ''
     },
-    sourceHash: sourceHash(root, [ROUTER_FILE, RECEIPT_FILE, CONTRACT_FILE, TRACE_FILE, SPEC_FILE, REMOTE_EXECUTOR_FILE, BINDING_GATE_FILE]),
+    sourceHash: sourceHash(root, [ROUTER_FILE, RECEIPT_FILE, CONTRACT_FILE, TRACE_FILE, SPEC_FILE, REMOTE_EXECUTOR_FILE, BINDING_GATE_FILE, WAITING_DEVICE_FILE, PARTITION_SIMULATION_FILE, CROSS_DEVICE_GATE_FILE]),
     command: `node scripts/rsi/b36-s04-e2e.mjs && cd backend && go test -tags ${PROBE_TAG} -run ${PROBE_RUN} ./${PROBE_PACKAGE}（探针经 -overlay 注入，不落盘）`,
     checks,
     rows: evidenceRows,
