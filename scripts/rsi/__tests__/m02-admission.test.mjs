@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { repoRoot } from '../toolchain-preflight.mjs'
@@ -78,7 +78,68 @@ import {
   scanUnwiredSymbols,
   scanWiredSymbols,
   sha256File,
-  verifyManifest
+  verifyManifest,
+  CANONICAL_KERNEL_HOSTS,
+  capabilityIndexWiringProblems,
+  detailBudgetConsumerProblems,
+  ARTIFACT_SYMBOLS,
+  HARNESS_SYMBOLS,
+  PUBLISH_SYMBOLS,
+  CANDIDATE_SYMBOLS,
+  CHAIN_SYMBOLS,
+  PERMISSION_SYMBOLS,
+  INTENT_SYMBOLS,
+  PROVENANCE_SYMBOLS,
+  CONFIRM_SYMBOLS,
+  SETTING_SYMBOLS,
+  INSPECT_SYMBOLS,
+  UNDO_SYMBOLS,
+  ECHO_SYMBOLS,
+  ARTIFACT_IDENTITY_ALLOWED_SITES,
+  CONTRACT_HARNESS_ALLOWED_SITES,
+  RELEASE_PUBLICATION_ALLOWED_SITES,
+  CANDIDATE_CATALOG_ALLOWED_SITES,
+  CREATION_CHAIN_ALLOWED_SITES,
+  PERMISSION_REVIEW_ALLOWED_SITES,
+  INTENT_ALLOWED_SITES,
+  PROVENANCE_ALLOWED_SITES,
+  CONFIRM_ALLOWED_SITES,
+  SETTING_ALLOWED_SITES,
+  INSPECT_ALLOWED_SITES,
+  UNDO_ALLOWED_SITES,
+  ECHO_ALLOWED_SITES,
+  scanArtifactSymbols,
+  scanHarnessSymbols,
+  scanPublishSymbols,
+  scanCandidateSymbols,
+  scanChainSymbols,
+  scanPermissionSymbols,
+  scanIntentSymbols,
+  scanProvenanceSymbols,
+  scanConfirmSymbols,
+  scanSettingSymbols,
+  scanInspectSymbols,
+  scanUndoSymbols,
+  scanEchoSymbols,
+  artifactWiringProblems,
+  harnessWiringProblems,
+  publishWiringProblems,
+  candidateWiringProblems,
+  chainWiringProblems,
+  permissionWiringProblems,
+  intentWiringProblems,
+  provenanceWiringProblems,
+  confirmWiringProblems,
+  settingWiringProblems,
+  inspectWiringProblems,
+  undoWiringProblems,
+  echoWiringProblems,
+  LOADER_SYMBOLS,
+  LOADER_CONSUMERS,
+  PREVIEW_SYMBOLS,
+  PREVIEW_CONSUMERS,
+  scanLoaderWiring,
+  scanPreviewWiring
 } from '../m02-admission.mjs'
 
 test('sha256File 对空文件给出标准空摘要', () => {
@@ -898,4 +959,135 @@ test('豁免消费者只允许 providerrouter，且不放过其他包', () => {
   assert.equal(isSanctionedConsumer('backend/internal/extension/kernel/plugincontract/service_graph.go'), false)
   assert.equal(isSanctionedConsumer('backend/internal/extension/kernel/providerrouterx/router.go'), false)
   assert.equal(isSanctionedConsumer('backend/cmd/server/router.go'), false)
+})
+
+const SURFACE_FAMILIES = [
+  { id: 'ARTIFACT_UNWIRED', scan: scanArtifactSymbols, problems: artifactWiringProblems, sites: ARTIFACT_IDENTITY_ALLOWED_SITES, qualifier: 'acquisition', straySymbol: 'ArtifactIdentity' },
+  { id: 'HARNESS_UNWIRED', scan: scanHarnessSymbols, problems: harnessWiringProblems, sites: CONTRACT_HARNESS_ALLOWED_SITES, qualifier: 'acquisition', straySymbol: 'ContractCase' },
+  { id: 'PUBLISH_UNWIRED', scan: scanPublishSymbols, problems: publishWiringProblems, sites: RELEASE_PUBLICATION_ALLOWED_SITES, qualifier: 'acquisition', straySymbol: 'ReleaseRegistry' },
+  { id: 'CANDIDATE_UNWIRED', scan: scanCandidateSymbols, problems: candidateWiringProblems, sites: CANDIDATE_CATALOG_ALLOWED_SITES, qualifier: 'acquisition', straySymbol: 'CandidateSpec' },
+  { id: 'CHAIN_UNWIRED', scan: scanChainSymbols, problems: chainWiringProblems, sites: CREATION_CHAIN_ALLOWED_SITES, qualifier: 'acquisition', straySymbol: 'EvaluationReceipt' },
+  { id: 'PERMISSION_UNWIRED', scan: scanPermissionSymbols, problems: permissionWiringProblems, sites: PERMISSION_REVIEW_ALLOWED_SITES, qualifier: 'acquisition', straySymbol: 'CapabilityRequest' },
+  { id: 'INTENT_UNWIRED', scan: scanIntentSymbols, problems: intentWiringProblems, sites: INTENT_ALLOWED_SITES, qualifier: 'chat', straySymbol: 'SourceTrust' },
+  { id: 'PROVENANCE_UNWIRED', scan: scanProvenanceSymbols, problems: provenanceWiringProblems, sites: PROVENANCE_ALLOWED_SITES, qualifier: 'chat', straySymbol: 'ProvenanceKind' },
+  { id: 'CONFIRM_UNWIRED', scan: scanConfirmSymbols, problems: confirmWiringProblems, sites: CONFIRM_ALLOWED_SITES, qualifier: 'chat', straySymbol: 'AnalyzeUtterance' },
+  { id: 'SETTING_UNWIRED', scan: scanSettingSymbols, problems: settingWiringProblems, sites: SETTING_ALLOWED_SITES, qualifier: 'system', straySymbol: 'SettingPlan' },
+  { id: 'INSPECT_UNWIRED', scan: scanInspectSymbols, problems: inspectWiringProblems, sites: INSPECT_ALLOWED_SITES, qualifier: 'system', straySymbol: 'InspectSetting' },
+  { id: 'UNDO_UNWIRED', scan: scanUndoSymbols, problems: undoWiringProblems, sites: UNDO_ALLOWED_SITES, qualifier: 'workspace', straySymbol: 'UndoEffect' },
+  { id: 'ECHO_UNWIRED', scan: scanEchoSymbols, problems: echoWiringProblems, sites: ECHO_ALLOWED_SITES, qualifier: 'chat', straySymbol: 'ValidateResultEcho' }
+]
+
+test('M08/M09 表面族的真实命中与获批接线点逐条对账且无扩散', () => {
+  assert.equal(SURFACE_FAMILIES.length, 13)
+  for (const family of SURFACE_FAMILIES) {
+    const rawHits = family.scan(repoRoot)
+    assert.deepEqual(
+      rawHits.map((hit) => `${hit.path}|${hit.symbol}`).sort(),
+      family.sites.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`)).sort(),
+      family.id
+    )
+    assert.deepEqual(family.problems(repoRoot), [], family.id)
+  }
+})
+
+test('M08/M09 表面族越界引用与获批点丢引用都会被定向点名', () => {
+  for (const family of SURFACE_FAMILIES) {
+    const strayDir = mkdtempSync(join(tmpdir(), `m02-admission-${family.id}-stray-`))
+    const guardDir = join(strayDir, 'backend', 'internal', 'extension', 'kernel', 'strayguard')
+    mkdirSync(guardDir, { recursive: true })
+    const strayPath = 'backend/internal/extension/kernel/strayguard/consumer.go'
+    writeFileSync(join(guardDir, 'consumer.go'), `package strayguard\n\nvar _ = ${family.qualifier}.${family.straySymbol}\n`, 'utf8')
+    const leaked = family.problems(strayDir)
+    assert.ok(
+      leaked.some((problem) => problem.includes('扩散到未获批接线点') && problem.includes(`${strayPath} -> ${family.straySymbol}`)),
+      `${family.id}: ${leaked.join('; ')}`
+    )
+
+    const lostDir = mkdtempSync(join(tmpdir(), `m02-admission-${family.id}-lost-`))
+    const emptyDir = join(lostDir, 'backend', 'internal', 'extension', 'kernel', 'strayguard')
+    mkdirSync(emptyDir, { recursive: true })
+    writeFileSync(join(emptyDir, 'placeholder.go'), 'package strayguard\n', 'utf8')
+    const lost = family.problems(lostDir)
+    const firstSite = family.sites[0]
+    assert.ok(
+      lost.includes(`获批接线点失去引用：${firstSite.path} -> ${firstSite.symbols[0]}`),
+      `${family.id}: ${lost.join('; ')}`
+    )
+  }
+})
+
+test('描述符索引面把规范内核宿主视为已接线', () => {
+  assert.deepEqual(capabilityIndexWiringProblems(repoRoot), [])
+  const rawHits = scanCapabilityIndexSymbols(repoRoot)
+  assert.ok(rawHits.length > 0)
+  assert.ok(rawHits.every((hit) => CANONICAL_KERNEL_HOSTS.has(hit.path)))
+
+  const dir = mkdtempSync(join(tmpdir(), 'm02-admission-descriptor-'))
+  const strayDir = join(dir, 'backend', 'internal', 'extension', 'kernel', 'strayguard')
+  mkdirSync(strayDir, { recursive: true })
+  writeFileSync(join(strayDir, 'consumer.go'), 'package strayguard\n\nvar _ = capability.DescriptorIndex{}\n', 'utf8')
+  const problems = capabilityIndexWiringProblems(dir)
+  assert.ok(problems.some((problem) => problem.includes('backend/internal/extension/kernel/strayguard/consumer.go -> DescriptorIndex')))
+})
+
+test('详情预算消费方只放行 agentcontext，获批 ToolFacade 接线点被豁免', () => {
+  assert.deepEqual(detailBudgetConsumerProblems(repoRoot), [])
+
+  const dir = mkdtempSync(join(tmpdir(), 'm02-admission-detail-consumer-surface-'))
+  const base = join(dir, 'backend', 'internal', 'extension', 'kernel')
+  const approved = join(base, 'agentcontext')
+  const cache = join(base, 'routecache')
+  mkdirSync(approved, { recursive: true })
+  mkdirSync(cache, { recursive: true })
+  writeFileSync(join(approved, 'builder.go'), 'package agentcontext\n\nvar _ = capability.DetailRequest{}\nvar _ = capability.DetailPage{}\n', 'utf8')
+  writeFileSync(join(base, 'tool_facade.go'), 'package kernel\n\nvar _ = capability.DetailRequest{}\n', 'utf8')
+  assert.deepEqual(detailBudgetConsumerProblems(dir), [])
+
+  writeFileSync(join(cache, 'cache.go'), 'package routecache\n\nvar _ = capability.DetailPage{}\n', 'utf8')
+  assert.deepEqual(detailBudgetConsumerProblems(dir), [
+    'detail budget symbol left the approved consumer: backend/internal/extension/kernel/routecache/cache.go -> DetailPage'
+  ])
+})
+
+test('INTENT 扫描忽略行注释中的包限定符号', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm02-admission-intent-comment-'))
+  const interaction = join(dir, 'backend', 'internal', 'interaction')
+  mkdirSync(interaction, { recursive: true })
+  writeFileSync(join(interaction, 'unified_entry.go'), '// chat.SourceTrust 只在注释里\npackage interaction\n', 'utf8')
+  const outside = join(dir, 'backend', 'cmd', 'server')
+  mkdirSync(outside, { recursive: true })
+  writeFileSync(join(outside, 'real.go'), 'package server\n\nvar _ = chat.ClassifyInteraction\n', 'utf8')
+  const hits = scanIntentSymbols(dir)
+  assert.deepEqual(hits.map((hit) => hit.path), ['backend/cmd/server/real.go'])
+  assert.equal(intentWiringProblems(dir).some((problem) => problem.includes('unified_entry.go')), false)
+})
+
+test('懒加载面的真实消费者集合与扫描结果一致', () => {
+  assert.deepEqual(LOADER_CONSUMERS, new Set([
+    'front/src/ui-runtime/pluginCatalogBench.ts',
+    'front/src/ui-runtime/pluginPageLifecycle.ts',
+    'front/src/components/extension/ClientModulePage.vue'
+  ]))
+  assert.deepEqual(scanLoaderWiring(repoRoot), [])
+  for (const consumer of LOADER_CONSUMERS) {
+    assert.ok(existsSync(join(repoRoot, consumer)), consumer)
+    assert.match(readFileSync(join(repoRoot, consumer), 'utf8'), /pageProviderLoader/)
+  }
+})
+
+test('样式预览面按导出符号收紧且消费者集合一致', () => {
+  assert.deepEqual(PREVIEW_SYMBOLS, ['previewStyleCommand', 'diffStyleState', 'validateStyleCommand', 'StylePreviewError'])
+  assert.equal(PREVIEW_SYMBOLS.includes('stylePreview'), false)
+  assert.deepEqual(PREVIEW_CONSUMERS, new Set(['front/src/ui-runtime/styleCommand.ts']))
+  assert.deepEqual(scanPreviewWiring(repoRoot), [])
+  const consumer = join(repoRoot, 'front/src/ui-runtime/styleCommand.ts')
+  assert.ok(existsSync(consumer))
+  const consumerSource = readFileSync(consumer, 'utf8')
+  for (const symbol of ['previewStyleCommand', 'diffStyleState', 'validateStyleCommand']) {
+    assert.match(consumerSource, new RegExp(symbol))
+  }
+  const dialog = join(repoRoot, 'front/src/components/OperationApprovalDialog.vue')
+  const dialogSource = readFileSync(dialog, 'utf8')
+  for (const symbol of PREVIEW_SYMBOLS) assert.doesNotMatch(dialogSource, new RegExp(symbol))
+  assert.match(dialogSource, /stylePreview/)
 })

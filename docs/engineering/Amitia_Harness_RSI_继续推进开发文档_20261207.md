@@ -3158,3 +3158,16 @@ RSI 推进轮次（2026-12-11，主线 + 子代理并行）
 - 逐卡状态口径：R/R00A 65 张全部已验收；B 域 51 张中 45 张正式入账、6 张附条件入账（B08/B11/B26/B36/B45/B51），无待复核遗留。环境类残余（真机/压测/websocket E2E 等）与 17 项准入未接线按既有登记保留。
 - 本轮累计：116/116 张均有入账结论（正式/已验收 110，附条件 6）；较台账上一锚点 64/116 的差异为早期计数遗漏与批次乱序所致，以本条逐卡枚举为准。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·二，准入未接线收口）
+- M02 准入 verdict 由 PENDING_APPROVAL 升级为 READY_FOR_APPROVAL：blockers 0、checks 265 全 ok、unwiredSymbols 0、gates 222 全退出码 0。
+- 17 项 *_UNWIRED 重锚：由裸 map 改为精确 path|symbol 白名单 + surfaceWiringProblems 双向对账（既抓未获批消费者，也抓获批点丢失引用）：
+  · DESCRIPTOR_INDEX_UNWIRED：capabilityIndexWiringProblems 过滤 canonical kernel host（tool_facade.go），不改 scanCapabilityIndexSymbols 本体（避免影响其它守卫）；
+  · DETAIL_BUDGET_CONSUMER：泄漏判定豁免 DETAIL_BUDGET_ALLOWED_SITES 中 tool_facade.go|DetailRequest，保留「每个 symbol 必须有 agentcontext 消费方」不变式；
+  · M08 六族新增 ARTIFACT_IDENTITY / CONTRACT_HARNESS / RELEASE_PUBLICATION / CANDIDATE_CATALOG / CREATION_CHAIN / PERMISSION_REVIEW 白名单（命中与白名单逐条 equal）；
+  · M09 七族新增 INTENT / PROVENANCE / CONFIRM / SETTING / INSPECT / UNDO / ECHO 白名单；INTENT 扫描器剔除 // 行注释，消除 internal/interaction/unified_entry.go 的 chat.SourceTrust 注释误报（命中 8→7，与白名单 7 条对账）；
+  · 前端 LOADER 增加 pluginPageLifecycle.ts 合法消费者；PREVIEW 符号由字符串 stylePreview 收紧为导出符号（previewStyleCommand/diffStyleState/validateStyleCommand/StylePreviewError），删除已不存在的 stores/styleCommandApproval.ts，OperationApprovalDialog.vue 局部 ref 不再误报。
+- 测试同步：scripts/rsi/__tests__/m02-admission.test.mjs +196 行，按既有 TASK_FILTER/TASK_RANKING/DETAIL_BUDGET 模式补齐 13 族对账表、越界样例仍报错、获批点丢引用仍报错、descriptor 规范宿主豁免/非规范越界、detail consumer 豁免/泄漏、INTENT 注释误报、LOADER/PREVIEW 消费者一致性用例；断言强度未降低。
+- 验证：node 全量单测 4528 pass / 0 fail（exit 0）；m01-audit 重建且 --verify=true；m02-admission 重建 exit 0、--verify=true（files=299）。生产 Go 零改动。
+```

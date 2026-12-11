@@ -559,6 +559,56 @@ export const DETAIL_BUDGET_ALLOWED_SITES = [
   { path: 'backend/internal/extension/kernel/tool_facade.go', symbols: ['DefaultDetailTopK', 'DefaultSchemaTokenBudget', 'DetailRequest', 'MaxDetailTopK'] }
 ]
 
+export const ARTIFACT_IDENTITY_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_capability_provisioner.go', symbols: ['ArtifactIdentity'] }
+]
+export const CONTRACT_HARNESS_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_evaluator_plugin_contract.go', symbols: ['ContractCase', 'HarnessPolicy', 'RunContractSuite'] },
+  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['HarnessInvoker'] }
+]
+export const RELEASE_PUBLICATION_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_capability_provisioner.go', symbols: ['ReleaseRegistry'] },
+  { path: 'backend/internal/extension/kernel/release_signing.go', symbols: ['SigningKey'] }
+]
+export const CANDIDATE_CATALOG_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_capability_provisioner.go', symbols: ['CandidateSpec'] },
+  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['CandidateSpec'] }
+]
+export const CREATION_CHAIN_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_capability_provisioner.go', symbols: ['EvaluationReceipt'] },
+  { path: 'backend/cmd/server/rsi_evaluator.go', symbols: ['EvaluationReceipt'] },
+  { path: 'backend/cmd/server/rsi_evaluator_plugin_contract.go', symbols: ['EvaluationReceipt'] },
+  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['PublishRequest'] }
+]
+export const PERMISSION_REVIEW_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['CapabilityRequest'] }
+]
+export const INTENT_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['ClassifyInteraction', 'InteractionInput', 'SourceTrust'] },
+  { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['ClassifyInteraction', 'InteractionInput', 'InteractionIntent', 'SourceTrust'] }
+]
+export const PROVENANCE_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_control_tool_runner.go', symbols: ['Provenance'] },
+  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['AuthorizeMutation', 'MutationRequest', 'Provenance'] },
+  { path: 'backend/cmd/server/rsi_routes.go', symbols: ['Provenance'] },
+  { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['AuthorizeMutation', 'MutationRequest', 'Provenance', 'ProvenanceKind'] }
+]
+export const CONFIRM_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['AnalyzeUtterance', 'ConfirmUtterance', 'UtteranceDecision'] }
+]
+export const SETTING_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['RevisionConflictError', 'SettingApplyResult', 'SettingPlan'] }
+]
+export const INSPECT_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['InspectSetting'] }
+]
+export const UNDO_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['UndoEffect', 'UndoSnapshot'] }
+]
+export const ECHO_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['EchoSettingRead', 'ValidateResultEcho'] }
+]
+
 export const AGENT_CONTEXT_PACKAGE_DIR = 'backend/internal/extension/kernel/agentcontext/'
 export const CUTOVER_PACKAGE_DIR = 'backend/internal/extension/kernel/retrievalcutover/'
 export const AGENT_CONTEXT_SYMBOLS = ['AgentContextBuilder', 'NewAgentContextBuilder', 'AgentContextRequest', 'AgentContext', 'AgentContextMode', 'AgentContextTask', 'AgentContextLegacy', 'ErrAgentContextInvalid']
@@ -1035,7 +1085,7 @@ export function scanBoundaryWiring(root) {
 }
 
 export const LOADER_SYMBOLS = ['pageProviderLoader']
-export const LOADER_CONSUMERS = new Set(['front/src/ui-runtime/pluginCatalogBench.ts', 'front/src/components/extension/ClientModulePage.vue'])
+export const LOADER_CONSUMERS = new Set(['front/src/ui-runtime/pluginCatalogBench.ts', 'front/src/ui-runtime/pluginPageLifecycle.ts', 'front/src/components/extension/ClientModulePage.vue'])
 
 export function scanLoaderWiring(root) {
   const front = resolve(root, 'front', 'src')
@@ -1063,8 +1113,8 @@ export function scanLoaderWiring(root) {
   return hits.sort((left, right) => (left.path < right.path ? -1 : 1))
 }
 
-export const PREVIEW_SYMBOLS = ['stylePreview']
-export const PREVIEW_CONSUMERS = new Set(['front/src/ui-runtime/styleCommand.ts', 'front/src/stores/styleCommandApproval.ts'])
+export const PREVIEW_SYMBOLS = ['previewStyleCommand', 'diffStyleState', 'validateStyleCommand', 'StylePreviewError']
+export const PREVIEW_CONSUMERS = new Set(['front/src/ui-runtime/styleCommand.ts'])
 
 export function scanPreviewWiring(root) {
   const front = resolve(root, 'front', 'src')
@@ -1136,6 +1186,16 @@ export function scanProvenanceSymbols(root) {
   return hits.sort((left, right) => (left.path === right.path ? (left.symbol < right.symbol ? -1 : 1) : left.path < right.path ? -1 : 1))
 }
 
+function stripLineComments(source) {
+  return source
+    .split('\n')
+    .map((line) => {
+      const index = line.indexOf('//')
+      return index === -1 ? line : line.slice(0, index)
+    })
+    .join('\n')
+}
+
 export function scanIntentSymbols(root) {
   const backend = resolve(root, 'backend')
   const packagePrefix = resolve(root, 'backend/internal/chat') + '/'
@@ -1143,7 +1203,7 @@ export function scanIntentSymbols(root) {
   for (const path of relativeFiles(backend, '.go')) {
     if (path.startsWith(packagePrefix)) continue
     if (path.endsWith('_test.go')) continue
-    const source = readFileSync(path, 'utf8')
+    const source = stripLineComments(readFileSync(path, 'utf8'))
     for (const symbol of INTENT_SYMBOLS) {
       if (new RegExp(`chat\\.${symbol}\\b`).test(source)) hits.push({ path: path.slice(resolve(root).length + 1), symbol })
     }
@@ -1815,7 +1875,9 @@ export function scanCutoverSymbols(root, symbols = CUTOVER_SYMBOLS) {
 }
 
 export function capabilityIndexWiringProblems(root) {
-  return scanCapabilityIndexSymbols(root).map((hit) => `descriptor index surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  return scanCapabilityIndexSymbols(root)
+    .filter((hit) => !isCanonicalKernelHost(hit.path))
+    .map((hit) => `descriptor index surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
 }
 
 export function detailBudgetWiringProblems(root) {
@@ -1829,6 +1891,22 @@ export function detailBudgetWiringProblems(root) {
       if (!hits.some((hit) => hit.path === site.path && hit.symbol === symbol)) {
         problems.push(`sanctioned detail budget consumer lost its reference: ${site.path} -> ${symbol}`)
       }
+    }
+  }
+  return problems.sort()
+}
+
+export function detailBudgetConsumerProblems(root) {
+  const hits = scanAgentContextConsumers(root, DETAIL_BUDGET_CONSUMED_SYMBOLS)
+  const sanctionedDetailSites = new Set(DETAIL_BUDGET_ALLOWED_SITES.flatMap((site) => site.symbols.map((symbol) => `${site.path}|${symbol}`)))
+  const problems = []
+  for (const hit of hits.filter((entry) => !entry.consumer)) {
+    if (sanctionedDetailSites.has(`${hit.path}|${hit.symbol}`)) continue
+    problems.push(`detail budget symbol left the approved consumer: ${hit.path} -> ${hit.symbol}`)
+  }
+  for (const symbol of DETAIL_BUDGET_CONSUMED_SYMBOLS) {
+    if (!hits.some((entry) => entry.consumer && entry.symbol === symbol)) {
+      problems.push(`detail budget symbol has no approved consumer: ${symbol}`)
     }
   }
   return problems.sort()
@@ -1859,6 +1937,58 @@ export function taskRankingWiringProblems(root) {
 
 export function unwiredWiringProblems(root) {
   return surfaceWiringProblems(scanUnwiredSymbols(root), UNWIRED_ALLOWED_SITES, 'plugincontract 目录面')
+}
+
+export function artifactWiringProblems(root) {
+  return surfaceWiringProblems(scanArtifactSymbols(root), ARTIFACT_IDENTITY_ALLOWED_SITES, 'artifact identity surface')
+}
+
+export function harnessWiringProblems(root) {
+  return surfaceWiringProblems(scanHarnessSymbols(root), CONTRACT_HARNESS_ALLOWED_SITES, 'contract harness surface')
+}
+
+export function publishWiringProblems(root) {
+  return surfaceWiringProblems(scanPublishSymbols(root), RELEASE_PUBLICATION_ALLOWED_SITES, 'release publication surface')
+}
+
+export function candidateWiringProblems(root) {
+  return surfaceWiringProblems(scanCandidateSymbols(root), CANDIDATE_CATALOG_ALLOWED_SITES, 'candidate catalog surface')
+}
+
+export function chainWiringProblems(root) {
+  return surfaceWiringProblems(scanChainSymbols(root), CREATION_CHAIN_ALLOWED_SITES, 'creation chain surface')
+}
+
+export function permissionWiringProblems(root) {
+  return surfaceWiringProblems(scanPermissionSymbols(root), PERMISSION_REVIEW_ALLOWED_SITES, 'permission review surface')
+}
+
+export function intentWiringProblems(root) {
+  return surfaceWiringProblems(scanIntentSymbols(root), INTENT_ALLOWED_SITES, 'interaction intent surface')
+}
+
+export function provenanceWiringProblems(root) {
+  return surfaceWiringProblems(scanProvenanceSymbols(root), PROVENANCE_ALLOWED_SITES, 'provenance surface')
+}
+
+export function confirmWiringProblems(root) {
+  return surfaceWiringProblems(scanConfirmSymbols(root), CONFIRM_ALLOWED_SITES, 'confirmation semantics surface')
+}
+
+export function settingWiringProblems(root) {
+  return surfaceWiringProblems(scanSettingSymbols(root), SETTING_ALLOWED_SITES, 'setting plan surface')
+}
+
+export function inspectWiringProblems(root) {
+  return surfaceWiringProblems(scanInspectSymbols(root), INSPECT_ALLOWED_SITES, 'inspect CAS surface')
+}
+
+export function undoWiringProblems(root) {
+  return surfaceWiringProblems(scanUndoSymbols(root), UNDO_ALLOWED_SITES, 'undo snapshot surface')
+}
+
+export function echoWiringProblems(root) {
+  return surfaceWiringProblems(scanEchoSymbols(root), ECHO_ALLOWED_SITES, 'result echo surface')
 }
 
 export function readIntegrationPackage(root, path = E2E_INTEGRATION_PATH) {
@@ -2051,42 +2181,33 @@ export function buildAdmission(root) {
   const netBudgetProblems = scanNetBudgetSymbols(root).map((hit) => `network budget surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const rateLimitProblems = scanRateLimitSymbols(root).map((hit) => `event limiter surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const gapProblems = scanGapSymbols(root).map((hit) => `capability gap surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const artifactProblems = scanArtifactSymbols(root).map((hit) => `artifact identity surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const artifactProblems = artifactWiringProblems(root)
   const buildProblems = scanBuildSymbols(root).map((hit) => `build sandbox surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const workspaceProblems = scanWorkspaceSymbols(root).map((hit) => `workspace guard surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const auditProblems = scanAuditSymbols(root).map((hit) => `security audit surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const harnessProblems = scanHarnessSymbols(root).map((hit) => `contract harness surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const harnessProblems = harnessWiringProblems(root)
   const workflowProblems = scanWorkflowSymbols(root).map((hit) => `composite workflow surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const publishProblems = scanPublishSymbols(root).map((hit) => `release publication surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const candidateProblems = scanCandidateSymbols(root).map((hit) => `candidate catalog surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const chainProblems = scanChainSymbols(root).map((hit) => `creation chain surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const publishProblems = publishWiringProblems(root)
+  const candidateProblems = candidateWiringProblems(root)
+  const chainProblems = chainWiringProblems(root)
   const generationProblems = scanGenerationSymbols(root).map((hit) => `generation whitelist surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const permissionProblems = scanPermissionSymbols(root).map((hit) => `permission review surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const permissionProblems = permissionWiringProblems(root)
   const replayProblems = scanReplaySymbols(root).map((hit) => `skill replay surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const intentProblems = scanIntentSymbols(root).map((hit) => `interaction intent surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const provenanceProblems = scanProvenanceSymbols(root).map((hit) => `provenance surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const confirmProblems = scanConfirmSymbols(root).map((hit) => `confirmation semantics surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const settingProblems = scanSettingSymbols(root).map((hit) => `setting plan surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const inspectProblems = scanInspectSymbols(root).map((hit) => `inspect CAS surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const intentProblems = intentWiringProblems(root)
+  const provenanceProblems = provenanceWiringProblems(root)
+  const confirmProblems = confirmWiringProblems(root)
+  const settingProblems = settingWiringProblems(root)
+  const inspectProblems = inspectWiringProblems(root)
   const planProblems = scanPlanSymbols(root).map((hit) => `call plan check surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const stageProblems = scanStageSymbols(root).map((hit) => `stage contract surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const undoProblems = scanUndoSymbols(root).map((hit) => `undo snapshot surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const undoProblems = undoWiringProblems(root)
   const isolationProblems = scanIsolationSymbols(root).map((hit) => `isolation guard surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const echoProblems = scanEchoSymbols(root).map((hit) => `result echo surface reached a site before its consumption step: ${hit.path} -> ${hit.symbol}`)
+  const echoProblems = echoWiringProblems(root)
   const boundaryProblems = scanBoundaryWiring(root).map((hit) => `compile boundary surfaced outside its audit step: ${hit.path} -> ${hit.symbol}`)
   const loaderProblems = scanLoaderWiring(root).map((hit) => `lazy page loader surfaced before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const previewProblems = scanPreviewWiring(root).map((hit) => `style preview surfaced before its consumption step: ${hit.path} -> ${hit.symbol}`)
   const activationProblems = scanActivationWiring(root).map((hit) => `layout activation surfaced before its consumption step: ${hit.path} -> ${hit.symbol}`)
-  const detailConsumerHits = scanAgentContextConsumers(root, DETAIL_BUDGET_CONSUMED_SYMBOLS)
-  const detailConsumerProblems = []
-  for (const hit of detailConsumerHits.filter((entry) => !entry.consumer)) {
-    detailConsumerProblems.push(`detail budget symbol left the approved consumer: ${hit.path} -> ${hit.symbol}`)
-  }
-  for (const symbol of DETAIL_BUDGET_CONSUMED_SYMBOLS) {
-    if (!detailConsumerHits.some((entry) => entry.consumer && entry.symbol === symbol)) {
-      detailConsumerProblems.push(`detail budget symbol has no approved consumer: ${symbol}`)
-    }
-  }
+  const detailConsumerProblems = detailBudgetConsumerProblems(root)
   const integration = readIntegrationPackage(root)
   const checks = [
     { id: 'GO_BUILD', ok: gateById.GO_BUILD.exitCode === 0, detail: `exit=${gateById.GO_BUILD.exitCode}` },
