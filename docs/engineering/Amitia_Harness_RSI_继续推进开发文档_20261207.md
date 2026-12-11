@@ -1535,6 +1535,7 @@
 回归/风险：Undo 语义（owner/scope/session/TTL/ABA）未改，仅增加消费者回读，既有 undo 冲突/恢复断言通过；version-and-user-priority 保持。已知残余（本卡后续项）：① applyAppSettings 批量路径仍为 Upsert(last-write-wins)，未逐键 expectedRevision CAS（调用方无 revision 入参，需接口扩展）；② internal/system setAppSetting 的 14 处内部直写（release_check/maintenance/audit/security/setup 服务）不在 catalog descriptor 内、仍绕过通知——若这些键需要运行时消费须接入统一路径；③ 生产旧库如存在占位注册无任何影响（注册表已删）。
 状态：已验收（带上述三项残余说明）
 本轮累计：8/116（6.90%）
+复核更正（2026-12-11·四）：②仍成立但计数由 14 处更新为生产直写 20 处（audit_service.go:73/82/85、maintenance_service.go:113、release_check_service.go:34/46/48、security_service.go:20/22/26/30/32、setup_service.go:20/21/26/27/32/42/43/48/49）；①last-write-wins 与③非缺口不变。
 ```
 
 ```text
@@ -1572,6 +1573,7 @@
 残余（如实记录）：① activate_skill 工具的 Enum 仍列出 Available 全部名称（名称级、非描述注入），如需名称级预算需另做收敛；② prompt IR 的 AgentSkillContext 通道生产仍未接线（既有休眠通道）；③ agentplatform.ResolvedAgentRuntime.Skills 在 unified_entry 仅回填 model/workspace/permission、未参与 prompt 组装（属 agentplatform 分工）；④ ActivationRule.MaxPerRound 字段 runtime 未读取（现用固定上限 4）。
 状态：已验收（残余 4 项已列明）
 本轮累计：10/116（8.62%）
+复核更正（2026-12-11·四）：①已闭环——activate_skill 名称枚举有界化（≤32，任务相关排序去重），证据 activate_skill_tool.go:21/:102-113、tool_facade.go:775；②③④仍存在。
 ```
 
 ```text
@@ -1587,6 +1589,7 @@
 残余（如实记录）：① continuity.Thread.Priority 字段仍未参与 PendingContinuity 排序（"普通事项与进化共享调度优先级"仅实现为同一 worker 宿主串行+foregroundBusy，未做统一优先级裁决）；② EnqueueOpportunitySignal 生产无调用方（仅测试）；③ 跨进程 pause/cancel 不会中断正在运行的 step，仅靠 finishStep fencing 拒绝写回（DB 层无跨进程取消通道）；④ 租约仍存于 rsi_campaigns 表而非 continuity ContinuityLease（两者 TTL/存储不同；完全并入需要 Campaign 物化为 continuity 事项，超出本卡可安全范围）。
 状态：已验收（残余 4 项已列明）
 本轮累计：11/116（9.48%）
+复核更正（2026-12-11·四）：②已闭环——EnqueueOpportunitySignal 现有 3 个生产调用点（rsi_campaign_runner.go:658/:693/:1080）；①③④仍存在。
 ```
 
 ```text
@@ -1853,6 +1856,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 定向测试：go build ./... 通过；go test ./cmd/server/ -run 'TestRSIP01|TestRSIGoal|TestRSIChat' → ok 2.455s；./internal/interaction/ → ok 5.884s；./cmd/server/ -run TestRSI → ok 11.283s；go vet ./cmd/server/ 退出码 0。
 残余（阶段 2）：handleRSIGoalCreate（rsi_control_tool_runner.go:494-534）仍可直接写目标，需按 R01-03 统一走解析+入队；无后台再解析 worker（依赖再次观察/程序化 Resolve）；能力目录为占位契约名，待接真实动态发现注入；pending_target 的前端状态映射属前端范围。
 状态：阶段 1 完成。本轮累计：11/116（9.48%；R01-01 为阶段 1，未整卡验收）
+复核更正（2026-12-11·四）：两条残余已闭环——handleRSIGoalCreate 统一走解析+入队（rsi_control_tool_runner.go:494-539）；能力目录接实时源（rsi_orchestrator.go:676 SetGoalTargetResolver）。「无后台再解析 worker」已由产品口径决策为不做（台账 2969-2974），改标非缺口。
 ```
 
 ```text
@@ -1882,6 +1886,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 生产接入：无 ThreadID 的普通用户目标现在可入队可调度；"目标已存/队列未存"由调度批内对账补偿；未授权不入队。
 定向测试：go build ./... 通过；go test ./cmd/server/ -run 'TestRSIP01|TestRSI' → ok 11.374s；./cmd/server/ -count=1 → ok 93.390s；go vet ./cmd/server/ 退出码 0。
 残余：未加启动期对账钩子（首个 tick ≤30s 生效）；无 ThreadID 目标暂不可经 rsi.goal.control 暂停/取消（该工具仍要求 continuity+character，属既有口径待决）；evidence CAS 瞬时失败无后台补偿。状态：阶段 1 完成。
+复核更正（2026-12-11·四）：该残余已闭环——rsi.goal.control 按 ThreadID 分流，无 continuity 目标走目标级控制（rsi_control_tool_runner.go:615/:685），产品口径为做。
 ```
 
 ```text
@@ -2015,6 +2020,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 实际变更：router.go 扩展有序候选链（contract→placement→scope 闸（新增 applyScopeGate）→health→preference→trust checkTrustOrder→invoke）；失败三分类（ambiguous 绝不回退/rejected 不回退/unavailable 仅 ReadOnly 且 winner 非 Core 时沿 survivors 回退）；Core 为链终点；全败 unavailable 且 errors.Join 保留各候选原因；DispatchResult.FallbackFrom/Attempts/DispatchAttempt 留痕；findCoreFallbackCandidate 删除。p07 旧断言按卡面口径更新（健康 alt 优先于 Core）。新增 fallback_chain_test.go（15 例级覆盖）。
 验证：./providerrouter/ -count=1 ok 0.401s；./internal/extension/kernel/... 全 ok；vet 退出码 0。
 残余：ReadOnly 仍由调用方声明（R07-03）；scope 闸仅在请求携带 Scope 时生效；业务错误映射 ReasonRejected 经 dispatcher 落 permission_denied code 可再斟酌。状态：已验收。
+复核更正（2026-12-11·四）：「ReadOnly 仍由调用方声明」已失准——现为可信装配声明+调用方声称双条件（dispatcher.go:82-83、guard.go:51-60、memory_adaptive_provider.go:79）；scope 闸仅在带 Scope 时生效仍在。
 ```
 
 ```text
@@ -2029,6 +2035,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 实际变更：新增 cmd/server/rsi_capability_catalog.go（RSICapabilityRequirement/ReuseEvidence；实时目录汇总 ToolRegistry+ProviderRegistry+AgentSkillRuntime.Available；包含式关键词匹配；assertReusableCapability 复核；planCapabilityDiscoveryFirst 分流；需求六要素构建；stampCampaignCapabilityRequirement 写入 campaign.CheckpointJSON）；rsi_goal_target_resolver.go 增实时目录源（NewRSIGoalTargetResolverFromSource/SetCatalogSource，静态目录优先）与 RSIResolutionReasonCapabilityMiss/Existing 标记；rsi_orchestrator.go 装配 liveGoalCapabilityCatalog（替换 nil）、submitResolvedGoal hook 与入队后 checkpoint 盖章、receipt 增 capability_reused/CapabilityID；interaction_intent.go 扩 Evolve 能力类句式。
 验证：./cmd/server/ -run 'TestRSIP01|TestRSIGoal|TestRSI' ok 15.255s；./internal/chat/ ok；go build/vet 通过。
 残余：六要素为启发式推导（阶段 2 接线 planner）；budget 为占位口径；payload 未注入研究周期；分类面扩大需观察误判。状态：阶段 1 完成。本轮累计：11/116（9.48%；均为阶段记录）
+复核更正（2026-12-11·四）：payload 注入已闭环——研究输入含 capabilityRequirements（rsi_campaign_research_model.go:808）；其余残余不变。
 ```
 
 ```text
@@ -2249,6 +2256,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 验证（主线复核）：文档存在且结构完整，grep '^| B' 计 51 行；内容与 §7.3 各批次结论一致。
 残余：VERIFY.json(203/1)/MATRIX.json(Pending) 滞后不得作当前证据；组件级门禁≠全业务接入；部分域 actual-caller 来自台账聚合未逐域取证，未填 owner 不得宣称 Provider 切换；OtA 术语待产品澄清；报告为 2026-12-10 时点快照。
 状态：已验收（附条件 11 域与缺口清单登记在案）。本轮累计：51/116（43.97%）
+复核更正（2026-12-11·四）：聚合证据已同步——VERIFY 204/204/0/0（generatedAt 2026-12-11T08:17Z）、MATRIX builtinDeclaration={Builtin:1,NoBuiltin:50,Pending:0}，「滞后不得作当前证据」表述作废；组件级门禁≠全业务接入口径不变。
 ```
 
 ```text
@@ -2262,6 +2270,7 @@ R00A-10 收尾状态（同日）：已完成 7 项收敛（启动失败补偿、
 定向测试（子代理 + 主线复核）：go build ./... 通过；vet cmd-server+interaction 退出码 0；./cmd/server/ -run TestRSINextRound ok 1.703s、-run TestRSI ok 37.387s；./internal/interaction/ ok 2.838s；实测输出含 policy orders default=[cand-b cand-a]/zero-cost=[cand-a cand-b] 与 builder call order 断言；主线复跑 -run TestRSINextRound ok 1.492s、-run TestRSI ok 35.836s。
 残余：①每周期只执行队首合格候选，后续候选留 R06-02；②NextRoundStopReason 已透传未据此截停（R06-02 职责）；③复用分支要求候选产物仍在持久化 workspace，缺失时原样报错不吞；④复用 plugin 候选跳过运行时启动，依赖既有绑定存在；⑤测试以 simulationFixtures+硬门失败确定性中断于 builder 之后，生产 evaluator 路径未新增覆盖。
 状态：已验收（带上述残余说明）。本轮累计：48/116（41.38%）
+复核更正（2026-12-11·四）：②已闭环——NextRoundStop 截停（evolution_stop.go、rsi_campaign_runner.go:2228-2241、clear :1727）；①现象仍在但承接卡指向失准（R06-02 实现停止分类而非续跑后续候选）；③④非缺口，⑤仍在。
 ```
 
 ```text
@@ -2403,6 +2412,7 @@ B 域逐卡复核批次结论（2026-12-09，只读复核 + 门禁脚本修复�
 定向测试（子代理 + 主线复核）：backend coordination -run R0906 8 例 PASS（唯一 Owner、拒绝外来 owner/协议、协议/TTL/授权拒绝、解绑不重放、回执必须来自目标端、旧 revision 回执拒绝、重连需匹配 revision、未授权离线任务不恢复）；coordination 整包 ok 31.454s（子代理），主线复跑 -run R0906 ok 0.733s；desktop tsc --noEmit TSC_OK；vitest 2 files/7 tests passed（agent 报 3 files/17）。
 残余：①校验器当前由定向测试驱动，尚未接 cmd/server 真实跨设备派发入口（属并行范围），需注入 SetReceiptProofVerifier/Verifier.Surfaces+Authorize/Resume(revision) 的真实调用方。②未做开发机两端真机 smoke（无运行中的 Core+绑定设备环境），以 Mock 客户端回执与双端模拟替代。③iOS：desktop 无 iOS 宿主路径，Electron 桥只对桌面生效；手机端能力与 iOS 后台限制待移动端实测。④回执 proof 签名算法/密钥分发未定义，仅提供可注入来源校验接口（不自造密码学方案）。
 状态：已验收（带上述残余说明；①的接线属后续卡/主线）。本轮累计：45/116（38.79%）
+复核更正（2026-12-11·四）：①已闭环——RequireReceipt 恒 true（cross_device_gate.go:111）、local_handler.go:192 注入 SignReceipt、mesh_client.go:803 签发；②③④⑤仍在。
 ```
 
 ```text
@@ -2616,6 +2626,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试：go build ./... 通过；go vet agent_skill/acquisition/cmd-server 退出码 0；./internal/extension/kernel/agent_skill/ ok 0.559s、acquisition ok 0.973s、kernel 整包 ok 106.377s；./cmd/server/ -count=1 ok 104.106s；定向单跑两个新用例 ok；gofmt 无差异（主线复跑：build/vet 通过，./cmd/server/ -run TestRSI ok 20.596s）。
 残余：①同一 Skill target 的二次晋升（版本升级）显式拒绝——ImportSkillForSpace 只能首装，重复 ExtensionID 报 PACKAGE_ALREADY_INSTALLED，升级需接 ExecutePackageUpdate（留 R03-06）。②verifyCampaignBusiness 的 Skill 分支仍是 ValidateCandidateArtifact（结构+摘要网关），真实「已安装且可发现」核验发生在 applyPromotedBindingLocked（可前移为独立凭据，留 R03-06）。③回滚恢复旧版依赖上一版产物可读，不可读时报错不伪装成功。④removePromotedSkill 先 CmdDisable 满足既有卸载 preflight 前置，属补偿性步骤。
 状态：已验收（带上述残余说明）。本轮累计：27/116（23.28%）
+复核更正（2026-12-11·四）：②已闭环——Skill 分支改走 verifyPromotedSkillEffectiveness（台账 R03-06）；①版本升级路径未连通仍在（rsi_skill_promotion.go:39）。
 ```
 
 ```text
@@ -2632,6 +2643,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试：go test ./internal/devicemesh/business/ ./internal/knowledge/ ./internal/interaction/ -run 'TestRSIR0403' → 全 PASS（固定向量/权重下 candidate version 翻转排名且两处 ScoreDetails 回执 strategyVersion、TopK 收敛对 SearchOwnedMemories 与 query_memory 同时生效、显式策略覆盖学习且不吸收、非法快照原样报错、知识固定权重/时效只选 c-new、非适配快照不生效、loader 暴露/回退跟随）。全量：business ok 58.548s、knowledge ok 1.672s、interaction ok 2.667s（主线复跑三包包 ok、build/vet 通过、./cmd/server/ -run TestRSI ok 20.596s）。
 残余：①**生产写侧未接**——把已批准快照写入 checkpoint `active-strategy/memory.ranker`（coordination mutation，ExpectedRevision CAS）需在 cmd/server 的晋升/绑定链路完成，本卡受限未触碰；目标解析入口已存在（rsi_goal_target_resolver.go:123）。②**知识侧生产注入未接**——需要 services.go 在 knowledge.NewService 后用共享 loader 调 SetKnowledgeSearchStrategySource；因 newRSIOrchestrator 为位置参数构造、内部自建 loader，需先补 option/共享实例（建议与 R04-02/R04-04 收口）。当前消费侧与契约已就绪且有测试锁定，接线上线即生效。③非法 active 快照使 SearchOwnedMemories 直接报错（有意不静默降级），写侧必须只落已校验快照。④knowledge.Service 接口新增方法，仓库内仅一个实现，编译与全量测试通过。⑤knowledge.search/strategy-v1 常量是 interaction 登记的本地只读副本，契约变更需双处同步（注释已标明）。
 状态：已验收（带上述残余说明；两项生产接线列入 R04-02/R04-04）。本轮累计：28/116（24.14%）
+复核更正（2026-12-11·四）：①②已闭环——同 R04-02①；知识侧 services.go:828 SetKnowledgeSearchStrategySource；③④⑤维持非缺口。
 ```
 
 ```text
@@ -2664,6 +2676,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试（子代理 + 主线复核）：go build ./... 通过；go vet ./cmd/server/ ./internal/extension/kernel/ 退出码 0；./cmd/server/ -run TestRSI → ok 25.1s；新增 4 例（启动失败无假健康、宿主验证后执行并绑定、被拒清理、进化入口同一事务）PASS，其中 TestRSIPluginCandidateStartupFailureLeavesNoHealthyInstance 断言 errors.Is(sentinel) 原始 cause 不丢、CandidateMgr/provider registry/DevMode 工作区全清；./cmd/server/ 整包 ok 106.6s；kernel 包 ok 100.9s（真机 node 用例由既有测试承担）。
 残余：①等待审批期间进程重启会丢失内存会话，finalizeApprovedEvolution 将因「无已验证运行时候选」失败——需 R03-08 支持从快照重建/恢复；②批准-消费之间崩溃可能留下已注册候选（CandidateMgr 有持久化与 RecoverOrphans 兜底）；③handle.Promote 之后 provider 注册失败时 DiscardCandidate 对已晋升状态是 no-op，可能残留实例（沿用既有语义）；④多模块插件取最后一个模块实例作 runtime ID（沿用旧行为）；⑤创建入口结束删除临时产物目录与运行中实例文件生命周期冲突，进化成功路径保留临时产物，建议 R03-08 统一打包摘要与实例生命周期。
 状态：已验收（带上述残余说明；①⑤列入 R03-08）。本轮累计：30/116（25.86%）
+复核更正（2026-12-11·四）：①已闭环——可从冻结产物重建宿主候选（rsi_orchestrator.go:3520-3527、rsi_plugin_candidate_tx.go:355）；②③④⑤仍在。
 ```
 
 ```text
@@ -2681,6 +2694,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试（子代理 + 主线复核）：go build ./... 通过；go vet acquisition + cmd/server 退出码 0；./internal/extension/kernel/capability/acquisition/ -count=1 ok 0.650s（-race ok 2.052s）；./cmd/server/ -run TestRSI ok 24.801s（主线复跑）；cmd/server 整包 ok 106.777s；关键断言含回滚恢复真实 v1 文件体（Files["index.js"]=="entry-v1"）、篡改包不改消费者选择、abort 保留原始 cause(errors.Is) 并撤销 release、重启后 Restore 检出落盘篡改并报 "restore package snapshots"。
 残余：①R03-07 残余①只解决一半——快照可持久化对账，但 finalizeApprovedEvolution 仍依赖内存会话重建宿主候选，跨重启待审批插件尚不能仅凭快照 promote。②DevMode 工作区生命周期问题实测复现（同包名升版时 extension already has a workspace），仅在测试内显式清理，未改 startRSIPluginCandidate。③绑定失败时 DiscardCandidate 对已 promote 是 no-op，可能残留实例。④快照文件体 base64 存单行 app_settings，文件多/体积大时行膨胀，未分片/限容。⑤Restore 校验摘要与签名尺寸但不重做 ed25519 验签（信任根在 registry）。⑥本卡覆盖插件包链路；Skill 晋升链路（MaterializeWorkspaceSkill）未改，其 frontmatter 一致性由 CandidatePackage.Validate 在包含 SKILL.md 时提供，未强推到 Skill 安装路径。
 状态：已验收（带上述残余说明）。本轮累计：31/116（26.72%）
+复核更正（2026-12-11·四）：①已闭环（同 rsi_orchestrator.go:3520-3527）；④快照持久化已加 8MiB 双向限容（rsi_package_snapshot_persistence.go）；⑤Restore 重做 ed25519 验签（acquisition/release_persistence.go:73）；②③仍在。
 ```
 
 ```text
@@ -2697,6 +2711,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试（子代理 + 主线复核）：go build ./... 通过；go vet ./cmd/server/ 退出码 0；新增 2 例 PASS——ReachesNormalChatDiscoveryAndRuntime（Enabled=true、scope Allowed、provider RuntimeID=宿主实例、core instance RuntimeID=""、resolver resolved、handler=wordcount_handler、Invoke 返回 {"words":3}、Tools() 可发现带 inputSchema）、RejectsScopeMismatchAndMissingProvider（scope 不符报「未通过 scope 授权：no_binding」原文；注销 provider 报「无已注册且可执行的提供者」且 Tools() 中消失）；真机 env（AmitiaData/node/bin/node + runtime/plugin-host）下 TestCandidatePromotedActivationRealNodeHostExecutesThroughProviderRoute PASS（{"lines":3}，失败输入保留 real host failure 原文）；./cmd/server/ -run TestRSI → ok 28.196s，整包 ok 106.164s；kernel 全量（带真机 env）ok。
 残余：①**重启持久化**——promoted 工具激活态不写入 ContributionRepository，重启后 provider 由 pluginActiveBindings 恢复但工具定义需重建，跨重启「仍可发现」依赖后续 R04-02 的可恢复应用计划（当前进程内口径已满足）。②多模块插件仍取最后一个运行时实例作 runtime ID（沿用旧行为）。③makeTrustedServiceHealthFunc 以 DefinitionID(RuntimeID) 查 Snapshot，对「实例 ID 即 RuntimeID」的 plugin_service 绑定并不自洽（主路径不受影响，已知风险）。④ToolSourcePlugin 且无 provider 实例的旧插件工具现在明确拒绝（原在执行期报 CAPABILITY_NOT_REGISTERED），属契约收紧非功能回退。
 状态：已验收（带上述残余说明；①列入 R04-02）。本轮累计：32/116（27.59%）
+复核更正（2026-12-11·四）：①已闭环——RecoverPromotedContributions 接入 kernel Recover（container.go:499、candidate_installer_ops.go:286）；②③④仍在。
 ```
 
 ```text
@@ -2711,6 +2726,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试（子代理 + 主线复核）：go build ./... 通过；go vet ./cmd/server/ 退出码 0；新增 6 例 PASS（绑定失败无 promoted 假象、persist 失败原文上抛、CAS 冲突补偿 Champion、插件从冻结产物重建并完成真实 provider 登记且重放不重复、中断重启收敛/未应用置 unknown、快照持久化拒超界行）；既有 P03/P04 closure 4 例复跑 PASS；./cmd/server/ -run TestRSI ok 31.390s；整包 ok 118.266s；主线复跑 -run TestRSIPromotion ok 1.978s、-run TestRSI ok 29.982s。
 残余（移交）：①promoted 工具定义跨重启“仍可发现”的完整恢复依赖 kernel Recover 对 ContributionRepository 的重放，本卡保证 provider/binding 可恢复并可重建候选（移交 R04-05/R04-04）。②记忆写侧 checkpoint active-strategy/memory.ranker 未接（需 cmd/server 绑定成功后发 devicemesh coordination mutation，涉禁改区，移交 R04-03/R04-04）。③DevMode 同包名升版工作区冲突未处理（与 R04-05 合并）。④handle.Promote 成功后 Candidate CAS 失败时 DiscardCandidate 终态 no-op，补偿 joined 上报残留（窗口极小且不留 promoted 假象）。⑤strategy 首次绑定后补偿 Rollback 无历史会报错，可能保持 active 并随原始错误上报（建议 loader 加显式 deactivate 语义）。
 状态：已验收（带上述残余说明）。本轮累计：33/116（28.45%）
+复核更正（2026-12-11·四）：①②③⑤已闭环——Recover 重放（container.go:499）；memory.ranker 写侧（services.go:1432、rsi_orchestrator.go:3479-3497）；同包名 reclaimStaleRSIWorkspace（rsi_plugin_candidate_tx.go:83/:165）；strategy 补偿（strategy_loader.go:300、rsi_orchestrator.go:3644-3648）；④ DiscardCandidate 极小窗口仍在。
 ```
 
 ```text
@@ -2751,6 +2767,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 定向测试（子代理 + 主线复核）：新增 6 组 PASS——tools.ranking 普通 selector 消费回执、exact route 绕过 RankingPolicy 判未生效/恢复后生效/切回旧版再失效、知识检索 TraceStrategyVersion 一致与切回 v0 未生效、配置已保存但无 trace 未生效与彻底断开报 no verified business consumer、memory.ranker 经真实 Engine.SearchOwnedMemories + checkpoint 回执（软删 checkpoint/移除注册消费者均失败）、dedicated 三目标无消费者未生效/注册探针生效/断开再失败；既有 RSIApplicationVerify 3 例复跑 PASS；./cmd/server/ -run TestRSI ok 30.371s、整包 ok 120.236s；capability ok 9.434s；主线复跑 -run 'TestRSIR0404|TestRSIPromotion' ok 2.767s、build/vet 通过。
 残余：①memory.ranker 生产消费者未接线（services.OwnedBusiness 未注册为 RSIStrategyBusinessConsumer），该目标生产上 fail-closed 直至注入；R04-03 遗留的写侧 checkpoint 未接仍是前置。②context.prompt/scheduler.policy/orchestration.plan 无真实业务实现，只能经注册表注入探针；消费者落地前这三类 campaign 无法走完 apply（符合口径）。③tools.ranking 消费证明是「版本快照+Rankings 增量」组合，未直读当次 SelectionReport.Strategy（暴露它需改 tool_facade.go，超出允许文件）；并发 Activate 落在调用中间会保守判失败。④知识侧回执只比版本，内容错绑由 champion digest 与 snapshot hash 既有对账兜底。⑤VerifyCampaignApplication 与 verifyCampaignBusiness 对同一入口各调一次（幂等只读探测 limit=1/SkipTrace），换来独立复核。
 状态：已验收（带上述残余说明）。本轮累计：36/116（31.03%）
+复核更正（2026-12-11·四）：①已闭环——memory.ranker 消费探针 services.go:1436 + rsi_memory_ranker.go:41；②三类 dedicated 无实现仍在；③④⑤非缺口。
 ```
 
 ```text
@@ -2799,6 +2816,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 残余：①Skill 启动对账（reconcileSkillChampionLocked, rsi_r0405_recovery.go:217-252）不探测 InstallationRepository/AgentSkillRuntime，安装缺失为延迟暴露（由 campaign 侧 VerifyCampaignApplication 回滚/报告）——建议补启动期安装探针或按「延迟暴露」口径留痕；②内存权威表+RSI 持久副本并存属必要副本（这些表自身无持久化 API），唯一写者为 persistStateLocked（CAS）。
 验证：./internal/extension/kernel/capability/ ok 0.719s、./cmd/server/ -run TestRSI ok 38.418s、恢复类用例 verbose 复跑 PASS（主线复核 ./cmd/server/ -run TestRSI ok 38.581s）。
 状态：已验收（附残余①②）。本轮累计：53/116（45.69%）
+复核更正（2026-12-11·四）：原「PluginActiveBindings/History 无 trim」部分失准——PluginBindingHistory 已收口 20 条上限（rsi_orchestrator.go:46/:1527/:1532-1538）；PluginActiveBindings 为当前态不裁剪属既定语义；正式残余①②仍成立。
 ```
 
 ```text
@@ -2808,6 +2826,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 残余：①TaskSelector 在 descriptors==nil 时仍 registry.List 全扫兜底(task_selector.go:361-367)，生产装配恒带 index，但建议改 fail-safe 或加守卫测试；②workflow_copilot.workflowAICatalog 独立构造 ≤200 条（诊断/说明场景且有界）；③规模矩阵分文件覆盖（discovery_scale 500 档 + detail_budget/bounded_fallback 补齐四档）。
 验证：./capability/ -run 'TestNoHit|TestDiscoveryScale' 8 PASS；内核 B17/ToolFacade 边界/ActivateSkill 用例 PASS；./internal/interaction/ ok 2.808s；go build exit 0。
 状态：已验收（附残余①②③）。本轮累计：54/116（46.55%）
+复核更正（2026-12-11·四）：①已闭环——nil 索引全扫兜底已移除并 fail-safe 报错（task_selector.go:39/:364）；②③仍存在。
 ```
 
 ```text
@@ -2834,6 +2853,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 生产接入：JS/PluginJS 唯一装配点 container_builder.go:1871 传入 DefaultSupervisor；聊天前台路径经 ToolFacade.IsBackground=false 获得 Foreground=true；容器关闭统一走 Container.Close。
 残余：①JS 调用找不到就绪受管实例时 fail-closed 报错（恢复/激活链保证先激活后派发，建议监控该错误码）；②ReconcileRequest.Foreground 仍空实现（invoke 侧已接通信号；激活宽限待未来调用方接入）；③darwin 无 Pdeathsig，依赖 Setpgid+父绑定；④resource/inventory.go 中 BoundedQueue 描述过期（该文件未在清单，待同步）；⑤ExperimentGovernor 仍 N/A 保留；⑥真机/带 node 环境建议补端到端 Close 归零验证。
 状态：已验收（附残余①-⑥）。本轮累计：55/116（47.41%）
+复核更正（2026-12-11·四）：④已闭环——原所述 resource/inventory.go 已不存在，BoundedQueue 描述随文件重构消失；其余残余不变。
 ```
 
 ```text
@@ -2858,6 +2878,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 验证：go build ./... 通过；vet channel/inbound+interaction+cmd-server 退出码 0；./internal/channel/inbound/ ok、./cmd/server/ -run TestRSI ok 38.973s（含 TestRSIProductionAuthority/外部引用/取消重放回归）。
 残余：未做 HTTP→业务引擎全链路 ExecuteEntry 集成用例（当前两层证据：ingress 分级单测+提交点分级单测）；SourceTrust 为空时回落 direct_user 属有意保留（mesh 路由/RSI API/既有测试依赖）；群聊分支未扩大观察范围。
 状态：已验收（附残余）。本轮累计：62/116（53.45%）
+复核更正（2026-12-11·四）：该残余已闭环——新增 EntryTrust 来源分级与第二道防线 sourceTrustFromScope，渠道对端恒为 quoted_text（owned_chat_ingress.go；台账 2855-2860）；余「未做 HTTP→引擎全链路 ExecuteEntry 集成用例、SourceTrust 空回落 direct_user」仍保留。
 ```
 
 ```text
@@ -2868,6 +2889,7 @@ B 域门禁基线收口（2026-12-08，用户授权「自己做就行」后执�
 验证：go build ./... 通过；vet cmd-server+mindruntime 退出码 0；./internal/mindruntime/ ok 7.166s、./internal/interaction/ ok、./cmd/server/ -run TestRSI ok 39.101s（既有失败/unknown/meta-stop/retry 用例未被破坏）。
 残余：①G2 只覆盖收敛失败终态与 meta failure stop，transient unknown 不入队以避免噪声；②失败信号复用失败 campaign 的 target 理论可链式，由 signal_key 去重+连续失败上限兜底；③信号入队失败 best-effort 记日志不改主错误文案（沿用既有口径）；④MaxProposalsPerCycle 是反思提案上限，与 G2 无关。
 状态：已验收（附残余①-④）。本轮累计：63/116（54.31%）
+复核更正（2026-12-11·四）：G1/G2 已闭环——默认 MinAuthority 3→0（mindruntime/supervisor.go:77），campaign 失败证据入队 rsi_campaign_runner.go:693（:2063/:2330 接线）。
 ```
 
 ```text
@@ -2926,6 +2948,7 @@ B01/B02/B03 用户侧证据补齐与正式入账（2026-12-10，只读取证）
 仍需环境的残余（如实登记，不构成代码缺陷）：隔离 data-root 完整栈的插件崩溃→回退门控 E2E（javascript_main 5 例 Skip）、§6 压测（≥10 真实插件+负载器；Web 10 档缺 3 包）、Electron renderer/pet 首屏（需重建 desktop/dist + GUI 会话）、freeze manifest 重建（需改动收敛后主线 --write）、Core 不被运行时自改/底模未训练 provenance 按当前源码重跑、B 域 11 附条件域与 51 域 builtinDeclaration 收口、R09-06 websocket/LAN 传输级 E2E。
 依据用户「能做的都做了之后标记通过」的授权，本卡按现状整卡验收；上述环境类残余逐条列明所需条件，后续具备环境时可复跑补证。
 状态：已验收（附环境残余）。本轮累计：64/116（55.17%）
+复核更正（2026-12-11·四）：多项已闭环——Electron 首屏（renderer-smoke/desktop-pet-electron-smoke PASS）；Web 十档改用官方 fixture scripts/rsi/perf/fixtures/agent-identity/；底模不变量守卫 scripts/check-base-model-invariance.mjs PASS；B 域 builtinDeclaration Pending=0；freeze manifest 已重建且 --verify PASS（DESKTOP_PET_FINALIZATION_SHA256SUMS.txt 12594 项）。仍存在：Core 打包级 provenance 需重跑构建、隔离栈插件崩溃回退 E2E、§6 压测、websocket/LAN E2E（环境依赖）。
 ```
 
 ```text
@@ -3184,6 +3207,14 @@ RSI 推进轮次（2026-12-11·二，准入未接线收口）
 ```text
 RSI 推进轮次（2026-12-11·三，B36 附条件闭环与全量回归）
 - B36（本地/远程执行）由「附条件入账」转正式入账：S04 新增 case=offline 定向用例（EXPECTED_CASE_COUNT 3→4、SOURCE_GUARDS 8→12），断言目标设备会话离线时远程执行返回 recovery_required/task_runtime_session_binding_invalid 且不登记 pending；WaitingDeviceQueue 登记 WAITING_DEVICE、未授权判 FAILED、TTL 过期转 EXPIRED；协调模拟器判 device_offline。四门禁全 PASSED（S04 rows=15/checks=7 → rows=17/checks=8）；B 域 VERIFY.json 仍 204 passed/0 failed。
-- B 域口径更新：36 张正式入账 + 1 张附条件入账（仅 B11）；总表 B36 行与「复核补记」同步。
+- B 域口径更新：本轮复核的 37 张中 36 张正式入账、1 张附条件；连同既有入账，B 域累计 43 张正式（含 N/A 精确收口 2 张、缺陷修复转可入账 1 张）+ 5 张附条件（B08/B11/B26/B45/B51）= 51。总表 B36 行与「复核补记」同步。
 - 全量回归：backend `go test ./...` EXIT=0；node 全量单测 4528 pass / 0 fail；b-series-verify 204/0/0；ci-gate 4/4 PASSED；m01/m02 manifest --verify=true。
+```
+
+```text
+RSI 推进轮次（2026-12-11·四，残余漂移审计与 freeze 修复）
+- 逐卡残余复核：对 R00A-06/08/09/10/11/12、R01-01/02/04、R02-01、R03-01/05/07/08/09、R04-02/03/04、R06-01、R07-01、R09-06、R10-02/03 共 23 条台账条目追加「复核更正（2026-12-11·四）」，把已被后续接线实现而失准的残余标注为已闭环并附文件:行证据；R08-03 五项残余已于本轮前确认全闭环。仍成立的环境/产品口径残余按原登记保留。
+- freeze manifest 修复：scripts/build-freeze-scope.mjs --write 重建 DESKTOP_PET_FINALIZATION_SHA256SUMS.txt（12594 项），--verify PASS；此前 84 处 SHA_MISMATCH、2 处 MISSING 清零。
+- B 域附条件现状复核：本机可纯测试闭环的仅 B11（psyche 三符号死码），但需先裁定「删死码」与总表「未接线库能力 N/A」登记口径冲突；B08/B26/B45/B51 属架构授权或新需求，需产品口径，维持附条件。当前附条件共 5 张（B08/B11/B26/B45/B51）。
+- 口径澄清：逐卡入账结论为 111 张正式/已验收 + 5 张附条件（计 116）；round 二块「110/6」与 round 三块旧表述均已被 B36 转正式及本批复核覆盖，以本条为准。
 ```
