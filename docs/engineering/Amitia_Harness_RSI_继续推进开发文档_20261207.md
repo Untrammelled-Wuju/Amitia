@@ -3218,3 +3218,9 @@ RSI 推进轮次（2026-12-11·四，残余漂移审计与 freeze 修复）
 - B 域附条件现状复核：本机可纯测试闭环的仅 B11（psyche 三符号死码），但需先裁定「删死码」与总表「未接线库能力 N/A」登记口径冲突；B08/B26/B45/B51 属架构授权或新需求，需产品口径，维持附条件。当前附条件共 5 张（B08/B11/B26/B45/B51）。
 - 口径澄清：逐卡入账结论为 111 张正式/已验收 + 5 张附条件（计 116）；round 二块「110/6」与 round 三块旧表述均已被 B36 转正式及本批复核覆盖，以本条为准。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·五，Core provenance 重建与 B11 处置裁定）
+- Core 打包级 provenance 已重建：desktop/scripts/build-amitiacore.mjs 在 darwin/arm64 实跑 PASS（新 CORE_BUILD_SHA256=d890e7b2…、CORE_SOURCE_GATE_SHA256=7f64db1e…、CORE_COMMIT=86b9e0956），build-freeze-scope --verify PASS（12594 项）；R10-03 的 Core provenance 残余清零。
+- B11 处置裁定：维持「未接线库能力」N/A 登记、保留附条件。依据：B11-S01 门禁以 SOURCE_GUARDS 钉住 psyche.CompilePersonality/ModulateRuntime/NewPsycheState 为域库 API（b11-s01-matrix.mjs:54/61/70），删除将破坏该已验收域的证据契约；与「无调用者代码必须删除」的冲突需产品口径裁定是否把该库能力移出交付范围。
+```
