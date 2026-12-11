@@ -3224,3 +3224,13 @@ RSI 推进轮次（2026-12-11·五，Core provenance 重建与 B11 处置裁定�
 - Core 打包级 provenance 已重建：desktop/scripts/build-amitiacore.mjs 在 darwin/arm64 实跑 PASS（新 CORE_BUILD_SHA256=d890e7b2…、CORE_SOURCE_GATE_SHA256=7f64db1e…、CORE_COMMIT=86b9e0956），build-freeze-scope --verify PASS（12594 项）；R10-03 的 Core provenance 残余清零。
 - B11 处置裁定：维持「未接线库能力」N/A 登记、保留附条件。依据：B11-S01 门禁以 SOURCE_GUARDS 钉住 psyche.CompilePersonality/ModulateRuntime/NewPsycheState 为域库 API（b11-s01-matrix.mjs:54/61/70），删除将破坏该已验收域的证据契约；与「无调用者代码必须删除」的冲突需产品口径裁定是否把该库能力移出交付范围。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·六，全栈本地验证与一处真实回归修复）
+- front/：typecheck PASS、vitest 1538 tests passed、生产构建 PASS（本地 Node v26.12.1 + pnpm 11.17.0；dist 为忽略产物）。
+- desktop/：tsc --noEmit PASS、vitest 478 passed/1 skipped、TS+Vite 构建与 verify-renderer-build/desktop-pet-package PASS；Core stamp 实测一致（CORE_BUILD_SHA256=d890e7b2…、SOURCE_GATE=7f64db1e…、COMMIT=86b9e0956）。Electron GUI smoke 未跑（无图形环境）。
+- mobile_app/：flutter analyze 0 error（49 warning/951 info，均存量 lint）；flutter test 修复后 1724 passed / 0 failed。
+- 修复真实回归：test/features/settings/task_maintenance_test.dart 仍按字面量断言路由路径，而 builtin_route_catalog.dart 自 def0b062 起改用 AppRoutes.settingsDecisionViz/settingsLongRunning；改为断言常量引用并在 app_routes.dart 校验取值，测试转绿（提交 e3ef3bad）。
+- 工作树卫生：清理 .rsi_tmp_evidence 与 desktop/.rsi_tmp_evidence 临时证据目录（移入系统 Trash，约 592M），scripts/audit/verify-source-hygiene.mjs 由 FAILED(2) 转 PASSED(0 blocking)。
+- 发布链补充：desktop/scripts/verify-release-prerequisites.mjs PASS；desktop/scripts/release-integrity.mjs --pre-build PASS（12594 项 freeze、source gate 7f64db1ef8f7…）。Electron GUI smoke 未执行（需图形环境）。
+```
