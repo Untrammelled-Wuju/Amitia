@@ -3317,3 +3317,8 @@ RSI 推进轮次（2026-12-11·十六，最终权威刷新）
 - M02-ADMISSION 重跑：verdict=READY_FOR_APPROVAL、blockers=0、checks 265 全 ok、gates 222 退出码 0、unwiredSymbols=0；manifest files=299。
 - 顶层 scripts/rsi/ci-gate.mjs 重跑：exitCode 0，四步（CI-RSI-UNIT / ISOLATION-NEGATIVE / RELEASE-NEGATIVE / T-SERIES）全部 PASSED。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·十七，本轮次报告归档）
+- 新增 .rsi_round_reports/R10-03-rsi-verification-20261211.md：汇总本阶段 16 个轮次的门禁重锚、B 域复核、真实子进程/三栈/发布链验证与残余真伪核查，含可复跑命令表与当前证据状态；剩余未完成项按「环境依赖」「产品口径」分级列明。
+```
