@@ -7,10 +7,11 @@ export const PACKAGE_PATH = './internal/extension/kernel/capability/acquisition'
 export const RUN_PATTERN = 'TestCandidate'
 export const BUILD_TAGS = 'rsi_candidate rsi_workspace'
 export const EXIT_CANDIDATE = 95
-export const EXPECTED_PASSED = 13
+export const EXPECTED_PASSED = 19
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAGS, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const CANDIDATE_FILE = 'candidate_catalog.go'
 export const CANDIDATE_TEST_FILE = 'candidate_catalog_test.go'
+export const PACKAGE_TEST_FILE = 'package_transaction_test.go'
 export const WORKSPACE_FILE = 'workspace_guard.go'
 export const WORKSPACE_TEST_FILE = 'workspace_guard_test.go'
 
@@ -43,7 +44,13 @@ export const CASES = [
   'TestCandidateCannotPublish',
   'TestCandidateDuplicateRejected',
   'TestCandidateRejectsInvalidSpecs',
-  'TestCandidateCatalogsAreIsolated'
+  'TestCandidateCatalogsAreIsolated',
+  'TestCandidateCatalogScopeIsolation',
+  'TestCandidateCatalogConcurrentRegistrationIsolation',
+  'TestCandidatePackageDigestCoversManifestEntryAndDependencies',
+  'TestCandidatePackageValidationChainRejectsBrokenPackages',
+  'TestCandidatePackageFrontmatterVersionMismatchInvalidatesPackage',
+  'TestCandidatePackageSignatureBindsWholePackageDigest'
 ]
 
 export const SOURCE_GUARDS = [
@@ -94,7 +101,7 @@ export function validateIsolation(evidence) {
     if (!defaultFiles.includes(file)) problems.push(`default build missing ${file}`)
     if (!taggedFiles.includes(file)) problems.push(`tagged build missing ${file}`)
   }
-  for (const file of [CANDIDATE_TEST_FILE, WORKSPACE_TEST_FILE]) {
+  for (const file of [CANDIDATE_TEST_FILE, PACKAGE_TEST_FILE, WORKSPACE_TEST_FILE]) {
     if (!defaultTests.includes(file)) problems.push(`default tests missing ${file}`)
     if (!taggedTests.includes(file)) problems.push(`tagged tests missing ${file}`)
   }
@@ -169,7 +176,10 @@ function goList(root, extraArgs) {
 export function runCandidateEvidence(root) {
   const defaultList = goList(root, [])
   const taggedList = goList(root, ['-tags', BUILD_TAGS])
-  const testSource = readFileSync(resolve(root, 'backend', 'internal', 'extension', 'kernel', 'capability', 'acquisition', CANDIDATE_TEST_FILE), 'utf8')
+  const testSource = [
+    readFileSync(resolve(root, 'backend', 'internal', 'extension', 'kernel', 'capability', 'acquisition', CANDIDATE_TEST_FILE), 'utf8'),
+    readFileSync(resolve(root, 'backend', 'internal', 'extension', 'kernel', 'capability', 'acquisition', PACKAGE_TEST_FILE), 'utf8')
+  ].join('\n')
   const result = spawnSync('go', ['test', ...GO_TEST_FLAGS, PACKAGE_PATH], {
     cwd: resolve(root, 'backend'),
     env: cleanEnv(),

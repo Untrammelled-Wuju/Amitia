@@ -96,11 +96,11 @@ test('S08 八个用例名必须逐个出现', () => {
   assert.ok(problems.every((p) => p.startsWith('host test is missing TestHostIsolation')))
 })
 
-test('S08 接入包必须覆盖 8 个门禁与 8 步', () => {
-  assert.equal(GATES.length, 8)
+test('S08 接入包必须覆盖 7 个门禁与 8 步', () => {
+  assert.equal(GATES.length, 7)
   assert.ok(GATES.includes('HOST_ISOLATION'))
   assert.ok(GATES.includes('COLD_BASELINE'))
-  assert.equal(LIFECYCLE_FILES.length, 6)
+  assert.equal(LIFECYCLE_FILES.length, 5)
   assert.equal(PACKAGE_FILE, 'artifacts/rsi/m06-integration-package.json')
 })
 
@@ -126,8 +126,8 @@ test('S08 go list 文件列表解析', () => {
 })
 
 test('S08 渲染结果包含关闭态与开关', () => {
-  const text = renderEvidence({ ...rowSet(), defaultLifecycle: 0, taggedLifecycle: 6 })
-  assert.ok(text.includes(`offstate: default_lifecycle_files=0 tagged_lifecycle_files=6 switch=${BUILD_TAG}`))
+  const text = renderEvidence({ ...rowSet(), defaultLifecycle: 0, taggedLifecycle: 5 })
+  assert.ok(text.includes(`offstate: default_lifecycle_files=0 tagged_lifecycle_files=5 switch=${BUILD_TAG}`))
   assert.ok(text.includes('invocation=host package=' + PACKAGE_PATH))
   assert.ok(text.includes('passed=8 failed=0 exit=0 race=true'))
   assert.deepEqual(parseHostRows(text), EVIDENCE_ROWS)

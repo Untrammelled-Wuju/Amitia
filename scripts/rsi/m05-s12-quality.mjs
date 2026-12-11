@@ -20,7 +20,7 @@ export const QUALITY_CASES = [
   'TestQualityGateAllowsReplacement',
   'TestQualityGateBlocksDegraded',
   'TestQualityInjectionNoDrift',
-  'TestQualityOffStateIdentical',
+  'TestQualitySelectorFreeManagerFailsClosed',
   'TestQualityInvalidAndCancel'
 ]
 
@@ -43,7 +43,7 @@ export const ASSERT_GUARDS = [
   'if !verdict.Passed {',
   'if unit.LegacyDisabled() {',
   'if measurement.Drift != 0 {',
-  'if strings.Join(qualityIDs(off), ",") != strings.Join(qualityIDs(legacy), ",") {',
+  'if _, err := plain.GetModelToolsForTask(ctx, qualityInvocation(), "打开页面00", 0, qualityTopK); !errors.Is(err, capability.ErrTaskSelectorInvalid) {',
   'capability.DetailRequest{Query: "打开页面00", Limit: -1}); !errors.Is(err, capability.ErrDetailRequestInvalid) {'
 ]
 
@@ -58,7 +58,7 @@ export const EVIDENCE_ROWS = [
   'gate passed=true failures=0 replacement_allowed=true',
   'degraded blocked=true reason=top1_recall legacy_disabled=false',
   'injection adversarial=12 drift=0',
-  'offstate identical=true legacy_views=300',
+  'selector_free_rejected=true registry_full_views=300',
   'invalid cancel=context.Canceled negative_limit=ErrDetailRequestInvalid'
 ]
 

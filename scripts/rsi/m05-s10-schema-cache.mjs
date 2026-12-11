@@ -28,7 +28,7 @@ export const SCHEMA_CASES = [
 
 export const DETAIL_GUARDS = [
   'for _, selected := range report.Selected[offset:end] {',
-  'schema, err := m.detailSchema(selected.Tool)',
+  'schema, err := m.detailSchema(ctx, selected.Tool)',
   'page.SchemaReads = m.schemaStore.Reads() - readsBefore'
 ]
 

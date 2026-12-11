@@ -102,5 +102,5 @@ test('S03 行解析只认 m05-s03 前缀', () => {
 test('S03 渲染出的行能被自己解析回原样', () => {
   const text = renderEvidence({ ...goFiles(), ...rowSet(), rows: EVIDENCE_ROWS })
   assert.deepEqual(parseTaskFilterRows(text), EVIDENCE_ROWS)
-  assert.ok(text.includes('passed=10 failed=0 exit=0 race=true'))
+  assert.ok(text.includes('passed=11 failed=0 exit=0 race=true'))
 })

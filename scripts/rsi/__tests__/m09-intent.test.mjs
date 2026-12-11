@@ -23,7 +23,7 @@ import {
 } from '../m09-s01-intent.mjs'
 
 function rowSet() {
-  return { rows: [...EVIDENCE_ROWS], passed: 14, failed: 0, exitCode: 0, race: true }
+  return { rows: [...EVIDENCE_ROWS], passed: 15, failed: 0, exitCode: 0, race: true }
 }
 
 function isolation() {
@@ -65,7 +65,7 @@ test('S01 源码守卫缺一即报', () => {
   assert.deepEqual(validateSource(process.cwd()), [])
   assert.equal(SOURCE_GUARDS.length, 8)
 })
-test('S01 十四个用例名逐个出现', () => {
+test('S01 十五个用例名逐个出现', () => {
   const body = CASES.map((name) => `func ${name}(t *testing.T) {`).join('\n')
   assert.deepEqual(validateCaseNames(body), [])
   assert.equal(validateCaseNames('package chat').length, CASES.length)
@@ -84,11 +84,11 @@ test('S01 go list 解析', () => {
 test('S01 渲染包含隔离与 14 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
   assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
-  assert.ok(text.includes('guards=24'))
-  assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))
+  assert.ok(text.includes('guards=25'))
+  assert.ok(text.includes('passed=15 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 14)
 })
 test('S01 期望通过数与包路径固定', () => {
-  assert.equal(EXPECTED_PASSED, 14)
+  assert.equal(EXPECTED_PASSED, 15)
   assert.equal(PACKAGE_PATH, './internal/chat')
 })

@@ -53,6 +53,13 @@ export const ASSERT_GUARDS = [
 ]
 
 export const FORBIDDEN_TOKENS = ['go func(', 'time.AfterFunc(', 'time.Tick(', 'time.NewTicker(']
+export const SWEEPER_MARKER = 'func (r *IdleReaper) StartSweeper('
+export const SWEEPER_GUARDS = [
+  'defer ticker.Stop()',
+  'case <-ctx.Done():',
+  'case <-done:',
+  'once.Do(func() { close(done) })'
+]
 
 export const EVIDENCE_ROWS = [
   'release after_ttl=true state=enabled processes=0 supervisor_stops=1',
@@ -117,6 +124,17 @@ export function validateNoTimers(text) {
   return FORBIDDEN_TOKENS.filter((token) => body.includes(token)).map((token) => `idle reaper must not contain ${token}`)
 }
 
+export function splitIdleCore(text) {
+  const body = String(text ?? '')
+  const index = body.indexOf(SWEEPER_MARKER)
+  return index < 0 ? body : body.slice(0, index)
+}
+
+export function validateSweeper(text) {
+  const body = String(text ?? '')
+  return SWEEPER_GUARDS.filter((guard) => !body.includes(guard)).map((guard) => `idle sweeper is missing ${guard}`)
+}
+
 export function validateIsolation(evidence) {
   const problems = []
   const defaultTests = Array.isArray(evidence?.defaultTests) ? evidence.defaultTests : []
@@ -148,7 +166,7 @@ export function validateEvidence(evidence) {
 }
 
 export function renderEvidence(evidence) {
-  const guards = SOURCE_GUARDS.length + ASSERT_GUARDS.length + IDLE_CASES.length
+  const guards = SOURCE_GUARDS.length + ASSERT_GUARDS.length + IDLE_CASES.length + SWEEPER_GUARDS.length
   const lines = [
     `invocation=idle package=${PACKAGE_PATH} run=${RUN_PATTERN} rows=${EVIDENCE_ROWS.length} guards=${guards}`,
     `isolation: default_tests=${evidence?.defaultTests?.length ?? 0} tagged_tests=${evidence?.taggedTests?.length ?? 0} delta=[${IDLE_TEST}]`
@@ -214,7 +232,8 @@ export function main(root = repoRoot) {
     ...validateSource(evidence.source + evidence.installSource + evidence.executeSource),
     ...validateAssertSource(evidence.testSource),
     ...validateCaseNames(evidence.testSource),
-    ...validateNoTimers(evidence.source)
+    ...validateNoTimers(splitIdleCore(evidence.source)),
+    ...validateSweeper(evidence.source)
   ]
   process.stdout.write(renderEvidence(evidence))
   for (const problem of problems) process.stdout.write(`PROBLEM ${problem}\n`)

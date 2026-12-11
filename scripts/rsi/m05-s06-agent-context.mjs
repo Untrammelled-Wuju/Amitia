@@ -18,7 +18,7 @@ export const BUILDER_GUARDS = [
   'if exposure == nil {',
   'if err := ctx.Err(); err != nil {',
   'if b.exposure.TaskSelector() == nil {',
-  'views := b.exposure.GetModelTools(ctx, request.Session, budget)',
+  'return assemble(AgentContextLegacy, nil, 0, 0, false, ""), nil',
   'views, err := b.exposure.GetModelToolsForTask(ctx, request.Session, request.Query, budget, request.Limit)',
   'page capability.DetailPage',
   'page, err = b.exposure.GetModelToolDetails(ctx, request.Session, capability.DetailRequest{',
@@ -36,7 +36,7 @@ export const REQUEST_GUARDS = [
 
 export const ASSERT_GUARDS = [
   'if len(names) == 0 || names[0] != "report_writer" {',
-  'if !reflect.DeepEqual(got.Tools, want) {',
+  'if len(got.Tools) != 0 || got.Tokens != 0 {',
   'if first.Tokens > request.TokenBudget {',
   'if first.Reads != int64(len(first.Tools)) {',
   'if first.Trimmed < 1 {',
@@ -44,15 +44,15 @@ export const ASSERT_GUARDS = [
   'if !reflect.DeepEqual(first.Tools, third.Tools) {'
 ]
 
-export const ENUMERATION_TOKENS = ['registry.List(', 'registry.Register(', 'GetModelTools(ctx, sessionCtx, 0)']
+export const ENUMERATION_TOKENS = ['registry.List(', 'registry.Register(', 'GetModelTools(ctx, sessionCtx, 0)', 'b.exposure.GetModelTools(']
 
 export const FORBIDDEN_IMPORTS = ['internal/prompt', 'internal/chat', 'internal/character']
 
 export const EVIDENCE_ROWS = [
   'task top1=report_writer tools=2 tokens=911 mode=task',
-  'legacy views=4 equal=true mode=legacy tokens=1818',
+  'selector_free tools=0 mode=legacy fallbacks=1',
   'detail views=2 tokens=201 budget=220 reads=2 trimmed=2 has_more=true',
-  'cursor second=2 distinct=4',
+  'cursor second=1 distinct=3',
   'invalid rejections=6 all_rejected=true',
   'repeat equal=true tokens=201 reads_per_call=2',
   'restart equal=true tools=2',

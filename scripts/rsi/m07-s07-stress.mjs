@@ -10,6 +10,8 @@ export const EXIT_STRESS = 79
 export const EXPECTED_PASSED = 1
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAGS, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const STRESS_FILE = 'stress_injection_test.go'
+export const QUEUE_FILE = 'bounded_queue.go'
+export const QUEUE_FIXTURE_FILE = 'bounded_queue_fixture_test.go'
 
 export const EVIDENCE_ROWS = [
   'storm events=10000 accepted=1024 rejected=8976 depth=1024',
@@ -71,7 +73,10 @@ export function validateIsolation(evidence) {
   const taggedTests = Array.isArray(evidence?.taggedTests) ? evidence.taggedTests : []
   if (!defaultTests.includes(STRESS_FILE)) problems.push(`default tests missing ${STRESS_FILE}`)
   if (!taggedTests.includes(STRESS_FILE)) problems.push(`tagged tests missing ${STRESS_FILE}`)
-  if (!taggedFiles.includes('bounded_queue.go')) problems.push('tagged build missing bounded_queue.go')
+  if (defaultFiles.includes(QUEUE_FILE)) problems.push(`default build 仍含生产文件 ${QUEUE_FILE}`)
+  if (taggedFiles.includes(QUEUE_FILE)) problems.push(`tagged build 仍含生产文件 ${QUEUE_FILE}`)
+  if (!defaultTests.includes(QUEUE_FIXTURE_FILE)) problems.push(`default tests missing ${QUEUE_FIXTURE_FILE}`)
+  if (!taggedTests.includes(QUEUE_FIXTURE_FILE)) problems.push(`tagged tests missing ${QUEUE_FIXTURE_FILE}`)
   if (taggedFiles.length !== defaultFiles.length) problems.push(`tagged files=${taggedFiles.length} want default=${defaultFiles.length}`)
   return problems
 }

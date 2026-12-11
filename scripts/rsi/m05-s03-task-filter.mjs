@@ -7,7 +7,7 @@ import { cleanEnv, repoRoot } from './toolchain-preflight.mjs'
 export const PACKAGE_PATH = './internal/extension/kernel/capability'
 export const RUN_PATTERN = 'TestTaskGate'
 export const EXIT_TASK_FILTER = 55
-export const EXPECTED_PASSED = 10
+export const EXPECTED_PASSED = 11
 export const REQUIRED_SOURCES = ['task_selector.go', 'exposure.go']
 export const REQUIRED_TESTS = ['task_selector_test.go']
 
@@ -56,7 +56,7 @@ export const ASSERT_GUARDS = [
   'if !errors.Is(err, errTaskGateGrantStore) {',
   'if fmt.Sprint(base.SelectedIDs()) != fmt.Sprint(injected.SelectedIDs()) {',
   'if injected.Claimed(guarded.ID) {',
-  'if fmt.Sprint(modelNames(offViews)) != fmt.Sprint(modelNames(baseline)) {'
+  'if fmt.Sprint(modelNames(onViews)) != fmt.Sprint([]string{open.ModelName}) {'
 ]
 
 export const EVIDENCE_ROWS = [
@@ -69,7 +69,8 @@ export const EVIDENCE_ROWS = [
   'grant_error_fail_closed=true chain_intact=true message="resolve grant for tool tool-grant: store offline: grant store unavailable"',
   'injected_same_selection=true injected_same_rejection=true guarded_selected=false reason=permission_missing',
   'classified_cases=4 deterministic=true',
-  'feature_off_identical=true feature_on_filtered=true',
+  'selector_free_rejected=true feature_on_filtered=true',
+  'nil_descriptor_fail_closed=true full_scan_not_used=true',
   'canceled_context_passthrough=true'
 ]
 

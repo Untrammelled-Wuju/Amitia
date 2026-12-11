@@ -26,7 +26,7 @@ import {
 } from '../m08-s07-publish.mjs'
 
 function rowSet() {
-  return { rows: [...EVIDENCE_ROWS], passed: 14, failed: 0, exitCode: 0, race: true }
+  return { rows: [...EVIDENCE_ROWS], passed: 16, failed: 0, exitCode: 0, race: true }
 }
 
 function isolation() {
@@ -68,7 +68,7 @@ test('S07 源码守卫缺一即报', () => {
   assert.deepEqual(validateSource(process.cwd()), [])
   assert.equal(SOURCE_GUARDS.length, 8)
 })
-test('S07 十四个用例名必须逐个出现', () => {
+test('S07 十六个用例名必须逐个出现', () => {
   const body = CASES.map((name) => `func ${name}(t *testing.T) {`).join('\n')
   assert.deepEqual(validateCaseNames(body), [])
   assert.equal(validateCaseNames('package acquisition').length, CASES.length)
@@ -87,12 +87,12 @@ test('S07 go list 解析', () => {
 test('S07 渲染包含隔离与 14 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
   assert.ok(text.includes('isolation: default_files=4 tagged_files=4 default_tests=3 tagged_tests=3'))
-  assert.ok(text.includes('guards=24'))
-  assert.ok(text.includes('passed=14 failed=0 exit=0 race=true'))
+  assert.ok(text.includes('guards=26'))
+  assert.ok(text.includes('passed=16 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 14)
 })
 test('S07 期望通过数与包路径固定', () => {
-  assert.equal(EXPECTED_PASSED, 14)
+  assert.equal(EXPECTED_PASSED, 16)
   assert.ok(GO_TEST_FLAGS.includes('-race'))
   assert.equal(PACKAGE_PATH, './internal/extension/kernel/capability/acquisition')
 })

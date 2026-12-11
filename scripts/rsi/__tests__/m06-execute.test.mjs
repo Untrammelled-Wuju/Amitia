@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
+  ACTIVATION_SOURCE,
   ASSERT_GUARDS,
   BUILD_TAG,
   EVIDENCE_ROWS,
@@ -70,6 +73,15 @@ test('S03 执行路径守卫缺一即报', () => {
   assert.ok(SOURCE_GUARDS.includes('if cached, ok := results[request.ID]; ok {'))
   assert.ok(SOURCE_GUARDS.includes('_, _ = machine.Apply(context.Background(), EventDeactivate, machine.Epoch()+1)'))
   assert.ok(SOURCE_GUARDS.includes('invoker, ok := handle.(RuntimeInvoker)'))
+})
+
+test('S03 激活守卫重锚 activation.go', () => {
+  assert.equal(ACTIVATION_SOURCE, 'activation.go')
+  const guard = 'if _, err := machine.Apply(ctx, EventActivate, machine.Epoch()+1); err != nil {'
+  assert.ok(SOURCE_GUARDS.includes(guard))
+  const base = resolve(process.cwd(), 'backend/internal/extension/kernel/enablement')
+  const activation = readFileSync(resolve(base, ACTIVATION_SOURCE), 'utf8')
+  assert.ok(activation.includes(guard))
 })
 
 test('S03 断言守卫钉住超时链与回退', () => {

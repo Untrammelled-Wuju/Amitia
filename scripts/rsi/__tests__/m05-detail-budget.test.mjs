@@ -100,7 +100,7 @@ test('S05 详情页不得整表枚举注册表', () => {
 test('S05 断言守卫缺一即报', () => {
   assert.deepEqual(validateAssertSource(ASSERT_GUARDS.join('\n')), [])
   assert.equal(validateAssertSource('').length, ASSERT_GUARDS.length)
-  assert.ok(ASSERT_GUARDS.some((guard) => guard.includes('tokens[100] != tokens[1000]')))
+  assert.ok(ASSERT_GUARDS.some((guard) => guard.includes('tokens[500] != tokens[1000]')))
 })
 
 test('S05 行解析只认 m05-s05 前缀', () => {

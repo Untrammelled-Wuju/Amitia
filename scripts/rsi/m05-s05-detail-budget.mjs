@@ -24,7 +24,7 @@ export const TRIM_GUARDS = [
 
 export const CURSOR_GUARDS = [
   'type detailCursor struct {',
-  'func detailDigest(query string, snapshot StrategySnapshot) string {',
+  'func detailDigest(query string, snapshot StrategySnapshot, candidateBudget int, selected []SelectedTool) (string, error) {',
   'func encodeDetailCursor(offset int, digest string) (string, error) {',
   'if decoded.Version != detailCursorVersion {',
   'if decoded.Digest != digest {',
@@ -44,7 +44,7 @@ export const PAGE_GUARDS = [
 export const ASSERT_GUARDS = [
   'if len(required) != 1 || required[0] != "req_00" {',
   'if report.FinalTokens > 120 || (bytes+3)/4 > 120 {',
-  'if tokens[100] != tokens[1000] || tokens[1000] != tokens[2000] {',
+  'if tokens[100] != tokens[500] || tokens[500] != tokens[1000] || tokens[1000] != tokens[2000] {',
   'if len(seen) != 5 {',
   'if store.Reads() != before {',
   'if len(restartedPage.Views) != 1 || restartedPage.Views[0].Name != "restart-01" {',
@@ -57,7 +57,7 @@ export const ENUMERATION_TOKENS = ['registry.List(', 'Descriptors(', 'Query(Tool
 export const EVIDENCE_ROWS = [
   'trim required_kept=1 dropped=10 final_tokens=70 budget=120',
   'required_overflow=refused budget=50 need=351',
-  'tokens_n100=5960 tokens_n1000=5960 tokens_n2000=5960 reads=8 equal=true',
+  'tokens_n100=5960 tokens_n500=5960 tokens_n1000=5960 tokens_n2000=5960 reads=8 equal=true',
   'pages=3 first=2 second=2 last=1 distinct=5',
   'cursor_other_query=rejected cursor_version=rejected cursor_garbage=rejected cursor_past_end=rejected',
   'exhausted=closed views=0 budget=10',

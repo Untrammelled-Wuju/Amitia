@@ -9,6 +9,7 @@ import {
   EXIT_CANDIDATE,
   EXPECTED_PASSED,
   PACKAGE_PATH,
+  PACKAGE_TEST_FILE,
   RUN_PATTERN,
   SOURCE_GUARDS,
   WORKSPACE_FILE,
@@ -25,15 +26,15 @@ import {
 } from '../m08-s07-candidate.mjs'
 
 function rowSet() {
-  return { rows: [...EVIDENCE_ROWS], passed: 13, failed: 0, exitCode: 0, race: true }
+  return { rows: [...EVIDENCE_ROWS], passed: 19, failed: 0, exitCode: 0, race: true }
 }
 
 function isolation() {
   return {
     defaultFiles: ['installer.go', 'plan.go', CANDIDATE_FILE, WORKSPACE_FILE].sort(),
     taggedFiles: ['installer.go', 'plan.go', CANDIDATE_FILE, WORKSPACE_FILE].sort(),
-    defaultTests: ['installer_test.go', CANDIDATE_TEST_FILE, WORKSPACE_TEST_FILE].sort(),
-    taggedTests: ['installer_test.go', CANDIDATE_TEST_FILE, WORKSPACE_TEST_FILE].sort()
+    defaultTests: ['installer_test.go', CANDIDATE_TEST_FILE, PACKAGE_TEST_FILE, WORKSPACE_TEST_FILE].sort(),
+    taggedTests: ['installer_test.go', CANDIDATE_TEST_FILE, PACKAGE_TEST_FILE, WORKSPACE_TEST_FILE].sort()
   }
 }
 
@@ -67,7 +68,7 @@ test('S07 源码守卫缺一即报', () => {
   assert.deepEqual(validateSource(process.cwd()), [])
   assert.equal(SOURCE_GUARDS.length, 8)
 })
-test('S07 十三个用例名逐个出现', () => {
+test('S07 十九个用例名逐个出现', () => {
   const body = CASES.map((name) => `func ${name}(t *testing.T) {`).join('\n')
   assert.deepEqual(validateCaseNames(body), [])
   assert.equal(validateCaseNames('package acquisition').length, CASES.length)
@@ -85,12 +86,12 @@ test('S07 go list 解析', () => {
 })
 test('S07 渲染包含隔离与 13 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
-  assert.ok(text.includes('isolation: default_files=4 tagged_files=4 default_tests=3 tagged_tests=3'))
-  assert.ok(text.includes('guards=23'))
-  assert.ok(text.includes('passed=13 failed=0 exit=0 race=true'))
+  assert.ok(text.includes('isolation: default_files=4 tagged_files=4 default_tests=4 tagged_tests=4'))
+  assert.ok(text.includes('guards=29'))
+  assert.ok(text.includes('passed=19 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 13)
 })
 test('S07 期望通过数与包路径固定', () => {
-  assert.equal(EXPECTED_PASSED, 13)
+  assert.equal(EXPECTED_PASSED, 19)
   assert.equal(PACKAGE_PATH, './internal/extension/kernel/capability/acquisition')
 })

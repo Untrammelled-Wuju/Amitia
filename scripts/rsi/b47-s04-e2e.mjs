@@ -124,11 +124,16 @@ export const EVIDENCE_ROWS = [
   '同一 IdempotencyKey 在 invoked/receipted 未核验时重放被 ReasonUnknown 与 ErrUnknown 拦下',
   '图内无 system.settings provider 时 Dispatch 返回 noBuiltin 且 invokerCalls=0',
   '所有探针运行在内存 MemoryReceiptStore 与 -overlay 包内，对 AmitiaData 零读写',
-  '源码守卫与禁止项全部命中，无 goroutine 绕过与回执删除入口'
+  '源码守卫与禁止项全部命中，无 goroutine 绕过与回执删除入口',
+  '探针 ServiceID system.settings 与 com.example.dsh/* ProviderID 为合成命名位，仅验证通用派发面；设置域无 CoreCapabilitySpec/生产 Provider，真实授权走 host 权限 settings.write + 审批（setting_apply.go）'
 ]
 
 const PROBE_SOURCE = `//go:build rsi_b47
 
+// 合成命名位声明：本探针中的 ServiceID system.settings 与 ProviderID
+// com.example.dsh/* 均为合成命名位，仅用于验证通用派发面 ProviderRouter；
+// 用户设置域没有 CoreCapabilitySpec/生产 Provider，真实授权走 host 权限
+// settings.write + 审批（setting_apply.go），不得据此认为设置域已有注册服务。
 package providerrouter_test
 
 import (

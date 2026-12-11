@@ -7,7 +7,7 @@ export const PACKAGE_PATH = './internal/extension/kernel/capability/acquisition'
 export const RUN_PATTERN = 'TestRelease'
 export const BUILD_TAGS = 'rsi_publish rsi_artifact'
 export const EXIT_PUBLISH = 94
-export const EXPECTED_PASSED = 14
+export const EXPECTED_PASSED = 16
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAGS, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const PUBLISH_FILE = 'artifact_publication.go'
 export const PUBLISH_TEST_FILE = 'artifact_publication_test.go'
@@ -45,7 +45,9 @@ export const CASES = [
   'TestReleaseRejectsDuplicateKeyID',
   'TestReleaseSignatureIsBoundToDigest',
   'TestReleaseLookupReportsRevocation',
-  'TestReleaseVersionsSorted'
+  'TestReleaseVersionsSorted',
+  'TestReleaseRegistrySignWithTrustedKeyMaterial',
+  'TestReleaseRegistrySignFailsClosedWithoutPrivateMaterial'
 ]
 
 export const SOURCE_GUARDS = [

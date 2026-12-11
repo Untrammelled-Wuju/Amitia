@@ -1043,7 +1043,7 @@
 
 ### B27 聊天编排/模型网关
 
-- 当前存在的源锚点：`backend/internal/chat/model_gateway.go`；`backend/internal/chat/llm_client_tool_loop_test.go`。
+- 当前存在的源锚点：`backend/internal/chat/model_gateway.go`；`backend/internal/chat/llm_client.go`。
 - 边界：Harness调用流程可进化；模型训练不做。
 - 接管施工：从当前公开业务入口追踪至真实 Owner；以已有 Provider/策略契约接入适用业务实现，保留默认与合法回退；若既有调用已满足，只补证据。
 - 正常使用场景：“改进聊天工具使用”。通过普通聊天或现有设置操作，动态发现相关能力，不绕过权限。可进化部分登记真实消费方及候选应用方式。
@@ -1144,7 +1144,7 @@
 
 ### B37 UI Agent
 
-- 当前存在的源锚点：`backend/internal/uiagent/orchestrator.go`；`backend/internal/uiagent/executor.go`。
+- 当前存在的源锚点：`backend/internal/uiagent/intent.go`；`backend/internal/uiagent/executor.go`。
 - 边界：可生成合法UI操作候选，不可越过验证。
 - 接管施工：从当前公开业务入口追踪至真实 Owner；以已有 Provider/策略契约接入适用业务实现，保留默认与合法回退；若既有调用已满足，只补证据。
 - 正常使用场景：“调整聊天界面布局”。通过普通聊天或现有设置操作，动态发现相关能力，不绕过权限。可进化部分登记真实消费方及候选应用方式。
@@ -3133,4 +3133,28 @@ B05 只读 Provider 接缝收口 + B15-S04 暴露夹具修正（2026-12-10，子
   · NODE_SUITE 需在上述处置后整轮复跑确认（完整失败清单以 artifacts/rsi/m02-admission/M02-ADMISSION.json 与下轮复跑为准）。
   · 限并发整轮复跑残余 21 项：M06-S12；M07 S03/S04/S05/S09/S10/S11/S12/S13/S14 源码守卫与 S04/S05 专项（quota_schema_test.go 等已删/移）；M10-S03（stylePreview 守卫失配）；M12-S08 两例（styleCommandApproval.ts 已删）；M14 S01/S02/S07/S08/S10（continuity campaign 实现已删）。
 - 结论：M02 汇总卡本轮不做「强行转绿」；按证据分级如实标记残余，下一轮按「实现已删→退役或改验删除」「文件已移→重锚或退役」两类逐卡处置。
+```
+
+```text
+陈旧门禁退役与重锚批次（2026-12-10，主线）
+- 新增 scripts/rsi/lib/retired-gate.mjs：统一「退役核验」原语——旧实现文件缺席、旧符号在生产代码零引用、后继锚点（path|symbol）存在、后继测试实跑通过（可带 minPassed），输出结构化 rows/problems。
+- M07 家族：S04/S05/S09/S10/S11/S12/S13/S14 转退役核验（对应台账 1819/1820/1832/1833 的删除决策）；S03 改为 BoundedQueue「测试资产」核验（生产文件必须缺席、fixture 与测试留在默认构建，hard-bound 断言保留）。
+- M14 A 组：S01/S02/S07/S10 转退役核验（internal/continuity campaign* 已按台账 1580 条删除；后继 experiment_step_runner.go 身份/协议、campaign_stage_dedupe.go 并发、campaign_recovery.go 窗口）；S08 仅更新守卫为本地 helper m14StageRunID(，TestM14C08 仍实跑。
+- M06-S12 转退役核验（hot.go/hot_test.go 已按台账 2822 条 #2 删除；后继 IdleReaper.WithResidentCheck + Installer.SetResident，测试 TestR08SweeperReclaimsIdleAndKeepsExplicitResident）。
+- M10-S03 守卫重锚现行 stylePreview API（commitStylePreview→previewStyleCommand，EXPECTED_TESTS 18→16）；M12-S08 的 ts-approval 层从已删的 stores/styleCommandApproval.ts 改指 front/src/ui-runtime/styleCommand.ts，并以 --update 刷新契约 pin。
+- 证据：限并发全量单测由 4532/4529/21 收敛到残余 3（均为 m10-preview 计数陈旧），修后该文件 14/14；M07 单测 131/131、M14 60/60、M06 全绿；M12-S08 EXIT=0；提交 094fee72。M02-ADMISSION 汇总卡复跑结果以本轮新产物为准。
+```
+
+```text
+RSI 推进轮次（2026-12-11，主线 + 子代理并行）
+- 门禁漂移收口：node 全量单测由残余 5 项失败收敛到 4521 pass / 0 fail；M02-ADMISSION 222 道门禁全部退出码 0。重锚/同步批次：
+  · M03 ROUTE_CACHE EXPECTED_PASSED 9→12，并同步 __tests__ 三处计数；
+  · M05：S03 10→11、S04 9→11、S05 detailDigest 签名与四档 token 证据、S06 legacy 改失败关闭空集并禁回退枚举、S09/S10/S11/S12 重锚现行符号与用例名（S11 包外接线改精确白名单 tool_facade.go）；
+  · M06：S03 激活守卫重锚 activation.go、S04 隔离回收核心与新增 StartSweeper 清扫器断言、S05 HotResidency 转退役核验（scripts/rsi/lib/retired-gate.mjs）、S08 接入包 8 门禁→7、生命周期文件 6→5；
+  · M07-S07 BoundedQueue 生产文件缺席/fixture 存在；M08 S01 拒绝原因 runtime_not_ready、S07 publish 14→16 / candidate 13→19（新增 PACKAGE_TEST_FILE 隔离校验）；M09 S01 14→15、S03 12→13、S06 14→17；M11-S06 Flutter 期望 26→32；m01-audit 重建 manifest 并 verify=true。
+- B 域复核收口：37 张待复核卡完成正式复核——35 张正式入账（B04/B06/B09/B10/B13/B14/B15/B16/B17/B18/B19/B20/B23/B24/B25/B27/B29/B30/B31/B32/B33/B34/B35/B37/B38/B39/B40/B41/B42/B43/B44/B46/B47/B48/B49），2 张附条件入账（B11 psyche 三符号零生产调用方按 N/A 登记为未接线库能力、生产走 owned_state_mutation→ApplyEvent；B36 无 device-offline 定向用例登记为可接受边界/转后续补测）。证据边界：四门禁为组件级矩阵/契约/候选/E2E 探针证据，不等于域内已切换真实 Provider。
+- B 域实质缺口修复：B15 证据文案去除已删 GetModelTools 沿革注记；B47 S03/S04 标注 system.settings 与 com.example.dsh/* 为合成命名位；B48 unmapped 490→461（补 9 条固定前缀 + 模板静态前缀解析 18 条，entries 恒 551），并修 triggers 的 event/model file 归属；B46 storage Walk 错误改为中止并原样透传 dataSizeError（新增 3 条定向测试，go test -race ./internal/system/ ok）。
+- 文档一致性：开发文档 §4 B27/B37 卡面锚点改指现行源码；B 域总表 VERIFY/MATRIX 实测值、B20/B23/B36 entries 实测值更新，并追加「复核补记（2026-12-11）」。
+- 逐卡状态口径：R/R00A 65 张全部已验收；B 域 51 张中 45 张正式入账、6 张附条件入账（B08/B11/B26/B36/B45/B51），无待复核遗留。环境类残余（真机/压测/websocket E2E 等）与 17 项准入未接线按既有登记保留。
+- 本轮累计：116/116 张均有入账结论（正式/已验收 110，附条件 6）；较台账上一锚点 64/116 的差异为早期计数遗漏与批次乱序所致，以本条逐卡枚举为准。
 ```

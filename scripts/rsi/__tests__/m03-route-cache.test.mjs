@@ -80,7 +80,7 @@ function evidence(overrides = {}) {
     invalidation: { invalidated: 1, carried: 1, recomputed: 3 },
     tiers: tiers(),
     realscale: realscale(),
-    passed: 9,
+    passed: 12,
     failed: 0,
     exitCode: 0,
     ...overrides
@@ -98,7 +98,7 @@ test('constants pin the route cache surface', () => {
   assert.equal(EXPECTED_MIXED, 0)
   assert.equal(EXPECTED_INVALIDATED, 1)
   assert.equal(EXPECTED_CARRIED, 1)
-  assert.equal(EXPECTED_PASSED, 9)
+  assert.equal(EXPECTED_PASSED, 12)
   assert.deepEqual(EXPECTED_REALSCALE, [56, 57])
   assert.deepEqual(EXPECTED_TIERS, [0, 1, 3, 5, 10])
 })
@@ -240,6 +240,6 @@ test('rendered evidence reports default build, counts and tiers', () => {
   assert.ok(text.includes('invalidated=1 carried=1 recomputed=3'))
   assert.ok(text.includes('tiers=[0,1,3,5,10] tierGraphLoads=[1,1,1,1,1]'))
   assert.ok(text.includes('realscale=[56,57] realscaleGraphLoads=[1,1]'))
-  assert.ok(text.includes('passed=9 failed=0 exit=0'))
+  assert.ok(text.includes('passed=12 failed=0 exit=0'))
   assert.ok(text.includes(`tag=${BUILD_TAG}`))
 })

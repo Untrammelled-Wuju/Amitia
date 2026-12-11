@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   ASSERT_GUARDS,
   BUILD_TAG,
@@ -14,15 +16,18 @@ import {
   PACKAGE_PATH,
   RUN_PATTERN,
   SOURCE_GUARDS,
+  SWEEPER_GUARDS,
   parseGoListFiles,
   parseGoTestOutput,
   parseIdleRows,
   renderEvidence,
+  splitIdleCore,
   validateAssertSource,
   validateCaseNames,
   validateEvidence,
   validateIsolation,
   validateNoTimers,
+  validateSweeper,
   validateSource
 } from '../m06-s04-idle.mjs'
 
@@ -96,6 +101,26 @@ test('S04 回收器不得自建未清理的计时器或协程', () => {
     assert.deepEqual(validateNoTimers(clean + token), [`idle reaper must not contain ${token}`])
   }
   assert.ok(GO_TEST_FLAGS.includes(BUILD_TAG))
+})
+
+test('S04 回收核心禁止后台协程，清扫器必须有完整生命周期收尾', () => {
+  const sweeper = [
+    'func (r *IdleReaper) StartSweeper(',
+    'go func() {',
+    'ticker := time.NewTicker(interval)',
+    'defer ticker.Stop()',
+    'case <-ctx.Done():',
+    'case <-done:',
+    'once.Do(func() { close(done) })'
+  ].join('\n')
+  assert.equal(splitIdleCore('package enablement\n' + sweeper), 'package enablement\n')
+  assert.deepEqual(validateNoTimers(splitIdleCore(sweeper)), [])
+  assert.deepEqual(validateSweeper(sweeper), [])
+  assert.deepEqual(validateSweeper(sweeper.replace('defer ticker.Stop()', '')), ['idle sweeper is missing defer ticker.Stop()'])
+  assert.equal(SWEEPER_GUARDS.length, 4)
+  const source = readFileSync(resolve(process.cwd(), 'backend/internal/extension/kernel/enablement', IDLE_SOURCE), 'utf8')
+  assert.deepEqual(validateNoTimers(splitIdleCore(source)), [])
+  assert.deepEqual(validateSweeper(source), [])
 })
 
 test('S04 构建标签把回收器挡在默认构建外', () => {

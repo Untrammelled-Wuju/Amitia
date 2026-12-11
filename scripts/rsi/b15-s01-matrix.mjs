@@ -107,7 +107,7 @@ export const EVIDENCE_ROWS = [
   '锚点 capability/registry.go 与 capability/exposure.go 均在盘且为生产 Go 文件（完整路径，不按 basename 匹配）',
   '工具注册面四个写入口 Register/Replace/BatchRegister/Unregister 齐备，归属键决定替换权限',
   '注册表同时维护 byOwner / bySource / byCapability 三套索引，选择面可枚举',
-  '工具选择面 GetModelToolsForTask / SelectDefinitionsForTask / SelectForTask 三条有界入口齐备（R00A-12 后旧 GetModelTools 已删除）',
+  '工具选择面 GetModelToolsForTask / SelectDefinitionsForTask / SelectForTask 三条有界入口齐备；无 TaskSelector 时 fail-closed 返回 ErrTaskSelectorInvalid',
   'internal 工具在 TaskSelector 选择链被显式排除，无选择器时按 ErrTaskSelectorInvalid 失败（fail-closed）',
   '真实调用方 agentcontext/builder.go 调用 GetModelToolsForTask，选择面已接线到上下文构建',
   '入口扫描覆盖调用方扫描根 backend/internal，38 条声明全部带 stateOwner 与保底说明',

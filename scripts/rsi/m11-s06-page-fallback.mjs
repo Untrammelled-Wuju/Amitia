@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { cleanEnv, repoRoot } from './toolchain-preflight.mjs'
 
 export const EXIT_PAGE_FALLBACK = 128
-export const EXPECTED_TESTS = 26
+export const EXPECTED_TESTS = 32
 export const BOUNDARY_FILE = 'lib/core/ui_runtime/mobile_page_failure_boundary.dart'
 export const TEST_FILE = 'test/core/ui_runtime/mobile_page_failure_boundary_test.dart'
 export const REGRESSION_FILES = [

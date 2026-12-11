@@ -15,7 +15,7 @@ export const EXPECTED_INVALIDATED = 1
 export const EXPECTED_CARRIED = 1
 export const EXPECTED_TIERS = [0, 1, 3, 5, 10]
 export const EXPECTED_REALSCALE = [56, 57]
-export const EXPECTED_PASSED = 9
+export const EXPECTED_PASSED = 12
 export const EXIT_ROUTE_CACHE = 33
 
 const LOOKUPS_PATTERN = /route cache evidence lookups=(\d+) graphLoads=(\d+) computations=(\d+)/

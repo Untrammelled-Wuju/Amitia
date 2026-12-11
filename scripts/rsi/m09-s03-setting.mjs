@@ -7,7 +7,7 @@ export const PACKAGE_PATH = './internal/system'
 export const RUN_PATTERN = 'TestSettingPlan'
 export const BUILD_TAG = 'rsi_settingsplan'
 export const EXIT_SETTING = 102
-export const EXPECTED_PASSED = 12
+export const EXPECTED_PASSED = 13
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAG, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const PLAN_FILE = 'setting_plan.go'
 export const PLAN_TEST_FILE = 'setting_plan_test.go'
@@ -39,7 +39,8 @@ export const CASES = [
   'TestSettingPlanPreservesWriteError',
   'TestSettingPlanCreatesMissingKey',
   'TestSettingPlanConflictCarriesNumbers',
-  'TestSettingPlanVerifyValueIsTarget'
+  'TestSettingPlanVerifyValueIsTarget',
+  'TestSettingPlanReportsUncertainWriteAndReadback'
 ]
 
 export const SOURCE_GUARDS = [

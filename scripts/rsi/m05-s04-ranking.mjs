@@ -7,7 +7,7 @@ import { cleanEnv, repoRoot } from './toolchain-preflight.mjs'
 export const PACKAGE_PATH = './internal/extension/kernel/capability'
 export const RUN_PATTERN = 'TestRanking'
 export const EXIT_TASK_RANKING = 56
-export const EXPECTED_PASSED = 9
+export const EXPECTED_PASSED = 11
 export const REQUIRED_SOURCES = ['ranking.go', 'task_selector.go']
 export const REQUIRED_TESTS = ['ranking_test.go']
 export const REQUIRED_FIXTURES = ['testdata/ranking_fixture.json']
@@ -45,7 +45,7 @@ export const INTEGRATION_GUARDS = [
   'func (s *TaskSelector) WithRanking(policy *RankingPolicy) *TaskSelector {',
   'candidates := make([]RankCandidate, 0, 8)',
   'if s.ranking != nil {',
-  'ranked, snapshot, err := s.ranking.Rank(ctx, report.Profile, query, candidates)',
+  'ranked, snapshot, err = s.ranking.Rank(ctx, report.Profile, query, candidates)',
   'report.Strategy = snapshot',
   'sort.SliceStable(report.Selected, func(i, j int) bool {'
 ]

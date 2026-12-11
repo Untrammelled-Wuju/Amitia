@@ -7,7 +7,7 @@ export const PACKAGE_PATH = './internal/workspace'
 export const RUN_PATTERN = 'TestUndo'
 export const BUILD_TAG = 'rsi_undo'
 export const EXIT_UNDO = 105
-export const EXPECTED_PASSED = 14
+export const EXPECTED_PASSED = 17
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAG, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const UNDO_FILE = 'undo_snapshot.go'
 export const UNDO_TEST_FILE = 'undo_snapshot_test.go'
@@ -43,7 +43,10 @@ export const CASES = [
   'TestUndoRejectsDuplicateSnapshot',
   'TestUndoRejectsIncompleteOwner',
   'TestUndoUnknownSnapshot',
-  'TestUndoMultipleEffects'
+  'TestUndoMultipleEffects',
+  'TestUndoOutcomeAndIsolation',
+  'TestUndoDoesNotConsumeRejectedRestore',
+  'TestUndoConcurrentRunsOnlyOnce'
 ]
 
 export const SOURCE_GUARDS = [

@@ -23,7 +23,7 @@ import {
 } from '../m09-s03-setting.mjs'
 
 function rowSet() {
-  return { rows: [...EVIDENCE_ROWS], passed: 12, failed: 0, exitCode: 0, race: true }
+  return { rows: [...EVIDENCE_ROWS], passed: 13, failed: 0, exitCode: 0, race: true }
 }
 
 function isolation() {
@@ -65,7 +65,7 @@ test('S03 源码守卫缺一即报', () => {
   assert.deepEqual(validateSource(process.cwd()), [])
   assert.equal(SOURCE_GUARDS.length, 8)
 })
-test('S03 十二个用例名逐个出现', () => {
+test('S03 十三个用例名逐个出现', () => {
   const body = CASES.map((name) => `func ${name}(t *testing.T) {`).join('\n')
   assert.deepEqual(validateCaseNames(body), [])
   assert.equal(validateCaseNames('package system').length, CASES.length)
@@ -84,11 +84,11 @@ test('S03 go list 解析', () => {
 test('S03 渲染包含隔离与 12 行', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
   assert.ok(text.includes('isolation: default_files=3 tagged_files=3 default_tests=2 tagged_tests=2'))
-  assert.ok(text.includes('guards=22'))
-  assert.ok(text.includes('passed=12 failed=0 exit=0 race=true'))
+  assert.ok(text.includes('guards=23'))
+  assert.ok(text.includes('passed=13 failed=0 exit=0 race=true'))
   assert.equal(parseRows(text).length, 12)
 })
 test('S03 期望通过数与包路径固定', () => {
-  assert.equal(EXPECTED_PASSED, 12)
+  assert.equal(EXPECTED_PASSED, 13)
   assert.equal(PACKAGE_PATH, './internal/system')
 })

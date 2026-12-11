@@ -131,5 +131,5 @@ test('S04 行解析只认 m05-s04 前缀', () => {
 test('S04 渲染出的行能被自己解析回原样', () => {
   const text = renderEvidence({ ...goFiles(), ...rowSet(), rows: EVIDENCE_ROWS })
   assert.deepEqual(parseRankingRows(text), EVIDENCE_ROWS)
-  assert.ok(text.includes('passed=9 failed=0 exit=0 race=true'))
+  assert.ok(text.includes('passed=11 failed=0 exit=0 race=true'))
 })

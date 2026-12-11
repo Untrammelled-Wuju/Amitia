@@ -29,7 +29,6 @@ export const PRODUCTION_FILES = [
   'backend/internal/extension/kernel/enablement/install.go',
   'backend/internal/extension/kernel/enablement/execute.go',
   'backend/internal/extension/kernel/enablement/idle.go',
-  'backend/internal/extension/kernel/enablement/hot.go',
   'backend/internal/extension/kernel/enablement/release.go',
   'backend/internal/extension/kernel/runtime_supervisor/supervisor.go'
 ]
@@ -39,7 +38,6 @@ export const LIFECYCLE_FILES = [
   'install.go',
   'execute.go',
   'idle.go',
-  'hot.go',
   'release.go'
 ]
 
@@ -48,7 +46,6 @@ export const GATES = [
   'PLUGIN_METADATA',
   'EXECUTE_ON_DEMAND',
   'IDLE_RECLAIM',
-  'HOT_RESIDENCY',
   'RELEASE_LEAKS',
   'COLD_BASELINE',
   'HOST_ISOLATION'
@@ -74,7 +71,7 @@ export const EVIDENCE_ROWS = [
   'cancelled rejected=true',
   'malicious quarantined=true core_healthy=true',
   'registry_isolation supervisors=2 independent=true',
-  'package files=7 steps=8 switch=rsi_lifecycle'
+  'package files=6 steps=8 switch=rsi_lifecycle'
 ]
 
 export function parseHostRows(log) {
@@ -222,7 +219,7 @@ export function runHostEvidence(root) {
   const manifest = buildManifest(root)
   writeFileSync(resolve(root, PACKAGE_FILE), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
   const rows = parseHostRows(log)
-  if (!rows.includes('package files=7 steps=8 switch=rsi_lifecycle')) rows.push('package files=7 steps=8 switch=rsi_lifecycle')
+  if (!rows.includes('package files=6 steps=8 switch=rsi_lifecycle')) rows.push('package files=6 steps=8 switch=rsi_lifecycle')
   return {
     testSource,
     manifest,

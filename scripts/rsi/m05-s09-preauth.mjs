@@ -26,14 +26,14 @@ export const PREAUTH_CASES = [
 
 export const ORDER_ANCHORS = [
   'if err := ctx.Err(); err != nil {',
-  'for _, tool := range s.registry.List(ctx, ToolFilter{}) {',
+  'addTool := func(tool ToolDefinition) (bool, error) {',
   'reasons, cause, err := s.hardFilter(ctx, tool, invocation)',
   'if len(reasons) > 0 {',
-  'continue',
+  'report.Rejected = append(report.Rejected, RejectedTool{',
   'score, matched, domains := scoreTool(tool, lowered)',
   'candidates = append(candidates, RankCandidate{',
   'if s.ranking != nil {',
-  'ranked, snapshot, err := s.ranking.Rank(ctx, report.Profile, query, candidates)'
+  'ranked, snapshot, err = s.ranking.Rank(ctx, report.Profile, query, candidates)'
 ]
 
 export const ASSERT_GUARDS = [

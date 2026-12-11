@@ -13,6 +13,8 @@ export const ROUTE_SOURCE = 'exact_route.go'
 export const ROUTE_TEST = 'exact_route_test.go'
 export const SELECTOR_SOURCE = 'task_selector.go'
 export const PACKAGE_DIR = 'backend/internal/extension/kernel/capability'
+// exact route 的获批包外接线点：ToolFacade（tool_facade.go）装配 step；其它包外引用一律按「消费步未批准」上报。
+export const APPROVED_ROUTE_WIRING = ['backend/internal/extension/kernel/tool_facade.go']
 
 export const EXACT_CASES = [
   'TestExactRouteOpensPluginCenterWithoutRanking',
@@ -41,7 +43,7 @@ export const SOURCE_GUARDS = [
 export const SELECTOR_GUARDS = [
   'if ids, ok, err := s.exactLookup(ctx, query); err != nil {',
   '} else if ok {',
-  'return s.selectExact(ctx, report.Profile, invocation, ids, limit)'
+  'exactReport, err := s.selectExact(ctx, report.Profile, invocation, ids, limit)'
 ]
 
 export const ASSERT_GUARDS = [
@@ -156,7 +158,13 @@ export function validateIsolation(evidence) {
   const problems = []
   if (!(evidence?.files ?? []).includes(ROUTE_SOURCE)) problems.push(`default build files missing ${ROUTE_SOURCE}`)
   if (!(evidence?.tests ?? []).includes(ROUTE_TEST)) problems.push(`default tests missing ${ROUTE_TEST}`)
-  for (const consumer of evidence?.consumers ?? []) problems.push(`exact routes are wired before the integration step: ${consumer}`)
+  const consumers = Array.isArray(evidence?.consumers) ? evidence.consumers : []
+  for (const consumer of consumers) {
+    if (!APPROVED_ROUTE_WIRING.includes(consumer)) problems.push(`exact routes are wired before the integration step: ${consumer}`)
+  }
+  for (const site of APPROVED_ROUTE_WIRING) {
+    if (!consumers.includes(site)) problems.push(`sanctioned exact route wiring lost its reference: ${site}`)
+  }
   return problems
 }
 

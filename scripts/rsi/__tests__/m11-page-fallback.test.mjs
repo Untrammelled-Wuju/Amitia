@@ -24,7 +24,7 @@ const SOURCE = [
 const INVENTORY = { digest: true, localOnly: true, noGlobalRefresh: true, verifiedFalse: true, fallback: true, retry: true, bounded: true }
 
 test('S06 退出码独占', () => assert.equal(EXIT_PAGE_FALLBACK, 128))
-test('S06 用例数固定', () => assert.equal(EXPECTED_TESTS, 26))
+test('S06 用例数固定', () => assert.equal(EXPECTED_TESTS, 32))
 test('S06 清单解析', () => assert.deepEqual(parseBoundary(SOURCE), INVENTORY))
 test('S06 清单缺失即报', () => {
   assert.deepEqual(validateInventory(INVENTORY), [])
@@ -42,17 +42,17 @@ test('S06 源码与接线守卫完整', () => {
   assert.equal(WIRING_GUARDS.length, 4)
 })
 test('S06 Flutter 输出解析', () => {
-  assert.deepEqual(parseFlutterOutput('00:01 +26: All tests passed!'), { passed: 26, failed: 0 })
+  assert.deepEqual(parseFlutterOutput('00:01 +32: All tests passed!'), { passed: 32, failed: 0 })
   assert.deepEqual(parseFlutterOutput('00:01 +21 -5: Some tests failed.'), { passed: 21, failed: 5 })
 })
 test('S06 渲染包含隔离与 12 行', () => {
   const text = renderEvidence(
-    { tests: { passed: 26, failed: 0 }, analyzeExit: 0 },
+    { tests: { passed: 32, failed: 0 }, analyzeExit: 0 },
     { digest: true, localOnly: true, noGlobalRefresh: true, bounded: true }
   )
   assert.ok(text.includes('isolation: digest=true local_only=true global_refresh=false bounded=true'))
   assert.ok(text.includes('guards=15'))
-  assert.ok(text.includes('flutter passed=26 failed=0'))
+  assert.ok(text.includes('flutter passed=32 failed=0'))
   assert.ok(text.includes('production-surface routes=unchanged'))
   assert.equal((text.match(/m11-s06 /g) ?? []).length, 12)
 })

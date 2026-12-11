@@ -135,11 +135,17 @@ export const EVIDENCE_ROWS = [
   '合规候选只注册到隔离内存 AdapterRegistry（adapters=1 generation=1），未写入 Core 生产目录',
   'DefaultCoreDescriptorCatalog 查 system.settings 为 absent，候选未污染 Core 描述符',
   'Filter 与 AdapterRegistry 为纯内存校验，零写盘、零外部进程、零 sqlite 直连',
-  'installedIntoProduction=false：候选与生产应用设置库完全隔离'
+  'installedIntoProduction=false：候选与生产应用设置库完全隔离',
+  '探针 ServiceID system.settings、ProviderID com.example.dsh/* 与权限位 system.settings.read/write、system.info.read 均为合成命名位，仅验证候选筛选通用闸；设置域无 CoreCapabilitySpec/生产 Provider，真实授权走 host 权限 settings.write + 审批（setting_apply.go）'
 ]
 
 const PROBE_SOURCE = `//go:build rsi_b47
 
+// 合成命名位声明：本探针中的 ServiceID system.settings、ProviderID
+// com.example.dsh/* 与权限位 system.settings.read/write、system.info.read
+// 均为合成命名位，仅用于验证候选筛选通用闸 FilterProviderBindings；
+// 用户设置域没有 CoreCapabilitySpec/生产 Provider，真实授权走 host 权限
+// settings.write + 审批（setting_apply.go），不得据此认为设置域已有注册服务。
 package plugincontract_test
 
 import (

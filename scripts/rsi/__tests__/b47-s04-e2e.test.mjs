@@ -29,7 +29,7 @@ test('B47S04 退出码等于失败面 E2E 登记值', () => {
 })
 
 test('B47S04 证据行与守卫数量固定', () => {
-  assert.equal(EVIDENCE_ROWS.length, 10)
+  assert.equal(EVIDENCE_ROWS.length, 11)
   assert.equal(SOURCE_GUARDS.length, 8)
   assert.equal(ABSENT_GUARDS.length, 4)
 })
@@ -40,7 +40,7 @@ test('B47S04 源码守卫在真实仓库全部命中', () => {
 
 test('B47S04 渲染包含全部证据行与退出码', () => {
   const text = renderEvidence(card, EVIDENCE_ROWS, { checks: 7, status: 'PASSED' })
-  assert.ok(text.includes('rows=10 exit=243'))
+  assert.ok(text.includes('rows=11 exit=243'))
   assert.equal((text.match(/b47-s04 /g) ?? []).length, EVIDENCE_ROWS.length + 1)
   for (const row of EVIDENCE_ROWS) assert.ok(text.includes(row))
 })

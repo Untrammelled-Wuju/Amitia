@@ -14,12 +14,17 @@ import (
 func (s *service) GetStorageInfo() map[string]interface{} {
 	dir := s.dataDir
 	var totalSize int64
+	var walkErr error
 	if err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err == nil && info != nil && !info.IsDir() {
+		if err != nil {
+			return err
+		}
+		if info != nil && !info.IsDir() {
 			totalSize += info.Size()
 		}
 		return nil
 	}); err != nil {
+		walkErr = err
 		amitialog.Printf("[original-error] %v", err)
 	}
 
@@ -45,6 +50,9 @@ func (s *service) GetStorageInfo() map[string]interface{} {
 	}
 	if capacityErr != nil {
 		result["capacityError"] = capacityErr.Error()
+	}
+	if walkErr != nil {
+		result["dataSizeError"] = walkErr.Error()
 	}
 	if s.memoryConsumer == nil {
 		result["memoryError"] = "统一记忆统计入口不可用"

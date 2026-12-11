@@ -83,7 +83,7 @@ export const EVIDENCE_ROWS = [
   'SettingsView 保留 settings.shell、settings.shell.action、extension.settings.section 与动态 settingsSlots',
   '设置页面依赖按静态 import/dynamic import 递归追踪，外部包与源码目录外引用单独保留',
   '模板事件、v-model 绑定与生命周期钩子分别登记，未用函数名猜测其业务归属',
-  '固定 API URL 按请求方法与端点前缀分配 State Owner，动态 URL 保留 UNMAPPED 原因',
+  '固定 API 与带静态前缀的模板字面量 URL 按请求方法与端点前缀分配 State Owner，变量路径等动态 URL 保留 UNMAPPED 原因',
   '设置配置与主题后端端点均经过 sharedCoreAdminOnly 权限闸',
   'UNMAPPED 逐条给出中文原因，不宣称所有页面交互已可插件接管',
   'builtinDeclaration=NoBuiltin：当前 Core 只有 memory.search，Web 设置域尚未接入全局能力目录'
@@ -94,6 +94,7 @@ const OWNER_BY_PREFIX = [
   ['/api/tts', 'backend.internal.tts'],
   ['/api/vision', 'backend.internal.vision'],
   ['/api/image', 'backend.internal.imageintelligence'],
+  ['/api/image-intelligence', 'backend.internal.imageintelligence'],
   ['/api/safety', 'backend.internal.safety'],
   ['/api/model', 'backend.internal.system'],
   ['/api/logs', 'backend.internal.system'],
@@ -104,12 +105,47 @@ const OWNER_BY_PREFIX = [
   ['/api/runtime', 'backend.internal.runtimehost'],
   ['/api/audit', 'backend.internal.securityaudit'],
   ['/api/security', 'backend.internal.system'],
-  ['/api/temporal', 'backend.internal.temporal']
+  ['/api/temporal', 'backend.internal.temporal'],
+  ['/api/reminders', 'backend.internal.reminder'],
+  ['/api/storage', 'backend.internal.system'],
+  ['/api/characters', 'backend.internal.character'],
+  ['/api/notifications', 'backend.internal.notificationruntime'],
+  ['/api/version', 'backend.internal.system'],
+  ['/api/about', 'backend.internal.system'],
+  ['/api/workspaces', 'backend.internal.workspace']
 ]
 
 function ownerFor(url) {
   if (!url) return null
   return OWNER_BY_PREFIX.find(([prefix]) => url === prefix || url.startsWith(`${prefix}/`))?.[1] ?? null
+}
+
+function collectStringDefaults(text) {
+  const defaults = new Map()
+  for (const match of text.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)/g)) {
+    const fallback = /\?\?\s*(["'])((?:\\.|(?!\1)[^\\])*)\1/.exec(match[2])
+    if (fallback) defaults.set(match[1], fallback[2])
+  }
+  return defaults
+}
+
+function staticPrefixFor(template, defaults) {
+  if (!template) return null
+  let prefix = template.head
+  let concrete = prefix.length > 0
+  for (const span of template.spans) {
+    if (!concrete) {
+      const identifier = /^[A-Za-z_$][\w$]*$/.test(span.expression.trim()) ? span.expression.trim() : null
+      const base = identifier ? defaults.get(identifier) : null
+      if (!base) break
+      prefix += base
+      concrete = true
+    } else {
+      break
+    }
+    prefix += span.literal
+  }
+  return concrete && prefix.includes('/api/') ? prefix : null
 }
 
 function sideEffectFor(method) {
@@ -141,12 +177,20 @@ export function validateSource(root) {
 
 export function buildCoverage(root) {
   const data = inventory(root)
+  const defaultsCache = new Map()
+  const defaultsFor = (file) => {
+    if (!defaultsCache.has(file)) {
+      defaultsCache.set(file, collectStringDefaults(readFileSync(resolve(root, file), 'utf8')))
+    }
+    return defaultsCache.get(file)
+  }
   const calls = data.entryFiles.flatMap((entry) =>
     entry.calls.map((call) => {
       const method = requestMethod(call.expression)
-      const owner = ownerFor(call.url)
+      const prefix = call.url ? null : staticPrefixFor(call.template, defaultsFor(entry.file))
+      const owner = ownerFor(call.url) ?? ownerFor(prefix)
       const dynamic = call.dynamic || !call.url
-      const status = dynamic || !owner ? 'UNMAPPED' : 'MAPPED'
+      const status = !owner ? 'UNMAPPED' : 'MAPPED'
       return {
         kind: 'api',
         file: entry.file,
@@ -154,6 +198,7 @@ export function buildCoverage(root) {
         functionName: call.functionName,
         method,
         url: call.url,
+        staticPrefix: prefix,
         dynamic,
         stateOwner: owner ?? 'UNMAPPED',
         permissions: owner ? [method === 'get' ? 'settings.read' : 'settings.write'] : [],
@@ -167,7 +212,7 @@ export function buildCoverage(root) {
   const triggers = data.entryFiles.flatMap((entry) => [
     ...entry.events.map((item) => ({
       kind: 'event',
-      file: item.file,
+      file: entry.file,
       line: item.line,
       symbol: item.event,
       handler: item.handler,
@@ -176,7 +221,7 @@ export function buildCoverage(root) {
     })),
     ...entry.models.map((item) => ({
       kind: 'model',
-      file: item.file,
+      file: entry.file,
       line: item.line,
       symbol: item.argument,
       handler: item.expression,
@@ -185,7 +230,7 @@ export function buildCoverage(root) {
     })),
     ...entry.lifecycle.map((item) => ({
       kind: 'lifecycle',
-      file: item.file,
+      file: entry.file,
       line: item.line,
       symbol: item.hook,
       handler: item.expression,

@@ -65,10 +65,19 @@ export function parseReferences(text, filename) {
       if (/^(?:apiClient\.(?:get|post|put|patch|delete)|get|post|put|del|postUpload)$/.test(expression)) {
         const argument = node.arguments[0]
         const url = argument && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) ? argument.text : null
+        const template = argument && ts.isTemplateExpression(argument)
+          ? {
+              head: argument.head.text,
+              spans: argument.templateSpans.map((span) => ({
+                expression: span.expression.getText(source),
+                literal: span.literal.text
+              }))
+            }
+          : null
         let owner = node.parent
         while (owner && !ts.isFunctionLike(owner)) owner = owner.parent
         const functionName = owner?.name?.getText(source) ?? (owner?.parent && ts.isVariableDeclaration(owner.parent) ? owner.parent.name.getText(source) : null)
-        calls.push({ line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, functionName, expression: node.getText(source), url, dynamic: url === null, status: 'UNMAPPED' })
+        calls.push({ line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, functionName, expression: node.getText(source), url, template, dynamic: url === null, status: 'UNMAPPED' })
       }
     }
     ts.forEachChild(node, visit)

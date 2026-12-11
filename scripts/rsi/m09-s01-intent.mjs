@@ -7,7 +7,7 @@ export const PACKAGE_PATH = './internal/chat'
 export const RUN_PATTERN = 'TestInteraction'
 export const BUILD_TAG = 'rsi_intent'
 export const EXIT_INTENT = 100
-export const EXPECTED_PASSED = 14
+export const EXPECTED_PASSED = 15
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAG, '-race', '-count=1', '-timeout', '600s', '-run', RUN_PATTERN, '-v']
 export const INTENT_FILE = 'interaction_intent.go'
 export const INTENT_TEST_FILE = 'interaction_intent_test.go'
@@ -43,7 +43,8 @@ export const CASES = [
   'TestInteractionRejectsUnknownSource',
   'TestInteractionValidateRejectsBadFields',
   'TestInteractionIsDeterministic',
-  'TestInteractionCanceled'
+  'TestInteractionCanceled',
+  'TestInteractionIgnoresQuotedAndDiscussionCommands'
 ]
 
 export const SOURCE_GUARDS = [

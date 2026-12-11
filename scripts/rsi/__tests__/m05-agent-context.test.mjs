@@ -77,9 +77,10 @@ test('S06 构建器守卫缺一即报', () => {
   assert.ok(problems.every((p) => p.startsWith('agent context builder is missing ')))
 })
 
-test('S06 feature off 分支保留旧路径', () => {
+test('S06 feature off 分支失败关闭且不枚举注册表', () => {
   assert.ok(BUILDER_GUARDS.includes('if b.exposure.TaskSelector() == nil {'))
-  assert.ok(BUILDER_GUARDS.includes('views := b.exposure.GetModelTools(ctx, request.Session, budget)'))
+  assert.ok(BUILDER_GUARDS.includes('return assemble(AgentContextLegacy, nil, 0, 0, false, ""), nil'))
+  assert.ok(ENUMERATION_TOKENS.includes('b.exposure.GetModelTools('))
 })
 
 test('S06 详情分支错误必须原样包装', () => {
@@ -118,7 +119,7 @@ test('S06 构建器不得触碰生产 Prompt 包', () => {
 test('S06 断言守卫缺一即报', () => {
   assert.deepEqual(validateAssertSource(ASSERT_GUARDS.join('\n')), [])
   assert.equal(validateAssertSource('').length, ASSERT_GUARDS.length)
-  assert.ok(ASSERT_GUARDS.some((guard) => guard.includes('reflect.DeepEqual(got.Tools, want)')))
+  assert.ok(ASSERT_GUARDS.some((guard) => guard.includes('len(got.Tools) != 0 || got.Tokens != 0')))
 })
 
 test('S06 行解析只认 m05-s06 前缀', () => {

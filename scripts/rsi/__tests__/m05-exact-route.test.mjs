@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  APPROVED_ROUTE_WIRING,
   ASSERT_GUARDS,
   EVIDENCE_ROWS,
   EXACT_CASES,
@@ -32,7 +33,7 @@ function rowSet() {
 }
 
 function isolation() {
-  return { files: ['exact_route.go', 'task_selector.go'], tests: ['exact_route_test.go'], consumers: [] }
+  return { files: ['exact_route.go', 'task_selector.go'], tests: ['exact_route_test.go'], consumers: [...APPROVED_ROUTE_WIRING] }
 }
 
 function selectorSource() {
@@ -107,8 +108,12 @@ test('S11 九个用例名必须逐个出现', () => {
   assert.ok(problems.every((p) => p.startsWith('exact route test is missing TestExactRoute')))
 })
 
-test('S11 未接线证明：包外消费者必须为 0', () => {
-  assert.deepEqual(validateIsolation({ ...isolation(), consumers: ['backend/internal/x.go'] }), ['exact routes are wired before the integration step: backend/internal/x.go'])
+test('S11 包外接线必须是获批的 ToolFacade 集成点', () => {
+  assert.deepEqual(validateIsolation({ ...isolation(), consumers: ['backend/internal/x.go'] }), [
+    'exact routes are wired before the integration step: backend/internal/x.go',
+    'sanctioned exact route wiring lost its reference: backend/internal/extension/kernel/tool_facade.go'
+  ])
+  assert.ok(validateIsolation({ ...isolation(), consumers: [] }).some((p) => p.includes('sanctioned exact route wiring lost its reference')))
   assert.ok(validateIsolation({ ...isolation(), files: [] }).some((p) => p.includes(ROUTE_SOURCE)))
   assert.ok(validateIsolation({ ...isolation(), tests: [] }).some((p) => p.includes(ROUTE_TEST)))
 })
@@ -138,6 +143,6 @@ test('S11 渲染出的行能被自己解析回原样', () => {
   const text = renderEvidence({ ...rowSet(), ...isolation() })
   assert.deepEqual(parseExactRows(text), EVIDENCE_ROWS)
   assert.ok(text.includes('invocation=exact-route package=' + PACKAGE_PATH))
-  assert.ok(text.includes('consumers=0'))
+  assert.ok(text.includes('consumers=1'))
   assert.ok(text.includes('passed=9 failed=0 exit=0 race=true'))
 })

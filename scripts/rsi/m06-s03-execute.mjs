@@ -10,6 +10,7 @@ export const EXIT_EXECUTE = 67
 export const EXPECTED_PASSED = 10
 export const GO_TEST_FLAGS = ['-tags', BUILD_TAG, '-race', '-count=1', '-timeout', '300s', '-run', RUN_PATTERN, '-v']
 export const EXECUTE_SOURCE = 'execute.go'
+export const ACTIVATION_SOURCE = 'activation.go'
 export const EXECUTE_TEST = 'execute_test.go'
 export const PACKAGE_DIR = 'backend/internal/extension/kernel/enablement'
 
@@ -179,6 +180,7 @@ export function runExecuteEvidence(root) {
   const taggedList = goList(root, ['-tags', BUILD_TAG])
   const base = resolve(root, 'backend', 'internal', 'extension', 'kernel', 'enablement')
   const source = readFileSync(resolve(base, EXECUTE_SOURCE), 'utf8')
+  const activationSource = readFileSync(resolve(base, ACTIVATION_SOURCE), 'utf8')
   const testSource = readFileSync(resolve(base, EXECUTE_TEST), 'utf8')
   const result = spawnSync('go', ['test', ...GO_TEST_FLAGS, PACKAGE_PATH], {
     cwd: resolve(root, 'backend'),
@@ -189,7 +191,7 @@ export function runExecuteEvidence(root) {
   const log = `${result.stdout ?? ''}${result.stderr ?? ''}`
   const counts = parseGoTestOutput(log)
   return {
-    source,
+    source: source + '\n' + activationSource,
     testSource,
     rows: parseExecuteRows(log),
     passed: counts.passed,
