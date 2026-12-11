@@ -3249,3 +3249,10 @@ RSI 推进轮次（2026-12-11·八，插件进程崩溃回退的真实子进程�
 - 实跑：默认模式 `go test ./internal/extension/kernel/javascript_main/...` ok（49 PASS/7 SKIP，新用例 Skip）；门控模式 -v PASS 0.06s 且 stderr 出现真实子进程 [js-runtime:inst-crash-e2e] CRASH_TOOL_MARKER；-count=10 稳定；gofmt/vet 干净、无残留进程。提交 f3851f6aa。
 - 口径更新：原「隔离栈插件崩溃→回退 E2E」残余细化为「宿主级进程崩溃→回退已有真实证据；隔离 data-root 全栈回退仍需完整 Core+Mesh 栈」。既有 host_test.go 的 5 例占位用例仍按原样 Skip（本测试不替代其假件路径，后续可另卡清理）。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·九，JS 运行时恢复语义补齐）
+- 新增 backend/internal/extension/kernel/javascript_main/crash_fallback_e2e_scenarios_test.go（同门控 AMITIA_JS_MAIN_CRASH_E2E=1，复用真实 node + plugin-host dist），把原 5 例写死 Skip 占位中的核心场景升级为真实子进程证据：正常调用成功、工具异常与进程死亡隔离（工具 throw → invoke error 原文透传且宿主保持 Ready）、启动即崩（Start Success=false、Steps failed initialize_sdk）、调用超时（Bounded 2s，context.DeadlineExceeded，[1.5s,10s]）。
+- 实跑：默认模式 javascript_main 包 ok（新用例 Skip）；门控 -v 5/5 PASS（ToolSuccess/ToolErrorIsolation/StartupCrash/InvokeTimeout/CrashFallback），连跑稳定，gofmt/vet 干净、无本测试残留进程。提交 baa6e83bb；freeze manifest 12596 项 --verify PASS。
+- 口径：R08/R10 中「插件崩溃→回退」现具备宿主级正常/失败/崩溃/超时四类真实证据；全栈隔离 data-root 回退仍需完整 Core+Mesh 栈。既有 host_test.go 5 例占位保持 Skip，留待另卡清理。
+```
