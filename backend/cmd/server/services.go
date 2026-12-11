@@ -826,6 +826,15 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	// 知识检索与 RSI 共享同一个 StrategyCandidateLoader：晋升绑定写入的 active
 	// 策略立即成为知识检索稳定快照来源，不再各自持有互不相干的 loader。
 	knowledgeSvc.SetKnowledgeSearchStrategySource(rsiRuntime.StrategyLoader())
+	// context.prompt 与知识检索共用同一权威 StrategyCandidateLoader：晋升绑定
+	// 写入的 active 专属策略立即成为生产 prompt 组装的预算来源。消费者探针在
+	// 下方真实 chat 服务装配处注册，未注册前 loader 对专属目标 fail-closed。
+	if setter, ok := interface{}(chatSvc).(interface {
+		SetPromptAssemblyPolicySource(interaction.PromptAssemblyPolicySource)
+	}); ok {
+		setter.SetPromptAssemblyPolicySource(rsiRuntime.StrategyLoader())
+	}
+	rsiRuntime.SetStrategyConsumerVerifier(rsiStrategyConsumerVerifier{o: rsiRuntime})
 	rsiRuntime.SetResearchGateway(newModelGatewayAdapter(chatSvc))
 	rsiRuntime.SetReflectionSubmitter(reflectionMemoryAdapter.SubmitReflectionCandidate)
 	reflectionService.SetImprovementProposalEnqueuer(&reflectionOpportunityBridge{runner: rsiRuntime.CampaignRunner()})
@@ -1437,6 +1446,12 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 			engine: services.OwnedBusiness,
 			base:   business.Request{SpaceID: localSpace.SpaceID(), DeviceID: deviceMeshRuntime.LocalDeviceID, CoreID: deviceMeshRuntime.CoreDeviceID},
 		})
+		// context.prompt 的真实消费者是 chat 生产组装入口本身：只有真实
+		// ownedPromptContext 调用回执携带 active StrategyVersion 才算生效。
+		if probe, ok := services.Chat.(rsiPromptAssemblyProbe); ok {
+			rsiRuntime.SetStrategyBusinessConsumer(interaction.ContextPromptStrategyTarget, rsiPromptAssemblyConsumer{probe: probe})
+		}
+		rsiRuntime.refreshStrategyConsumerVerification()
 		memoryConsumers.runtime, reflectionMemoryAdapter.runtime = memoryRuntime, memoryRuntime
 		memoryConsumers.storage = services.KernelContainer.DeviceRegistry.Database()
 		if setter, ok := services.Chat.(interface{ SetOwnedToolRuntime(chat.OwnedToolRuntime) }); ok {

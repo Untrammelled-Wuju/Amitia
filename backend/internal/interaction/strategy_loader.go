@@ -135,14 +135,18 @@ type StrategyCandidateLoader struct {
 	active           map[string]StrategyCandidateConfig
 	history          map[string][]StrategyCandidateConfig
 	staged           map[string]StrategyCandidateConfig
+	dedicatedActive  map[string]StrategyTargetConfig
+	dedicatedHistory map[string][]StrategyTargetConfig
 	consumerVerifier StrategyConsumerVerifier
 }
 
 func NewStrategyCandidateLoader(opts ...StrategyCandidateLoaderOption) *StrategyCandidateLoader {
 	loader := &StrategyCandidateLoader{
-		active:  make(map[string]StrategyCandidateConfig),
-		history: make(map[string][]StrategyCandidateConfig),
-		staged:  make(map[string]StrategyCandidateConfig),
+		active:           make(map[string]StrategyCandidateConfig),
+		history:          make(map[string][]StrategyCandidateConfig),
+		staged:           make(map[string]StrategyCandidateConfig),
+		dedicatedActive:  make(map[string]StrategyTargetConfig),
+		dedicatedHistory: make(map[string][]StrategyTargetConfig),
 	}
 	for _, opt := range opts {
 		if opt != nil {

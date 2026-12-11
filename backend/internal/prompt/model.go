@@ -127,6 +127,10 @@ type PromptTrace struct {
 	AgentSkills               []AgentSkillTrace `json:"agent_skills,omitempty"`
 	RawReplyLength            int               `json:"raw_reply_length"`
 	FinalReplyLength          int               `json:"final_reply_length"`
+	StrategyTarget            string            `json:"strategy_target,omitempty"`
+	StrategyVersion           string            `json:"strategy_version,omitempty"`
+	BudgetMaxTokens           int               `json:"budget_max_tokens,omitempty"`
+	TrimRecords               []TrimRecord      `json:"trim_records,omitempty"`
 }
 
 type AgentSkillTrace struct {

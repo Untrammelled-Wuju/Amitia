@@ -122,7 +122,7 @@ func (o *rsiOrchestrator) reconcileStrategyChampionLocked(ctx context.Context, c
 	if o.strategyLoader == nil {
 		return nil
 	}
-	cfg, ok := o.strategyLoader.Active(champ.ID)
+	version, snapshotHash, ok := o.activeStrategyBindingLocked(champ.ID)
 	if !ok {
 		o.fallbackStaleChampionLocked(champ.ID, champ)
 		return &RSIRecoveryDrift{
@@ -134,16 +134,16 @@ func (o *rsiOrchestrator) reconcileStrategyChampionLocked(ctx context.Context, c
 	}
 	drift := &RSIRecoveryDrift{
 		TargetID: champ.ID, Kind: "strategy", ChampionVersion: champ.Version,
-		ChampionDigest: champ.Digest, ActualVersion: cfg.Version, ActualDigest: cfg.SnapshotHash,
+		ChampionDigest: champ.Digest, ActualVersion: version, ActualDigest: snapshotHash,
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	}
-	identityMismatch := champ.Version != cfg.Version ||
-		(strings.TrimSpace(champ.Digest) != "" && strings.TrimSpace(cfg.SnapshotHash) != "" && champ.Digest != cfg.SnapshotHash)
+	identityMismatch := champ.Version != version ||
+		(strings.TrimSpace(champ.Digest) != "" && strings.TrimSpace(snapshotHash) != "" && champ.Digest != snapshotHash)
 	if identityMismatch {
 		next := champ
-		next.Version = cfg.Version
-		if strings.TrimSpace(cfg.SnapshotHash) != "" {
-			next.Digest = cfg.SnapshotHash
+		next.Version = version
+		if strings.TrimSpace(snapshotHash) != "" {
+			next.Digest = snapshotHash
 		}
 		if err := o.championTable.Switch(o.championTable.CurrentRevision(), next); err != nil {
 			drift.Outcome = RSIRecoveryOutcomeUnverified

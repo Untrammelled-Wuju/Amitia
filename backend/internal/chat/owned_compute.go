@@ -25,16 +25,24 @@ func ownedPrompt(inference business.Inference) ([]map[string]interface{}, error)
 	return ownedPromptContext(context.Background(), inference)
 }
 
+// ownedPromptContext 是既有调用面：不注入策略源，保持字节级行为不变。
 func ownedPromptContext(ctx context.Context, inference business.Inference, knowledgeContext ...string) ([]map[string]interface{}, error) {
+	messages, _, err := assembleOwnedPrompt(ctx, inference, knowledgeContext...)
+	return messages, err
+}
+
+// assembleOwnedPrompt 是生产 prompt 组装唯一入口。策略预算在消息成形后、
+// 返回前执行；未激活策略时 applyPromptAssemblyBudget 直接返回原消息与 nil 回执。
+func assembleOwnedPrompt(ctx context.Context, inference business.Inference, knowledgeContext ...string) ([]map[string]interface{}, *promptir.PromptTrace, error) {
 	if err := coordination.ValidateSnapshot(inference.Scope, inference.Snapshot); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var role character.RoleRuntimeProfile
 	if err := json.Unmarshal(inference.Snapshot.Role.Profile, &role); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if role.CharacterID != inference.Scope.RoleID {
-		return nil, coordination.ErrRoleRequired
+		return nil, nil, coordination.ErrRoleRequired
 	}
 	parts := buildRoleSystemParts(&role, nil)
 	stableExpression, dynamic := ownedExpressionPrompt(ctx, inference, &role)
@@ -62,7 +70,7 @@ func ownedPromptContext(ctx context.Context, inference business.Inference, knowl
 	if runtime, ok := interaction.RuntimeFromContext(ctx); ok {
 		decisionPrompt, err := ownedRuntimeDecisionPrompt(runtime)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		dynamic = append(dynamic, decisionPrompt)
 		contextData["runtimeContext"] = ownedRuntimeContextData(runtime)
@@ -134,7 +142,7 @@ func ownedPromptContext(ctx context.Context, inference business.Inference, knowl
 	}
 	encoded, err := json.Marshal(contextData)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	messages := []map[string]interface{}{{"role": "system", "content": strings.Join(parts, "\n\n")}}
 	triggerSeen := false
@@ -188,7 +196,7 @@ func ownedPromptContext(ctx context.Context, inference business.Inference, knowl
 		for _, row := range historical.Resources {
 			if row.Kind == "message" {
 				if err := appendHistory(row.Body); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 		}
@@ -196,7 +204,7 @@ func ownedPromptContext(ctx context.Context, inference business.Inference, knowl
 	for _, row := range inference.Snapshot.Resources {
 		if row.Kind == "message" {
 			if err := appendHistory(row.Body); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
@@ -209,11 +217,12 @@ func ownedPromptContext(ctx context.Context, inference business.Inference, knowl
 	if !triggerSeen {
 		content, err := ownedMessageContentContext(ctx, inference.Message, inference.Attachments, inference.Scope.RequestID+"/user")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		messages = append(messages, map[string]interface{}{"role": "user", "content": content})
 	}
-	return messages, nil
+	messages, promptTrace := applyPromptAssemblyBudget(ctx, messages)
+	return messages, promptTrace, nil
 }
 
 func budgetOwnedContextResources(resources []coordination.Resource, maxItems, maxTokens int) []coordination.Resource {
@@ -372,9 +381,12 @@ func (s *service) generateOwnedReply(ctx context.Context, inference business.Inf
 		}
 	}
 	ctx = withOwnedCitationAudit(ctx, citations)
-	messages, err := ownedPromptContext(ctx, inference, knowledgeContext)
+	messages, promptTrace, err := s.AssembleOwnedPrompt(ctx, inference, knowledgeContext)
 	if err != nil {
 		return business.Generation{}, err
+	}
+	if promptTrace != nil && strings.TrimSpace(promptTrace.StrategyVersion) != "" {
+		logPromptTrace(newProcessTrace(inference.Scope.RequestID, inference.ConversationID, inference.Scope.RoleID, "owned"), promptTrace, "owned")
 	}
 	if err := s.prepareOwnedVision(ctx, messages); err != nil {
 		return business.Generation{}, err

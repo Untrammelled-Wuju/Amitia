@@ -392,27 +392,29 @@ const (
 )
 
 type RSIPersistedState struct {
-	ChampionSnapshot        promotionlifecycle.ChampionSnapshot              `json:"championSnapshot"`
-	ChampionHistory         map[string][]promotioncore.Champion              `json:"championHistory"`
-	Breakers                []RSIBreakerRecord                               `json:"breakers"`
-	BaselineMetrics         promotioncore.Metrics                            `json:"baselineMetrics"`
-	IterationsUsed          int                                              `json:"iterationsUsed"`
-	BudgetState             *interaction.EvolutionBudgetState                `json:"budgetState,omitempty"`
-	CycleHistory            []RSICycleRecord                                 `json:"cycleHistory"`
-	ReflectionHistory       []RSIReflectionRecord                            `json:"reflectionHistory"`
-	SelfControlHistory      []RSISelfControlRecord                           `json:"selfControlHistory"`
-	Capabilities            []RSICapabilityRecord                            `json:"capabilities"`
-	ToolRankingActive       *RSIToolRankingBindingState                      `json:"toolRankingActive,omitempty"`
-	ToolRankingHistory      []RSIToolRankingBindingState                     `json:"toolRankingHistory,omitempty"`
-	PluginActiveBindings    map[string]RSIPluginBindingState                 `json:"pluginActiveBindings,omitempty"`
-	PluginBindingHistory    map[string][]RSIPluginBindingState               `json:"pluginBindingHistory,omitempty"`
-	SkillActiveBindings     map[string]RSISkillBindingState                  `json:"skillActiveBindings,omitempty"`
-	SkillBindingHistory     map[string][]RSISkillBindingState                `json:"skillBindingHistory,omitempty"`
-	StrategyActive          map[string]interaction.StrategyCandidateConfig   `json:"strategyActive,omitempty"`
-	StrategyHistory         map[string][]interaction.StrategyCandidateConfig `json:"strategyHistory,omitempty"`
-	UserOverrideGenerations map[string]uint64                                `json:"userOverrideGenerations,omitempty"`
-	RecoveryDrifts          []RSIRecoveryDrift                               `json:"recoveryDrifts,omitempty"`
-	PreAuthorizations       []interaction.PreAuthorization                   `json:"preAuthorizations,omitempty"`
+	ChampionSnapshot         promotionlifecycle.ChampionSnapshot              `json:"championSnapshot"`
+	ChampionHistory          map[string][]promotioncore.Champion              `json:"championHistory"`
+	Breakers                 []RSIBreakerRecord                               `json:"breakers"`
+	BaselineMetrics          promotioncore.Metrics                            `json:"baselineMetrics"`
+	IterationsUsed           int                                              `json:"iterationsUsed"`
+	BudgetState              *interaction.EvolutionBudgetState                `json:"budgetState,omitempty"`
+	CycleHistory             []RSICycleRecord                                 `json:"cycleHistory"`
+	ReflectionHistory        []RSIReflectionRecord                            `json:"reflectionHistory"`
+	SelfControlHistory       []RSISelfControlRecord                           `json:"selfControlHistory"`
+	Capabilities             []RSICapabilityRecord                            `json:"capabilities"`
+	ToolRankingActive        *RSIToolRankingBindingState                      `json:"toolRankingActive,omitempty"`
+	ToolRankingHistory       []RSIToolRankingBindingState                     `json:"toolRankingHistory,omitempty"`
+	PluginActiveBindings     map[string]RSIPluginBindingState                 `json:"pluginActiveBindings,omitempty"`
+	PluginBindingHistory     map[string][]RSIPluginBindingState               `json:"pluginBindingHistory,omitempty"`
+	SkillActiveBindings      map[string]RSISkillBindingState                  `json:"skillActiveBindings,omitempty"`
+	SkillBindingHistory      map[string][]RSISkillBindingState                `json:"skillBindingHistory,omitempty"`
+	StrategyActive           map[string]interaction.StrategyCandidateConfig   `json:"strategyActive,omitempty"`
+	StrategyHistory          map[string][]interaction.StrategyCandidateConfig `json:"strategyHistory,omitempty"`
+	StrategyDedicatedActive  map[string]interaction.StrategyTargetConfig      `json:"strategyDedicatedActive,omitempty"`
+	StrategyDedicatedHistory map[string][]interaction.StrategyTargetConfig    `json:"strategyDedicatedHistory,omitempty"`
+	UserOverrideGenerations  map[string]uint64                                `json:"userOverrideGenerations,omitempty"`
+	RecoveryDrifts           []RSIRecoveryDrift                               `json:"recoveryDrifts,omitempty"`
+	PreAuthorizations        []interaction.PreAuthorization                   `json:"preAuthorizations,omitempty"`
 }
 
 type RSIStatusResponse struct {
@@ -539,6 +541,9 @@ type rsiOrchestrator struct {
 	// strategyConsumers 保存各策略目标的真实业务消费探针；未注册且没有内建
 	// 消费者的目标一律不得判定为已生效。
 	strategyConsumers map[string]RSIStrategyBusinessConsumer
+	// verifiedStrategyConsumers 是 strategyConsumers 的无锁只读快照，供 loader
+	// 的消费者探针在持有 o.mu 的调用链中安全查询，避免递归加锁死锁。
+	verifiedStrategyConsumers atomic.Value
 	// strategyCheckpointWriter 是 memory.ranker 专属的 Owner checkpoint 写侧；
 	// 未注入时该目标绑定必须失败，不得留下「已激活但未落 checkpoint」的假象。
 	strategyCheckpointWriter RSIMemoryRankerStrategyWriter
@@ -646,9 +651,8 @@ func newRSIOrchestrator(
 		skillActiveBindings:    make(map[string]RSISkillBindingState),
 		skillBindingHistory:    make(map[string][]RSISkillBindingState),
 		userOverrideGeneration: make(map[string]uint64),
-		preAuthorizations:      make(map[string]interaction.PreAuthorization),
-		budgetLedger:           interaction.NewEvolutionBudgetLedger(),
-		goalTargetResolver:     NewRSIGoalTargetResolver(nil),
+		preAuthorizations:      make(map[string]interaction.PreAuthorization), budgetLedger: interaction.NewEvolutionBudgetLedger(),
+		goalTargetResolver: NewRSIGoalTargetResolver(nil),
 		baselineMetrics: promotioncore.Metrics{
 			Samples:     10,
 			SuccessRate: 1.0,
@@ -1041,12 +1045,17 @@ func (o *rsiOrchestrator) SetStrategyBusinessConsumer(target string, consumer RS
 	defer o.mu.Unlock()
 	if consumer == nil {
 		delete(o.strategyConsumers, target)
-		return
+	} else {
+		if o.strategyConsumers == nil {
+			o.strategyConsumers = make(map[string]RSIStrategyBusinessConsumer)
+		}
+		o.strategyConsumers[target] = consumer
 	}
-	if o.strategyConsumers == nil {
-		o.strategyConsumers = make(map[string]RSIStrategyBusinessConsumer)
+	snapshot := make(map[string]struct{}, len(o.strategyConsumers))
+	for registered := range o.strategyConsumers {
+		snapshot[registered] = struct{}{}
 	}
-	o.strategyConsumers[target] = consumer
+	o.verifiedStrategyConsumers.Store(snapshot)
 }
 
 // SetStrategyCheckpointWriter 注入或清除 memory.ranker 的 Owner checkpoint 写侧。
@@ -1367,6 +1376,14 @@ func (o *rsiOrchestrator) restoreStateLocked() error {
 			return fmt.Errorf("restore rsi strategy bindings: %w", err)
 		}
 	}
+	if state.StrategyDedicatedActive != nil || state.StrategyDedicatedHistory != nil {
+		if o.strategyLoader == nil {
+			return errors.New("rsi: strategy loader unavailable for persisted dedicated strategy bindings")
+		}
+		if err := o.strategyLoader.RestoreDedicated(state.StrategyDedicatedActive, state.StrategyDedicatedHistory); err != nil {
+			return fmt.Errorf("restore rsi dedicated strategy bindings: %w", err)
+		}
+	}
 	if len(state.PreAuthorizations) > 0 {
 		if o.preAuthorizations == nil {
 			o.preAuthorizations = make(map[string]interaction.PreAuthorization, len(state.PreAuthorizations))
@@ -1463,31 +1480,36 @@ func (o *rsiOrchestrator) persistStateLocked() error {
 	budgetState := o.budgetLedger.State()
 	var activeStrategies map[string]interaction.StrategyCandidateConfig
 	var historyStrategies map[string][]interaction.StrategyCandidateConfig
+	var dedicatedActiveStrategies map[string]interaction.StrategyTargetConfig
+	var dedicatedHistoryStrategies map[string][]interaction.StrategyTargetConfig
 	if o.strategyLoader != nil {
 		activeStrategies, historyStrategies = o.strategyLoader.Snapshot()
+		dedicatedActiveStrategies, dedicatedHistoryStrategies = o.strategyLoader.DedicatedSnapshot()
 	}
 	state := RSIPersistedState{
-		ChampionSnapshot:        o.championTable.Snapshot(),
-		ChampionHistory:         o.championHistory,
-		Breakers:                o.currentBreakersLocked(),
-		BaselineMetrics:         o.baselineMetrics,
-		IterationsUsed:          o.iterationsUsed,
-		BudgetState:             &budgetState,
-		CycleHistory:            trimSliceTail(o.cycleHistory, 40),
-		ReflectionHistory:       trimSliceTail(o.reflectionHistory, 40),
-		SelfControlHistory:      trimSliceTail(o.selfControlHistory, 40),
-		Capabilities:            trimSliceTail(o.capabilities, 40),
-		ToolRankingActive:       o.toolRankingActive,
-		ToolRankingHistory:      trimSliceTail(o.toolRankingHistory, 20),
-		PluginActiveBindings:    o.pluginActiveBindings,
-		PluginBindingHistory:    trimPluginBindingHistory(o.pluginBindingHistory),
-		SkillActiveBindings:     o.skillActiveBindings,
-		SkillBindingHistory:     trimSkillBindingHistory(o.skillBindingHistory),
-		StrategyActive:          activeStrategies,
-		StrategyHistory:         trimStrategyBindingHistory(historyStrategies),
-		UserOverrideGenerations: o.userOverrideGeneration,
-		RecoveryDrifts:          trimSliceTail(o.recoveryDrifts, 40),
-		PreAuthorizations:       preAuthorizationSliceLocked(o.preAuthorizations),
+		ChampionSnapshot:         o.championTable.Snapshot(),
+		ChampionHistory:          o.championHistory,
+		Breakers:                 o.currentBreakersLocked(),
+		BaselineMetrics:          o.baselineMetrics,
+		IterationsUsed:           o.iterationsUsed,
+		BudgetState:              &budgetState,
+		CycleHistory:             trimSliceTail(o.cycleHistory, 40),
+		ReflectionHistory:        trimSliceTail(o.reflectionHistory, 40),
+		SelfControlHistory:       trimSliceTail(o.selfControlHistory, 40),
+		Capabilities:             trimSliceTail(o.capabilities, 40),
+		ToolRankingActive:        o.toolRankingActive,
+		ToolRankingHistory:       trimSliceTail(o.toolRankingHistory, 20),
+		PluginActiveBindings:     o.pluginActiveBindings,
+		PluginBindingHistory:     trimPluginBindingHistory(o.pluginBindingHistory),
+		SkillActiveBindings:      o.skillActiveBindings,
+		SkillBindingHistory:      trimSkillBindingHistory(o.skillBindingHistory),
+		StrategyActive:           activeStrategies,
+		StrategyHistory:          trimStrategyBindingHistory(historyStrategies),
+		StrategyDedicatedActive:  dedicatedActiveStrategies,
+		StrategyDedicatedHistory: trimDedicatedStrategyBindingHistory(dedicatedHistoryStrategies),
+		UserOverrideGenerations:  o.userOverrideGeneration,
+		RecoveryDrifts:           trimSliceTail(o.recoveryDrifts, 40),
+		PreAuthorizations:        preAuthorizationSliceLocked(o.preAuthorizations),
 	}
 	encoded, err := json.Marshal(state)
 	if err != nil {
@@ -1523,6 +1545,17 @@ func trimStrategyBindingHistory(history map[string][]interaction.StrategyCandida
 		return history
 	}
 	trimmed := make(map[string][]interaction.StrategyCandidateConfig, len(history))
+	for targetID, entries := range history {
+		trimmed[targetID] = trimSliceTail(entries, rsiPluginBindingHistoryLimit)
+	}
+	return trimmed
+}
+
+func trimDedicatedStrategyBindingHistory(history map[string][]interaction.StrategyTargetConfig) map[string][]interaction.StrategyTargetConfig {
+	if len(history) == 0 {
+		return history
+	}
+	trimmed := make(map[string][]interaction.StrategyTargetConfig, len(history))
 	for targetID, entries := range history {
 		trimmed[targetID] = trimSliceTail(entries, rsiPluginBindingHistoryLimit)
 	}
@@ -3292,11 +3325,13 @@ func (o *rsiOrchestrator) promotedBindingChampionLocked(targetID string, champ p
 		if o.strategyLoader == nil {
 			return "", false
 		}
-		cfg, ok := o.strategyLoader.Active(targetID)
-		if !ok {
-			return "", false
+		if cfg, ok := o.strategyLoader.Active(targetID); ok {
+			return cfg.Version, cfg.Version != ""
 		}
-		return cfg.Version, cfg.Version != ""
+		if cfg, ok := o.strategyLoader.ActiveDedicated(targetID); ok {
+			return cfg.Version, cfg.Version != ""
+		}
+		return "", false
 	case "plugin":
 		binding, ok := o.pluginActiveBindings[targetID]
 		if !ok {
@@ -3465,6 +3500,20 @@ func (o *rsiOrchestrator) applyPromotedBindingLocked(ctx context.Context, cand i
 			return nil
 		}
 		if o.strategyLoader != nil && strings.TrimSpace(cand.ArtifactRef) != "" {
+			if schema, known := interaction.LookupStrategyTargetSchema(cand.TargetID); known && schema.Kind == interaction.StrategySchemaKindDedicated {
+				cfg, err := interaction.LoadStrategyTargetConfigForCandidate(o.evolutionWorkspace, cand)
+				if err != nil {
+					return err
+				}
+				if err := o.strategyLoader.ActivateDedicated(cfg); err != nil {
+					return err
+				}
+				if rec != nil {
+					rec.StrategyBound = true
+					rec.StrategyVersion = cfg.Version
+				}
+				return nil
+			}
 			cfg, err := interaction.LoadStrategyConfigFromWorkspace(o.evolutionWorkspace, cand.ArtifactRef)
 			if err != nil {
 				return err
@@ -3640,12 +3689,25 @@ func (o *rsiOrchestrator) rollbackPromotedBindingLocked(targetID string) error {
 		if o.strategyLoader == nil {
 			return errors.New("rsi: strategy binding unavailable during rollback")
 		}
-		if _, err := o.strategyLoader.Rollback(targetID); err != nil {
-			// 首次绑定后没有历史可回退：新增的 active 必须显式摘掉，否则补偿
-			// 失败会留下孤儿 active。原始错误与停用错误一并按原链上报。
-			if deactivateErr := o.strategyLoader.Deactivate(targetID); deactivateErr != nil {
-				return fmt.Errorf("rsi: rollback strategy binding: %w", errors.Join(err, deactivateErr))
+		_, genericOK := o.strategyLoader.Active(targetID)
+		_, dedicatedOK := o.strategyLoader.ActiveDedicated(targetID)
+		switch {
+		case genericOK:
+			if _, err := o.strategyLoader.Rollback(targetID); err != nil {
+				// 首次绑定后没有历史可回退：新增的 active 必须显式摘掉，否则补偿
+				// 失败会留下孤儿 active。原始错误与停用错误一并按原链上报。
+				if deactivateErr := o.strategyLoader.Deactivate(targetID); deactivateErr != nil {
+					return fmt.Errorf("rsi: rollback strategy binding: %w", errors.Join(err, deactivateErr))
+				}
 			}
+		case dedicatedOK:
+			if _, err := o.strategyLoader.RollbackDedicated(targetID); err != nil {
+				if deactivateErr := o.strategyLoader.DeactivateDedicated(targetID); deactivateErr != nil {
+					return fmt.Errorf("rsi: rollback dedicated strategy binding: %w", errors.Join(err, deactivateErr))
+				}
+			}
+		default:
+			return fmt.Errorf("rsi: strategy binding missing for %s during rollback", targetID)
 		}
 		return nil
 	case "plugin":
@@ -3702,6 +3764,9 @@ func (o *rsiOrchestrator) promotionKindLocked(targetID string) string {
 	}
 	if o.strategyLoader != nil {
 		if _, ok := o.strategyLoader.Active(targetID); ok {
+			return "strategy"
+		}
+		if _, ok := o.strategyLoader.ActiveDedicated(targetID); ok {
 			return "strategy"
 		}
 	}

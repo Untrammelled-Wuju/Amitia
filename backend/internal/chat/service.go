@@ -99,37 +99,38 @@ type ArtifactResolution struct {
 }
 
 type service struct {
-	usageStore           *mindruntime.ModelUsageStore
-	repo                 Repository
-	charRepo             character.Repository
-	db                   *gorm.DB
-	changeRecorder       syncapi.ChangeRecorder
-	knowledgePort        KnowledgePort
-	investigationPlanner investigationPlannerFunc
-	visionPort           VisionPort
-	wmCache              *WorkingMemoryCache
-	stateProvider        *ConversationStateProvider
-	compressor           *Compressor
-	llmWithTools         llmWithToolsFunc
-	deliveryStore        DeliveryStore
-	ownedToolRuntime     OwnedToolRuntime
-	memoryConsumers      business.MemoryConsumerPort
-	inferenceAuthority   InferenceAuthority
-	hookInvoker          HookInvoker
-	actionMaterializer   *interaction.ActionMaterializer
-	actionDispatcher     interaction.ActionDispatcher
-	observationBuilder   interaction.ObservationBuilder
-	goalProgressService  interaction.GoalProgressService
-	continuationService  interaction.ContinuationService
-	reflectionProcessor  interaction.ReflectionProcessor
-	artifactResolver     ArtifactResolver
-	artifactImporter     MessageArtifactImporter
-	extensionContext     extensioncontext.Provider
-	localModelMu         sync.Mutex
-	localModels          map[string]LocalModelInfer
-	modelLibrary         *localmodel.Library
-	cleanupMu            sync.Mutex
-	cleanupPlans         map[string]cleanupPlan
+	usageStore                 *mindruntime.ModelUsageStore
+	repo                       Repository
+	charRepo                   character.Repository
+	db                         *gorm.DB
+	changeRecorder             syncapi.ChangeRecorder
+	knowledgePort              KnowledgePort
+	investigationPlanner       investigationPlannerFunc
+	visionPort                 VisionPort
+	wmCache                    *WorkingMemoryCache
+	stateProvider              *ConversationStateProvider
+	compressor                 *Compressor
+	llmWithTools               llmWithToolsFunc
+	deliveryStore              DeliveryStore
+	ownedToolRuntime           OwnedToolRuntime
+	memoryConsumers            business.MemoryConsumerPort
+	inferenceAuthority         InferenceAuthority
+	hookInvoker                HookInvoker
+	actionMaterializer         *interaction.ActionMaterializer
+	actionDispatcher           interaction.ActionDispatcher
+	observationBuilder         interaction.ObservationBuilder
+	goalProgressService        interaction.GoalProgressService
+	continuationService        interaction.ContinuationService
+	reflectionProcessor        interaction.ReflectionProcessor
+	artifactResolver           ArtifactResolver
+	artifactImporter           MessageArtifactImporter
+	extensionContext           extensioncontext.Provider
+	localModelMu               sync.Mutex
+	localModels                map[string]LocalModelInfer
+	modelLibrary               *localmodel.Library
+	cleanupMu                  sync.Mutex
+	cleanupPlans               map[string]cleanupPlan
+	promptAssemblyPolicySource interaction.PromptAssemblyPolicySource
 }
 
 var visionModelConfigProviderMu sync.RWMutex
@@ -186,6 +187,12 @@ func (s *service) SetArtifactResolver(resolver ArtifactResolver) {
 
 func (s *service) SetArtifactImporter(importer MessageArtifactImporter) {
 	s.artifactImporter = importer
+}
+
+// SetPromptAssemblyPolicySource 注入 active context.prompt 策略源；传 nil 时
+// 生产 prompt 组装保持字节级原状，不执行任何预算裁剪。
+func (s *service) SetPromptAssemblyPolicySource(source interaction.PromptAssemblyPolicySource) {
+	s.promptAssemblyPolicySource = source
 }
 
 func (s *service) GetArtifactResolver() ArtifactResolver {

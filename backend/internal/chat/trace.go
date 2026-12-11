@@ -55,6 +55,10 @@ func logPromptTrace(trace applog.TraceFields, pt *promptir.PromptTrace, source s
 		"empty_fallback_used":    pt.QualityFlags.EmptyFallbackUsed,
 		"raw_reply_length":       pt.RawReplyLength,
 		"final_reply_length":     pt.FinalReplyLength,
+		"strategy_target":        pt.StrategyTarget,
+		"strategy_version":       pt.StrategyVersion,
+		"budget_max_tokens":      pt.BudgetMaxTokens,
+		"trim_record_count":      len(pt.TrimRecords),
 	}
 
 	var sectionNames []string
