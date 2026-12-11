@@ -2415,7 +2415,7 @@ B 域逐卡复核批次结论（2026-12-09，只读复核 + 门禁脚本修复�
 残余：①校验器当前由定向测试驱动，尚未接 cmd/server 真实跨设备派发入口（属并行范围），需注入 SetReceiptProofVerifier/Verifier.Surfaces+Authorize/Resume(revision) 的真实调用方。②未做开发机两端真机 smoke（无运行中的 Core+绑定设备环境），以 Mock 客户端回执与双端模拟替代。③iOS：desktop 无 iOS 宿主路径，Electron 桥只对桌面生效；手机端能力与 iOS 后台限制待移动端实测。④回执 proof 签名算法/密钥分发未定义，仅提供可注入来源校验接口（不自造密码学方案）。
 状态：已验收（带上述残余说明；①的接线属后续卡/主线）。本轮累计：45/116（38.79%）
 复核更正（2026-12-11·四）：①已闭环——RequireReceipt 恒 true（cross_device_gate.go:111）、local_handler.go:192 注入 SignReceipt、mesh_client.go:803 签发；②③④⑤仍在。
-复核更正（2026-12-11·十二）：残余⑤更正——LAN 传输级与本机 ws 双端已有默认证据：internal/devicemesh/lan/transport_test.go:113 TestPinnedTLSReconnectsAfterServerRestart（真实私网 TLS 重启重连，本机有 172.16.87.134 故默认执行）、cmd/server/mesh_three_core_business_test.go:321 三 Core LAN TLS 多端 E2E、internal/devicemesh/agent/provider_proxy_test.go:76 真实 websocket dialer；仅剩 ws over pinned-TLS 的跨设备端到端链路未验。
+复核更正（2026-12-11·十二；2026-12-11·十三补正）：残余⑤已补齐并解除——除既有默认证据（lan/transport_test.go:113 真实私网 TLS 重启重连、cmd/server/mesh_three_core_business_test.go:321 三 Core LAN TLS 多端 E2E、provider_proxy_test.go:76 真实 websocket dialer）外，新增 internal/devicemesh/agent/pinned_tls_ws_e2e_test.go 四个用例：TestProviderProxyPinnedTLSWebSocketEndToEnd（以 lan.Certificate 在 RFC1918 地址生成自签证书、httptest StartTLS、经 ProviderProxy wss Upgrade 收到 connected，断言 Authorization/ticket/Origin 且不泄漏 token），以及 RejectsWrongFingerprint / RejectsCoreIdentityMismatch（502、upstream 0 请求）、RejectsInvalidFingerprint（403）。四者默认可跑 PASS；无 RFC1918 私网地址时按协议约束 Skip，不弱化校验。
 ```
 
 ```text
@@ -3290,4 +3290,11 @@ RSI 推进轮次（2026-12-11·十二，环境类残余口径审计）
   · R10-01：U09 由「需真机」更正为 jsdom/flutter_test 默认证据；U16 补三 Core LAN TLS 替身 E2E；U07/U18 维持。
   · R10-03：§6 阻塞收敛为「隔离 data-root 完整栈授权运行 + 确定性 provider + 吞吐型负载器」，非「无负载器」。
 - 验证：`go test ./internal/devicemesh/...` 全树 EXIT=0；`TestPinnedTLSReconnectsAfterServerRestart` 本机真实私网地址默认执行 PASS。
+```
+
+```text
+RSI 推进轮次（2026-12-11·十三，ws over pinned-TLS 缺口补齐）
+- 新增 backend/internal/devicemesh/agent/pinned_tls_ws_e2e_test.go：正向 TestProviderProxyPinnedTLSWebSocketEndToEnd（lan.Certificate 在 RFC1918 地址 172.16.87.134 生成自签证书 + httptest StartTLS + ProviderProxy wss Upgrade，断言 connected、Authorization=AmitiaDevice device-secret、ticket/path/Origin 正确、无 token/local-token 泄漏），反向三例 RejectsWrongFingerprint / RejectsCoreIdentityMismatch（502 且 upstream 0 请求）、RejectsInvalidFingerprint（403）。
+- 协议事实：lan.PinnedTLS 要求 https 且主机为 RFC1918 私网 IP，故本机用 en0 172.16.87.134；无 RFC1918 地址的环境按约束 Skip，不弱化校验。
+- 实跑：新用例 4/4 PASS（≤0.04s）；整包 go test ./internal/devicemesh/agent/ ok；gofmt/vet 干净。提交 1b5227b02；freeze 12597 项 --verify PASS。R09-06 残余⑤解除。
 ```
