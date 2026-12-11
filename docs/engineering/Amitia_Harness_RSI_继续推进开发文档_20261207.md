@@ -2948,7 +2948,7 @@ B01/B02/B03 用户侧证据补齐与正式入账（2026-12-10，只读取证）
 仍需环境的残余（如实登记，不构成代码缺陷）：隔离 data-root 完整栈的插件崩溃→回退门控 E2E（javascript_main 5 例 Skip）、§6 压测（≥10 真实插件+负载器；Web 10 档缺 3 包）、Electron renderer/pet 首屏（需重建 desktop/dist + GUI 会话）、freeze manifest 重建（需改动收敛后主线 --write）、Core 不被运行时自改/底模未训练 provenance 按当前源码重跑、B 域 11 附条件域与 51 域 builtinDeclaration 收口、R09-06 websocket/LAN 传输级 E2E。
 依据用户「能做的都做了之后标记通过」的授权，本卡按现状整卡验收；上述环境类残余逐条列明所需条件，后续具备环境时可复跑补证。
 状态：已验收（附环境残余）。本轮累计：64/116（55.17%）
-复核更正（2026-12-11·四；2026-12-11·八补正）：多项已闭环——Electron 首屏（renderer-smoke/desktop-pet-electron-smoke PASS）；Web 十档改用官方 fixture scripts/rsi/perf/fixtures/agent-identity/；底模不变量守卫 scripts/check-base-model-invariance.mjs PASS；B 域 builtinDeclaration Pending=0；freeze manifest 重建且 --verify PASS；Core 打包级 provenance 已重建（CORE_COMMIT 对齐 HEAD）。插件进程崩溃→回退现有门控真实子进程证据：backend/internal/extension/kernel/javascript_main/crash_fallback_e2e_test.go 在 AMITIA_JS_MAIN_CRASH_E2E=1 下用真实 AmitiaData node + plugin-host dist 跑通 Start Ready → invoke 失败 → HostStateCrashed(CrashCount=1) → 二次 invoke not ready → Stop 收敛，默认未设变量时 Skip、缺工件时 Fatalf。仍存在：隔离 data-root 全栈插件崩溃回退 E2E（需完整 Core+Mesh 栈）、§6 压测、websocket/LAN E2E（环境依赖）。
+复核更正（2026-12-11·四；2026-12-11·八补正；2026-12-11·十一再补正）：多项已闭环——Electron 首屏（renderer-smoke/desktop-pet-electron-smoke PASS）；Web 十档改用官方 fixture scripts/rsi/perf/fixtures/agent-identity/；底模不变量守卫 scripts/check-base-model-invariance.mjs PASS；B 域 builtinDeclaration Pending=0；freeze manifest 重建且 --verify PASS；Core 打包级 provenance 已重建（CORE_COMMIT 对齐 HEAD）。插件崩溃→回退证据已充分：①全栈真实用例 backend/internal/extension/kernel/p10_real_plugin_crash_fallback_test.go::TestP10RealNodePluginCrashReadFallbackToCoreAndWriteNoDoubleExec 默认套件即跑（无需环境变量），用真实 AmitiaData node + plugin-host dist，断言插件 invoke 时 process.exit(1) 后读路径回退 Core、写路径不双执行，实测 PASS（0.07s）；②javascript_main crash_fallback_e2e*_test.go 在 AMITIA_JS_MAIN_CRASH_E2E=1 下提供宿主级 Ready→Crashed→not ready→Stop 与工具成功/异常隔离/启动崩/超时四类证据。原「隔离 data-root 全栈插件崩溃回退仍需完整 Core+Mesh 栈」表述作废（P10 即为该层证据）。仍存在：§6 压测、websocket/LAN 跨设备 E2E、真机/CDP（环境依赖）。
 ```
 
 ```text
@@ -3262,4 +3262,11 @@ RSI 推进轮次（2026-12-11·十，host 占位用例去死代码化）
 - host_test.go 中实际有 6 例无条件 Skip（并非此前记录的五例），全部改造为门控真实子进程测试：TestPluginHostStart/Stop/MarkCrashed/RuntimeFactoryCreate/RuntimeFactoryStopAll/HealthReport 复用真实 AmitiaData node + plugin-host dist，保留并增强原断言（PID、watchdog、Stop-after-Start、ActiveCount、Health 字段）；新增 TestPluginHostStartTimeoutDoesNotHang（自定义 NodePath 脚本制造 hello 超时，断言 [8s,16s] 有界、reason=timeout waiting for runtime.hello、终态 Failed/Crashed、PID 清零）。原「requires real node subprocess environment」文案已清零。
 - 实跑：默认模式该包 ok（2.7s，所有 Skip 均为 AMITIA_JS_MAIN_CRASH_E2E 门控文案）；门控全量 61 PASS / 0 fail（15.3s）；转换用例 -count=3 稳定；gofmt/vet 干净。提交 90a3874d3；freeze 12596 项 --verify PASS。
 - 口径：javascript_main 不再有「永不执行的死用例」；invoke-timeout 场景由 crash_fallback_e2e_scenarios_test.go 承担，reload 在接口层无对应 API 故未编造。另观察到宿主机上存在一个先于本任务的孤儿 plugin-host 进程（PID 83937，Dec 10 启动），非本测试产生。
+```
+
+```text
+RSI 推进轮次（2026-12-11·十一，真实 Node 门控套件与残余口径再校正）
+- 用本机真实工件（AmitiaData/node/bin/node、AmitiaData/plugin-host）跑通三包环境门控用例：internal/extension/kernel、kernel/task_runtime、internal/system 共 30 PASS / 2 SKIP（两条 SKIP 为 macOS 无原生进程数/内存限制，属平台语义），含 TestCandidatePromotedActivationRealNodeHostExecutesThroughProviderRoute（候选晋升经 ProviderRoute 调真实实例）、TestTaskMaintenanceRealHTTPQueueSQLiteAndNode、Round25Cloud 主机/节点权限三项、TaskProcess 协议矩阵（错误协议/伪造握手/未确认结果/取消/失败退出保留等）。
+- 重要口径更正：p10_real_plugin_crash_fallback_test.go 的 TestP10RealNodePluginCrashReadFallbackToCoreAndWriteNoDoubleExec 无需环境变量即随默认套件运行且 PASS（读路径回退 Core、写路径不双执行）；原「隔离 data-root 全栈插件崩溃回退仍需完整 Core+Mesh 栈」的环境依赖判定作废。
+- 汇总审计：scripts/rsi/release-group-audit.mjs exit 0——G1..G7 steps=229/38/22/36/46/11/12，missing=0 failed=0 blockedGroups=0，unresolved=0 externalConditions=2 allApproved=true。
 ```
