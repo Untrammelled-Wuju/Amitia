@@ -3170,4 +3170,5 @@ RSI 推进轮次（2026-12-11·二，准入未接线收口）
   · 前端 LOADER 增加 pluginPageLifecycle.ts 合法消费者；PREVIEW 符号由字符串 stylePreview 收紧为导出符号（previewStyleCommand/diffStyleState/validateStyleCommand/StylePreviewError），删除已不存在的 stores/styleCommandApproval.ts，OperationApprovalDialog.vue 局部 ref 不再误报。
 - 测试同步：scripts/rsi/__tests__/m02-admission.test.mjs +196 行，按既有 TASK_FILTER/TASK_RANKING/DETAIL_BUDGET 模式补齐 13 族对账表、越界样例仍报错、获批点丢引用仍报错、descriptor 规范宿主豁免/非规范越界、detail consumer 豁免/泄漏、INTENT 注释误报、LOADER/PREVIEW 消费者一致性用例；断言强度未降低。
 - 验证：node 全量单测 4528 pass / 0 fail（exit 0）；m01-audit 重建且 --verify=true；m02-admission 重建 exit 0、--verify=true（files=299）。生产 Go 零改动。
+- 顶层门禁复跑：scripts/rsi/ci-gate.mjs exit 0，四步 CI-RSI-UNIT / ISOLATION-NEGATIVE / RELEASE-NEGATIVE / T-SERIES 全 PASSED，证据篡改自检 detected=true。
 ```
