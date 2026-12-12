@@ -109,6 +109,21 @@ func (s *SQLiteDeliveryStore) CreateIntent(intent DeliveryIntent) error {
 	return s.db.Create(&model).Error
 }
 
+func (s *SQLiteDeliveryStore) GetIntentByInteraction(interactionID string) (*DeliveryIntent, error) {
+	if strings.TrimSpace(interactionID) == "" {
+		return nil, nil
+	}
+	var model DeliveryIntentModel
+	err := s.db.Where("interaction_id = ?", interactionID).Order("created_at DESC, id DESC").Take(&model).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return modelToIntent(&model), nil
+}
+
 func (s *SQLiteDeliveryStore) GetIntent(id string) (*DeliveryIntent, error) {
 	var model DeliveryIntentModel
 	err := s.db.Where("id = ?", id).Take(&model).Error

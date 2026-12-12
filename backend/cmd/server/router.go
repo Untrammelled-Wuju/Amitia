@@ -63,6 +63,7 @@ import (
 	"github.com/u-ai/backend/internal/runtimeorchestrator"
 	"github.com/u-ai/backend/internal/runtimeprofile"
 	"github.com/u-ai/backend/internal/safety"
+	"github.com/u-ai/backend/internal/securityaudit"
 	"github.com/u-ai/backend/internal/spaceidentity"
 	"github.com/u-ai/backend/internal/sync"
 	"github.com/u-ai/backend/internal/system"
@@ -752,7 +753,16 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 		} else {
 			safety.RegisterSafetyRouter(apiGroup, ctx.DB)
 		}
-		delivery.RegisterSubmitRouter(apiGroup, services.DeliveryStore)
+		submitOpts := []delivery.SubmitRouterOption{
+			delivery.WithSubmitRateLimiter(delivery.NewSpaceChannelRateLimiter(delivery.DefaultSubmitRateLimit, delivery.DefaultSubmitRateWindow)),
+		}
+		if services.KernelContainer != nil && services.KernelContainer.ChannelResolver != nil {
+			submitOpts = append(submitOpts, delivery.WithChannelResolver(services.KernelContainer.ChannelResolver))
+		}
+		if ctx.DB != nil {
+			submitOpts = append(submitOpts, delivery.WithSubmitAuditSink(delivery.NewSecurityAuditSubmitSink(securityaudit.NewRepository(ctx.DB))))
+		}
+		delivery.RegisterSubmitRouter(apiGroup, services.DeliveryStore, submitOpts...)
 		extension.RegisterRouter(apiGroup, ctx, services.Extension)
 		extension.RegisterPublicUIModuleRouter(r.Group("/api/public/extensions"), services.Extension)
 		if services.Artifact != nil && services.Artifact.Handler != nil {

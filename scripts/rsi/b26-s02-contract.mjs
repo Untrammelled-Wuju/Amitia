@@ -22,7 +22,7 @@ export const PROBE_TAGS = 'rsi_b26'
 export const PROBE_RUN = 'TestB26ContractProbe'
 export const PROBE_FILE = 'zz_rsi_b26_contract_probe_test.go'
 
-export const EXPECTED_CATALOG_ENTRIES = 1
+export const EXPECTED_CATALOG_ENTRIES = 2
 export const CANDIDATE_SERVICES = ['channel.provider', 'channel.send', 'delivery.send', 'channel.inbound', 'channel.adapter']
 export const EXPECTED_NO_BUILTIN = 'no_builtin'
 export const EXPECTED_PROVIDER_UNAVAILABLE = 'channel provider registry unavailable'
@@ -38,9 +38,9 @@ export const SOURCE_GUARDS = [
     patterns: [
       'const CoreMemorySearchServiceID = "memory.search"',
       'func DefaultCoreDescriptorCatalog() (CoreDescriptorCatalog, error)',
-      'BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec()})'
+      'BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec(), CoreChatImportSpec()})'
     ],
-    why: '内置能力目录当前只有 memory.search 一项，B26 域没有任何 CoreCapabilitySpec 登记'
+    why: '内置能力目录为 memory.search 与 chat.import 两项，B26 域没有任何 CoreCapabilitySpec 登记'
   },
   {
     file: DESCRIPTOR_FILE,
