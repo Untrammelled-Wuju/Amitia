@@ -814,6 +814,21 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	if err := providerrouter.RegisterMemoryCoreServices(pluginServices); err != nil {
 		return nil, fmt.Errorf("kernel: register memory read-only core services: %w", err)
 	}
+	// B45：把 chat.import 的 Core 契约登记为服务图 offer，使 ProviderRouter 对该
+	// serviceId Routable=true；真实执行由 Builtin CapabilityProviderDefinition
+	// （HandlerName=chat.import）接管，插件 Provider 仍可按更高优先级覆盖。
+	coreDescriptorCatalog, err := plugincontract.DefaultCoreDescriptorCatalog()
+	if err != nil {
+		return nil, fmt.Errorf("kernel: build core descriptor catalog: %w", err)
+	}
+	for _, entry := range coreDescriptorCatalog.Entries {
+		if entry.ServiceID != plugincontract.CoreChatImportServiceID {
+			continue
+		}
+		if err := pluginServices.Replace(entry.ToCatalogModule()); err != nil {
+			return nil, fmt.Errorf("kernel: register chat import core service: %w", err)
+		}
+	}
 	pluginRoutes := plugincontract.NewContributionRouter(pluginAdapters)
 	adapterProviderHandler := adapterprovider.NewSupervisorHandler(pluginAdapters, pluginRoutes)
 	if err := trustedSupervisor.RegisterStdioProtocolHandler("adapter-provider", adapterProviderHandler); err != nil {
@@ -914,6 +929,9 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 
 	capabilityProviderRegistry := capability.NewProviderRegistry()
 	providerExecutionResolver := capability.NewProviderRuntimeExecutionResolver(&capability.ProviderRegistryExecutionLookup{Registry: capabilityProviderRegistry})
+	if err := registerChatImportCapabilityProvider(capabilityProviderRegistry); err != nil {
+		return nil, fmt.Errorf("kernel: register chat import capability provider: %w", err)
+	}
 
 	approvalBroker := execution.NewApprovalBroker()
 	approvalBroker.SetObservers(func(request execution.ApprovalRequest) error {
@@ -1810,6 +1828,9 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	})
 
 	builtinDispatcher := func(ctx context.Context, handlerName string, input json.RawMessage, invocation capability.ToolInvocationContext) (capability.BuiltinDispatchResult, error) {
+		if handlerName == ChatImportHandlerName {
+			return dispatchChatImportViaBridge(ctx, chatImportBridge, input)
+		}
 		if handler, ok := builtinHandlerRegistry.Resolve(handlerName, invocation.ExtensionID, invocation.ModuleID); ok {
 			result := handler.Execute(ctx, invocation, input)
 			if len(result.Structured) > 0 {
@@ -1885,7 +1906,7 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 		WorkflowCancel:    makeWorkflowCancelFunc(workflowExecutor),
 		BuiltinDispatcher: builtinDispatcher,
 		BuiltinHandlerVerifier: func(name string) bool {
-			return builtinHandlerRegistry.HasName(name) || tool.HasHandler(name) || agentAdminTools.CanHandle(name) || builtinUtilityTools.CanHandle(name)
+			return name == ChatImportHandlerName || builtinHandlerRegistry.HasName(name) || tool.HasHandler(name) || agentAdminTools.CanHandle(name) || builtinUtilityTools.CanHandle(name)
 		},
 		AndroidLinuxProvider:  b.androidLinuxProvider,
 		AndroidNativeProvider: b.androidNativeProvider,

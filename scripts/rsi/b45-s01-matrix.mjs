@@ -35,8 +35,8 @@ export const SOURCE_GUARDS = [
   },
   {
     file: SPEC_FILE,
-    patterns: ['const CoreMemorySearchServiceID = "memory.search"'],
-    why: '全仓 CoreCapabilitySpec 仅 memory.search，聊天导入与个人数据域声明为 NoBuiltin'
+    patterns: ['const CoreMemorySearchServiceID = "memory.search"', 'func CoreChatImportSpec() CoreCapabilitySpec {'],
+    why: 'CoreCapabilitySpec 现含 memory.search 与 chat.import，聊天导入已具备稳定内置身份'
   }
 ]
 
@@ -64,7 +64,7 @@ export const EVIDENCE_ROWS = [
   'devicemesh/business/chat_import.go 校对导入请求编号并将存档写入统筹会话域',
   '锚点文件内 0 条 Host API 路由注册与碰撞',
   '同名基名审计区分 chat/importbatch/repository.go 与其他域同名文件',
-  'builtinDeclaration=NoBuiltin：全仓 CoreCapabilitySpec 只有 memory.search，聊天导入域声明为 NoBuiltin'
+  'builtinDeclaration=Builtin：CoreCapabilitySpec 含 memory.search 与 chat.import，个人数据域仍 NoBuiltin'
 ]
 
 function walkGoFiles(directory, collected) {
@@ -217,7 +217,7 @@ export function evaluate({ root }) {
   return {
     coverage: {
       ...coverage,
-      builtinDeclaration: 'NoBuiltin',
+      builtinDeclaration: 'Builtin',
       scannedFiles: scan.scannedFiles.length,
       skipped: scan.skipped.length,
       routeRegistrations: routeRegistrations.length

@@ -26,6 +26,19 @@ func (p *testChatImportProvider) ExecuteChatImport(
 	return map[string]any{"operation": operation}, nil
 }
 
+func (p *testChatImportProvider) ExecuteRouted(
+	ctx context.Context,
+	request host_api.CallRequest,
+	operation string,
+	input json.RawMessage,
+) (*ChatImportRoutedOutput, error) {
+	output, err := p.ExecuteChatImport(ctx, request, operation, input)
+	if err != nil {
+		return nil, err
+	}
+	return &ChatImportRoutedOutput{Output: output, Metadata: map[string]any{"receiptState": "receipted", "receiptAttempt": 1}}, nil
+}
+
 func TestHostImportExecuteUsesBridge(t *testing.T) {
 	gateway := host_api.NewDefaultGateway()
 	gateway.SetPermissionChecker(host_api.PermissionCheckerFunc(func(context.Context, runtime_supervisor.RuntimeIdentity, []host_api.PermissionRequirement) error {
@@ -56,5 +69,15 @@ func TestHostImportExecuteUsesBridge(t *testing.T) {
 	}
 	if provider.operation != "parse" || string(provider.input) != `{"rawText":"甲：你好\n乙：你好"}` {
 		t.Fatalf("unexpected bridge dispatch: %q %s", provider.operation, provider.input)
+	}
+	var output map[string]any
+	if err := json.Unmarshal(result.Output, &output); err != nil {
+		t.Fatalf("output 不可解析：%v", err)
+	}
+	if output["operation"] != "parse" {
+		t.Fatalf("routed output=%+v", output)
+	}
+	if result.Metadata["receiptState"] != "receipted" || result.Metadata["receiptAttempt"] != 1 {
+		t.Fatalf("receipt metadata=%+v", result.Metadata)
 	}
 }

@@ -11,8 +11,9 @@ const (
 	regressionEmoteSnapshotSHA = "98b60bf1d46d271d51a3c33063c6d9b3414fd793b3b90ac39ffee7257390a74e"
 	regressionEmoteListingSHA  = "7016a5c2df81450409fed64e3bbe75c482a359fbc5c64571717e052d04d1af4b"
 	regressionEmoteAIContract  = "9d304e7b440103b58582b7cf620b2e6ef55ef103016a5131f2b27f2d23e71815"
-	regressionCoreSnapshotSHA  = "9c31d7f82468388fa11f352b73aacebe38878dbaea34af6af04142bda7e0abc6"
+	regressionCoreSnapshotSHA  = "f050ba20fba9870855398d60453b734b6e7c813222e1e5b5e63cd9dbf7224e86"
 	regressionCoreMemorySearch = "454b8e6b754e85ac1342a63064a283c174ddff20592709d5301ac81421f0be87"
+	regressionCoreChatImport   = "e3d34df9a5ee1c289692e87b26e802d984e04ab0f4b71c1719babcfec7d55c9a"
 )
 
 func digestBytes(body []byte) string {
@@ -74,15 +75,15 @@ func TestContractRegressionCoreCatalogSnapshotIsPinned(t *testing.T) {
 		t.Fatalf("build core catalog: %v", err)
 	}
 	catalog := core.ToCatalog()
-	if catalog.Len() != 1 {
-		t.Fatalf("core entries = %d, want 1", catalog.Len())
+	if catalog.Len() != 2 {
+		t.Fatalf("core entries = %d, want 2", catalog.Len())
 	}
 	snapshot, err := catalog.Snapshot()
 	if err != nil {
 		t.Fatalf("core snapshot: %v", err)
 	}
-	if len(snapshot) != 8006 {
-		t.Fatalf("core snapshot bytes = %d, want 8006", len(snapshot))
+	if len(snapshot) != 9498 {
+		t.Fatalf("core snapshot bytes = %d, want 9498", len(snapshot))
 	}
 	if digestBytes(snapshot) != regressionCoreSnapshotSHA {
 		t.Fatalf("core snapshot sha = %s, want %s", digestBytes(snapshot), regressionCoreSnapshotSHA)
@@ -100,6 +101,16 @@ func TestContractRegressionCoreCatalogSnapshotIsPinned(t *testing.T) {
 	}
 	if entry.ContractHash != regressionCoreMemorySearch {
 		t.Fatalf("memory.search contract hash = %s, want %s", entry.ContractHash, regressionCoreMemorySearch)
+	}
+	chatImport, found := catalog.FindByCapabilityID("builtin/core/chat.import")
+	if !found {
+		t.Fatal("builtin/core/chat.import missing from core catalog")
+	}
+	if chatImport.ServiceID != CoreChatImportServiceID || chatImport.ProviderID != "builtin.core/core/chat.import" {
+		t.Fatalf("chat.import identity = %+v", chatImport)
+	}
+	if chatImport.ContractHash != regressionCoreChatImport {
+		t.Fatalf("chat.import contract hash = %s, want %s", chatImport.ContractHash, regressionCoreChatImport)
 	}
 	if err := catalog.Validate(); err != nil {
 		t.Fatalf("validate core catalog: %v", err)

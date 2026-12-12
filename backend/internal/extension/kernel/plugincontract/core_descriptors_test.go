@@ -133,8 +133,8 @@ func TestDefaultCoreCatalogHasMemorySearch(t *testing.T) {
 	if catalog.ProviderModule.PluginID != CoreProviderPluginID || catalog.ProviderModule.ModuleID != CoreProviderModuleID {
 		t.Fatalf("provider module = %+v", catalog.ProviderModule)
 	}
-	if len(catalog.Entries) != 1 {
-		t.Fatalf("entries = %d, want 1", len(catalog.Entries))
+	if len(catalog.Entries) != 2 {
+		t.Fatalf("entries = %d, want 2", len(catalog.Entries))
 	}
 	entry, ok := catalog.Find(CoreMemorySearchServiceID)
 	if !ok {
@@ -304,8 +304,8 @@ func TestCoreSchemasAreContentAddressed(t *testing.T) {
 			t.Fatalf("%s media type = %q", item.name, item.ref.MediaType)
 		}
 	}
-	if len(catalog.Schemas) != 2 {
-		t.Fatalf("schema table entries = %d, want 2", len(catalog.Schemas))
+	if len(catalog.Schemas) != 4 {
+		t.Fatalf("schema table entries = %d, want 4", len(catalog.Schemas))
 	}
 	if _, err := catalog.Resolve(SchemaRef{MediaType: DefaultSchemaMediaType, Hash: strings.Repeat("a", 64)}); !errors.Is(err, ErrUnknownSchemaRef) {
 		t.Fatalf("unknown ref error = %v", err)
@@ -329,7 +329,7 @@ func TestCoreCatalogSnapshotIsDeterministicAndSchemaFree(t *testing.T) {
 	if err := json.Unmarshal(first, &decoded); err != nil {
 		t.Fatalf("decode snapshot: %v", err)
 	}
-	if len(decoded.Entries) != 1 || len(decoded.Schemas) != 2 {
+	if len(decoded.Entries) != 2 || len(decoded.Schemas) != 4 {
 		t.Fatalf("snapshot entries=%d schemas=%d", len(decoded.Entries), len(decoded.Schemas))
 	}
 	listing, err := json.Marshal(catalog.Listing())

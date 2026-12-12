@@ -10,6 +10,7 @@ import (
 	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
+	"github.com/u-ai/backend/internal/extension/kernel"
 	"github.com/u-ai/backend/internal/extension/kernel/host_api"
 	"github.com/u-ai/backend/internal/extension/kernel/scope"
 	"github.com/u-ai/backend/internal/runtimeprofile"
@@ -67,6 +68,20 @@ func (a chatImportHostAdapter) ExecuteChatImport(
 	default:
 		return nil, errors.New("不支持的聊天导入操作: " + operation)
 	}
+}
+
+// ExecuteRouted 参数与 ExecuteChatImport 对齐，但经 ProviderRouter.Dispatch
+// 派发 chat.import；真实执行仍由既有 handler/services 完成，不复制业务逻辑。
+func (a chatImportHostAdapter) ExecuteRouted(
+	ctx context.Context,
+	request host_api.CallRequest,
+	operation string,
+	input json.RawMessage,
+) (*kernel.ChatImportRoutedOutput, error) {
+	if a.services == nil || a.services.KernelContainer == nil || a.services.KernelContainer.ProviderRouter == nil {
+		return nil, errors.New("聊天导入服务未接通")
+	}
+	return kernel.DispatchChatImportRouted(ctx, a.services.KernelContainer.ProviderRouter, request, operation, input)
 }
 
 func (a chatImportHostAdapter) resolveActor(ctx context.Context, request host_api.CallRequest) (system.ImportActor, error) {

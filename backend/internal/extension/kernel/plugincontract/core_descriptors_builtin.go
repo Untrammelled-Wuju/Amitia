@@ -1,8 +1,27 @@
 package plugincontract
 
-import "github.com/u-ai/backend/internal/devicemesh/business"
+import (
+	"encoding/json"
+
+	"github.com/u-ai/backend/internal/devicemesh/business"
+)
 
 const CoreMemorySearchServiceID = "memory.search"
+const CoreChatImportServiceID = "chat.import"
+
+// CoreServicePriority 是 Core 占位 Provider 在共享服务图中的稳定优先级。
+const CoreServicePriority = 10
+
+type ChatImportCommand struct {
+	Operation string          `json:"operation"`
+	Input     json.RawMessage `json:"input,omitempty"`
+}
+
+type ChatImportResult struct {
+	Operation string         `json:"operation,omitempty"`
+	Output    map[string]any `json:"output,omitempty"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
+}
 
 func CoreMemorySearchSpec() CoreCapabilitySpec {
 	return CoreCapabilitySpec{
@@ -20,6 +39,22 @@ func CoreMemorySearchSpec() CoreCapabilitySpec {
 	}
 }
 
+func CoreChatImportSpec() CoreCapabilitySpec {
+	return CoreCapabilitySpec{
+		ServiceID: CoreChatImportServiceID,
+		Version:   CoreDescriptorVersion,
+		Summary:   "Parse, confirm and promote chat history import batches inside the device scope",
+		Tags:      []string{"conversation", "import", "write"},
+		Scopes:    []ServiceScope{ServiceScopeDevice},
+		Permissions: []DescriptorPermission{
+			{Capability: "conversation.import", Risk: "high"},
+		},
+		Placement: ServicePlacementDevice,
+		Input:     ChatImportCommand{},
+		Output:    ChatImportResult{},
+	}
+}
+
 func DefaultCoreDescriptorCatalog() (CoreDescriptorCatalog, error) {
-	return BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec()})
+	return BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec(), CoreChatImportSpec()})
 }

@@ -5012,9 +5012,17 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 				if len(input.Input) == 0 {
 					input.Input = json.RawMessage(`{}`)
 				}
-				return workspaceHostResult(deps.ChatImport.Execute(ctx, req, input.Operation, input.Input))
-			},
+			routed, err := deps.ChatImport.ExecuteRouted(ctx, req, input.Operation, input.Input)
+			if err != nil {
+				return workspaceHostResult(nil, err)
+			}
+			output, err := json.Marshal(routed.Output)
+			if err != nil {
+				return workspaceHostResult(nil, err)
+			}
+			return host_api.CallResult{Status: host_api.StatusSuccess, Output: output, Metadata: routed.Metadata}, nil
 		},
+	},
 		storageHostRoute(host_api.MethodStorageCleanup, deps.Storage),
 		storageHostRoute(host_api.MethodStorageBackup, deps.Storage),
 		storageHostRoute(host_api.MethodStorageRestore, deps.Storage),

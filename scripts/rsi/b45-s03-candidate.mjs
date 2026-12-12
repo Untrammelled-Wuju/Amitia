@@ -25,6 +25,7 @@ export const PROBE_RUN = 'TestB45CandidateProbe'
 export const PROBE_FILE = 'zz_rsi_b45_candidate_probe_test.go'
 
 export const DOMAIN_SERVICE_ID = 'chat.import'
+export const EXPECTED_DOMAIN_PROVIDER_ID = 'builtin.core/core/chat.import'
 export const EXPECTED_REQUIRED_PERMISSIONS = ['chat.import.commit', 'chat.import.stage']
 
 export const EXPECTED_GATES = [
@@ -100,6 +101,11 @@ export const SOURCE_GUARDS = [
     file: CHAT_IMPORT_FILE,
     patterns: ['return nil, errors.New("导入请求编号无效")'],
     why: '缺失请求编号的聊天导入请求必须原文拒绝'
+  },
+  {
+    file: SPEC_FILE,
+    patterns: ['func CoreChatImportSpec() CoreCapabilitySpec {', 'Capability: "conversation.import", Risk: "high"'],
+    why: 'chat.import 内置契约稳定存在，权限为 conversation.import/high'
   }
 ]
 
@@ -121,8 +127,8 @@ export const ABSENT_GUARDS = [
   },
   {
     file: SPEC_FILE,
-    patterns: ['"chat.import"', '"devicemesh.chat_import"'],
-    why: '聊天导入域没有内置 CoreCapabilitySpec，不得伪造官方默认身份'
+    patterns: ['"devicemesh.chat_import"'],
+    why: '个人数据域不得伪造官方默认身份；chat.import 已是稳定内置契约'
   }
 ]
 
@@ -133,7 +139,7 @@ export const EVIDENCE_ROWS = [
   'AdapterRegistry 对 trust=verified、version<=0、外部来源 3 类非合规范式全部拒绝且不自批准',
   'importbatch/repository.go 与 chat_import.go 原文保留已晋升不可删与请求编号无效错误',
   '合规候选只注册到隔离内存 AdapterRegistry（adapters=1 generation=1），未写入 Core 生产目录',
-  'DefaultCoreDescriptorCatalog 查 chat.import 为 absent，候选未污染 Core 描述符',
+  'DefaultCoreDescriptorCatalog 的 chat.import 契约稳定存在（ProviderID=builtin.core/core/chat.import），候选绑定不改变 Core 描述符',
   'Filter 与 AdapterRegistry 为纯内存校验，零写盘、零外部进程、零 sqlite 直连',
   'installedIntoProduction=false：候选与生产个人会话导入库完全隔离'
 ]
@@ -315,8 +321,8 @@ export function evaluate({ root }) {
   if (registryRow.adapters !== '1' || registryRow.generation !== '1' || registryRow.installedIntoProduction !== 'false') {
     problems.push('候选 AdapterRegistry 隔离计数异常')
   }
-  if (catalogRow.specPresent !== 'false' || catalogRow.providerId) {
-    problems.push(`${DOMAIN_SERVICE_ID} 在 Core 目录中出现了意外绑定`)
+  if (catalogRow.specPresent !== 'true' || catalogRow.providerId !== EXPECTED_DOMAIN_PROVIDER_ID) {
+    problems.push(`${DOMAIN_SERVICE_ID} 期望内置 ProviderID ${EXPECTED_DOMAIN_PROVIDER_ID}，实际 specPresent=${catalogRow.specPresent ?? '缺失'} providerId=${catalogRow.providerId ?? '缺失'}`)
   }
 
   const evidenceRows = [
@@ -331,7 +337,7 @@ export function evaluate({ root }) {
     { id: 'filter-gates', ok: filterRow.candidates === '1' && filterRow.rejected === String(EXPECTED_GATES.length) && EXPECTED_GATES.every((item) => gates[item.gate]?.detail === item.detail), detail: '四道绑定闸逐一拦截并原样携带 Detail' },
     { id: 'hash-gates', ok: hashRows.empty === EXPECTED_HASH_ERRORS.empty && hashRows.malformed === EXPECTED_HASH_ERRORS.malformed, detail: '契约哈希空/格式错误原文命中' },
     { id: 'adapter-gates', ok: Object.entries(EXPECTED_ADAPTER_ERRORS).every(([key, value]) => adapterRows[key] === value), detail: 'AdapterRegistry 三闸全部拒绝对不合规候选放行' },
-    { id: 'isolated-only', ok: registryRow.adapters === '1' && registryRow.installedIntoProduction === 'false' && catalogRow.specPresent === 'false', detail: '合规候选只在内存注册表登记且未进入 Core 生产' },
+    { id: 'isolated-only', ok: registryRow.adapters === '1' && registryRow.installedIntoProduction === 'false' && catalogRow.specPresent === 'true', detail: '合规候选只在内存注册表登记；chat.import 已是内置契约' },
     { id: 'source-guards', ok: !problems.some((item) => item.includes('缺少') && item.includes('.go')), detail: `${SOURCE_GUARDS.length} 组锚点守卫全部命中` },
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` }
   ]

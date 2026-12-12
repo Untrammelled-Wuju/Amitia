@@ -25,10 +25,11 @@ export const PROBE_FILE = 'zz_rsi_b45_nobuiltin_probe_test.go'
 
 export const DOMAIN_SERVICE_ID = 'chat.import'
 export const SECONDARY_SERVICE_ID = 'devicemesh.chat_import'
-export const EXPECTED_CATALOG_COUNT = '1'
-export const EXPECTED_CATALOG_SERVICES = 'memory.search'
-export const EXPECTED_SPEC_COUNT = 1
-export const EXPECTED_CATALOG_LITERAL = 'BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec()})'
+export const EXPECTED_CATALOG_COUNT = '2'
+export const EXPECTED_CATALOG_SERVICES = 'chat.import,memory.search'
+export const EXPECTED_SPEC_COUNT = 2
+export const EXPECTED_CATALOG_LITERAL = 'BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec(), CoreChatImportSpec()})'
+export const EXPECTED_DOMAIN_PROVIDER_ID = 'builtin.core/core/chat.import'
 export const EXPECTED_NOBUILTIN_REASON = 'no_builtin'
 export const EXPECTED_DISPATCH_STATUS = 'failed'
 export const EXPECTED_DISPATCH_CODE = 'not_available'
@@ -42,10 +43,11 @@ export const SOURCE_GUARDS = [
     file: SPEC_FILE,
     patterns: [
       'const CoreMemorySearchServiceID = "memory.search"',
+      'func CoreChatImportSpec() CoreCapabilitySpec {',
       'func DefaultCoreDescriptorCatalog() (CoreDescriptorCatalog, error) {',
-      'return BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec()})'
+      'return BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec(), CoreChatImportSpec()})'
     ],
-    why: '全仓唯一 CoreCapabilitySpec 是 memory.search，聊天导入域没有可伪造的 spec 位置'
+    why: 'CoreCapabilitySpec 现含 memory.search 与 chat.import 两条，chat.import 的契约字段必须稳定可查'
   },
   {
     file: DESCRIPTOR_FILE,
@@ -89,8 +91,8 @@ export const SOURCE_GUARDS = [
 export const ABSENT_GUARDS = [
   {
     file: SPEC_FILE,
-    patterns: ['"chat.import"', '"devicemesh.chat_import"', 'CoreChatImportSpec'],
-    why: '聊天导入与个人数据域没有 CoreCapabilitySpec，不得伪造内置'
+    patterns: ['"devicemesh.chat_import"'],
+    why: '个人数据域不得伪造 CoreCapabilitySpec；chat.import 已是稳定内置契约'
   },
   {
     file: DESCRIPTOR_FILE,
@@ -105,15 +107,15 @@ export const ABSENT_GUARDS = [
 ]
 
 export const EVIDENCE_ROWS = [
-  '全仓 CoreCapabilitySpec 实测只有 memory.search 一条，聊天导入与个人数据域声明为 NoBuiltin',
-  'DefaultCoreDescriptorCatalog 只装载 CoreMemorySearchSpec，目录条目数必须为 1',
-  '目录按 ServiceID 查 chat.import 与 devicemesh.chat_import 均返回不存在',
-  'coreadapter 目录只有 memory.search 适配器，没有聊天导入适配器',
+  'CoreCapabilitySpec 实测含 memory.search 与 chat.import 两条，默认目录条目数为 2',
+  'DefaultCoreDescriptorCatalog 同时装载 memory.search 与 chat.import，按 ServiceID 可查',
+  'chat.import 解析出 ProviderID=builtin.core/core/chat.import；devicemesh.chat_import 仍无内置描述符',
+  'coreadapter 目录只有 memory.search 适配器，聊天导入由 Builtin CapabilityProvider(HandlerName=chat.import) 接管',
   '空图派发 chat.import 与 devicemesh.chat_import 均返回 reason=no_builtin 且命中 ErrNoBuiltin',
   '空图派发未触发 panic，失败以错误值返回',
   '空图派发下 invoker 调用次数为 0，未向个人会话库写入任何导入批次或消息',
-  '服务优先派发器把 chat.import 无内置翻译为 not_available / availability',
-  '路由可用性把聊天导入无内置标为 NO_BUILTIN 并置 fallbackBlocked',
+  '服务优先派发器把 chat.import 无候选翻译为 not_available / availability',
+  '路由可用性把无候选标为 NO_BUILTIN 并置 fallbackBlocked',
   '路由可用性把有实现但探活失败标为 UNAVAILABLE，与无内置分档'
 ]
 
@@ -320,7 +322,8 @@ export function specSource(root) {
   return {
     specFunctions: (text.match(/\) CoreCapabilitySpec \{/g) ?? []).length,
     catalogWiring: text.includes(EXPECTED_CATALOG_LITERAL),
-    domainTokens: (text.match(/"(chat\.import|devicemesh\.chat_import)"/g) ?? []).length
+    builtinTokens: (text.match(/"chat\.import"/g) ?? []).length,
+    meshTokens: (text.match(/"devicemesh\.chat_import"/g) ?? []).length
   }
 }
 
@@ -344,10 +347,12 @@ export function evaluate({ root }) {
 
   if (catalogRow.count !== EXPECTED_CATALOG_COUNT) problems.push(`目录条目数期望 ${EXPECTED_CATALOG_COUNT}，实际 ${catalogRow.count ?? '缺失'}`)
   if (catalogRow.services !== EXPECTED_CATALOG_SERVICES) problems.push(`目录 ServiceID 期望 ${EXPECTED_CATALOG_SERVICES}，实际 ${catalogRow.services ?? '缺失'}`)
-  if (catalogRow.domainSpecPresent !== 'false' || catalogRow.meshSpecPresent !== 'false') {
-    problems.push(`${DOMAIN_SERVICE_ID}/${SECONDARY_SERVICE_ID} 在目录中出现了内置描述符`)
+  if (catalogRow.domainSpecPresent !== 'true' || catalogRow.meshSpecPresent !== 'false') {
+    problems.push(`${DOMAIN_SERVICE_ID} 必须存在内置描述符，${SECONDARY_SERVICE_ID} 必须保持无描述符`)
   }
-  if (catalogRow.domainProviderId) problems.push(`${DOMAIN_SERVICE_ID} 解析出了 ProviderID ${catalogRow.domainProviderId}`)
+  if (catalogRow.domainProviderId !== EXPECTED_DOMAIN_PROVIDER_ID) {
+    problems.push(`${DOMAIN_SERVICE_ID} ProviderID 期望 ${EXPECTED_DOMAIN_PROVIDER_ID}，实际 ${catalogRow.domainProviderId ?? '缺失'}`)
+  }
 
   if (noBuiltinRow.reason !== EXPECTED_NOBUILTIN_REASON || noBuiltinRow.meshReason !== EXPECTED_NOBUILTIN_REASON) {
     problems.push(`无内置派发原因期望 ${EXPECTED_NOBUILTIN_REASON}`)
@@ -372,7 +377,8 @@ export function evaluate({ root }) {
   const spec = specSource(root)
   if (spec.specFunctions !== EXPECTED_SPEC_COUNT) problems.push(`CoreCapabilitySpec 声明数量期望 ${EXPECTED_SPEC_COUNT}`)
   if (!spec.catalogWiring) problems.push(`${SPEC_FILE} 目录装载语句已变更`)
-  if (spec.domainTokens !== 0) problems.push(`${SPEC_FILE} 出现 ${spec.domainTokens} 处聊天导入 token`)
+  if (spec.builtinTokens === 0) problems.push(`${SPEC_FILE} 缺少 chat.import 内置 token`)
+  if (spec.meshTokens !== 0) problems.push(`${SPEC_FILE} 出现 ${spec.meshTokens} 处个人数据域 token`)
   const adapters = adapterFiles(root)
   if (!adapters.exists || adapters.files.join(',') !== EXPECTED_ADAPTER_FILES) {
     problems.push(`适配器目录期望只有 ${EXPECTED_ADAPTER_FILES}，实际 ${adapters.files.join(',') || '空'}`)
@@ -380,15 +386,14 @@ export function evaluate({ root }) {
 
   const evidenceRows = [
     ...EVIDENCE_ROWS,
-    `实时解析 count=${catalogRow.count} services=${catalogRow.services} domainSpecPresent=${catalogRow.domainSpecPresent} meshSpecPresent=${catalogRow.meshSpecPresent}`,
-    `实时解析 nobuiltin reason=${noBuiltinRow.reason} meshReason=${noBuiltinRow.meshReason} sentinel=${noBuiltinRow.sentinel} invokerCalls=${noBuiltinRow.invokerCalls} panicked=${noBuiltinRow.panicked}`,
+    `实时解析 count=${catalogRow.count} services=${catalogRow.services} domainSpecPresent=${catalogRow.domainSpecPresent} meshSpecPresent=${catalogRow.meshSpecPresent}`,    `实时解析 nobuiltin reason=${noBuiltinRow.reason} meshReason=${noBuiltinRow.meshReason} sentinel=${noBuiltinRow.sentinel} invokerCalls=${noBuiltinRow.invokerCalls} panicked=${noBuiltinRow.panicked}`,
     `实时解析 dispatch status=${dispatchRow.status} code=${dispatchRow.code} category=${dispatchRow.category} retryable=${dispatchRow.retryable}`,
     `实时解析 route NO_BUILTIN=${coreRouteRow.class} fallbackBlocked=${coreRouteRow.fallbackBlocked}；route UNAVAILABLE=${downRouteRow.class}`,
-    `静态统计 CoreCapabilitySpec=${spec.specFunctions} 域内 token=${spec.domainTokens} coreadapter 文件=${adapters.files.map((name) => basename(name)).join(',')}`
+    `静态统计 CoreCapabilitySpec=${spec.specFunctions} chat.import token=${spec.builtinTokens} 个人数据域 token=${spec.meshTokens} coreadapter 文件=${adapters.files.map((name) => basename(name)).join(',')}`
   ]
   const checks = [
-    { id: 'no-domain-spec', ok: catalogRow.domainSpecPresent === 'false' && catalogRow.meshSpecPresent === 'false' && catalogRow.count === EXPECTED_CATALOG_COUNT && catalogRow.services === EXPECTED_CATALOG_SERVICES, detail: `目录 ${catalogRow.count} 条（${catalogRow.services}），聊天导入域无描述符` },
-    { id: 'no-faked-builtin', ok: spec.specFunctions === EXPECTED_SPEC_COUNT && spec.catalogWiring && spec.domainTokens === 0, detail: `CoreCapabilitySpec 声明 ${spec.specFunctions} 条、域内 token ${spec.domainTokens} 处` },
+    { id: 'builtin-spec-present', ok: catalogRow.domainSpecPresent === 'true' && catalogRow.meshSpecPresent === 'false' && catalogRow.count === EXPECTED_CATALOG_COUNT && catalogRow.services === EXPECTED_CATALOG_SERVICES, detail: `目录 ${catalogRow.count} 条（${catalogRow.services}），chat.import 内置、个人数据域无描述符` },
+    { id: 'no-faked-builtin', ok: spec.specFunctions === EXPECTED_SPEC_COUNT && spec.catalogWiring && spec.builtinTokens > 0 && spec.meshTokens === 0, detail: `CoreCapabilitySpec 声明 ${spec.specFunctions} 条、chat.import token ${spec.builtinTokens} 处` },
     { id: 'adapter-isolation', ok: adapters.files.join(',') === EXPECTED_ADAPTER_FILES, detail: `coreadapter 文件=${adapters.files.join(',')}` },
     { id: 'no-builtin-sentinel', ok: noBuiltinRow.reason === EXPECTED_NOBUILTIN_REASON && noBuiltinRow.meshReason === EXPECTED_NOBUILTIN_REASON && noBuiltinRow.sentinel === 'true' && noBuiltinRow.meshSentinel === 'true', detail: `reason=${noBuiltinRow.reason}/${noBuiltinRow.meshReason} sentinel=${noBuiltinRow.sentinel}` },
     { id: 'no-panic', ok: noBuiltinRow.panicked === 'false', detail: '无内置以错误值返回，未触发 panic' },
@@ -405,7 +410,8 @@ export function evaluate({ root }) {
       services: Number(catalogRow.count ?? 0),
       domainSpec: 0,
       specDeclarations: spec.specFunctions,
-      domainTokens: spec.domainTokens,
+      domainTokens: spec.builtinTokens,
+      meshTokens: spec.meshTokens,
       adapters: adapters.files.length,
       dispatchCode: dispatchRow.code ?? '',
       routeClasses: 2
