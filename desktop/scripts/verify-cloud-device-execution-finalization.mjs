@@ -31,14 +31,9 @@ const [
   mobileContinuity,
   ownedContinuityRuntime,
   ownedContinuityAdapters,
-  emotionOwner,
-  emotionSnapshot,
-  ownedChatEffects,
-  frontendPsyche,
-  mobilePsyche,
+  roleStateProvider,
+  roleStatePlugin,
   mobileFeedback,
-  desktopMoodSettings,
-  mobileMoodSettings,
   extensionApi,
   gameCenterView,
   runtimeCapabilityTests,
@@ -63,14 +58,9 @@ const [
   read("mobile_app/lib/core/services/continuity_service.dart"),
   read("backend/cmd/server/owned_continuity_runtime.go"),
   read("backend/cmd/server/owned_continuity_kernel_adapters.go"),
-  read("backend/internal/devicemesh/business/emotion.go"),
-  read("backend/cmd/server/owned_emotion_snapshot.go"),
-  read("backend/cmd/server/mesh_owned_chat_effects.go"),
-  read("front/src/views/character/CharacterPsycheView.vue"),
-  read("mobile_app/lib/core/services/character_detail_service.dart"),
+  read("backend/cmd/server/owned_role_state.go"),
+  read("plugins-code/psyche/src/runtime/index.mjs"),
   read("mobile_app/lib/core/services/feedback_service.dart"),
-  read("front/src/views/settings/AdvancedSystemView.vue"),
-  read("mobile_app/lib/features/settings/presentation/pages/advanced_system_page.dart"),
   read("front/src/views/extensions/api.ts"),
   read("front/src/views/game-center/GameCenterView.vue"),
   read("backend/cmd/server/router_runtime_capabilities_test.go"),
@@ -101,16 +91,12 @@ assert(
   "continuity must use the Owner ledger only and retain chat resolution/observation and runtime wake semantics",
 );
 assert(
-  emotionOwner.includes('EmotionSnapshotKind = "emotion"') &&
-    emotionSnapshot.includes("ownedMoodDetectionSettings") &&
-    ownedChatEffects.includes("business.EmotionSnapshotKind") &&
-    frontendPsyche.includes('mesh.data("emotion"') &&
-    mobilePsyche.includes("emotionHistory(") &&
-    desktopMoodSettings.includes("/api/config/mood-detection") &&
-    mobileMoodSettings.includes("/api/config/mood-detection") &&
+  roleStateProvider.includes("chat.role.state") &&
+    roleStatePlugin.includes("host.character.list") &&
+    roleStatePlugin.includes("host.state.cas") &&
     !serverRouter.includes("mood.RegisterMoodRouter") &&
     !mobileFeedback.includes("/api/moods"),
-  "emotion history must use Owner snapshots, honor detection settings, and be connected to both clients",
+  "role state must use an independent extension with scoped role selection",
 );
 
 assert(

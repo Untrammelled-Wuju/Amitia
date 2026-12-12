@@ -1205,11 +1205,6 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
         icon: Icons.record_voice_over_outlined,
         route: AppRoutes.characterVoice(widget.characterId),
       ),
-      _ManageEntry(
-        title: '心理状态',
-        icon: Icons.psychology_outlined,
-        route: AppRoutes.characterPsyche(widget.characterId),
-      ),
     ];
 
     return AmitiaCard(

@@ -15,15 +15,11 @@
 3. 边界规范化：插件状态统一使用驼峰 DTO，读取历史持久化数据时兼容下划线字段，避免接口成功而业务字段丢失。
 4. 生命周期受控：插件包经过 preview、confirm、install/uninstall、final gate 和 generation 指针切换，禁止直接写安装目录。
 5. 平台资产隔离：Windows 使用 `node.exe.zip`，macOS/Linux 使用 `node.zip`，macOS/Linux 二进制路径为 `node/bin/node`。
-6. 权限与归属一致：心理状态等角色数据同时纳入手机端和电脑端的角色归属路由，避免客户端绕过 Core 协调策略。
 7. 生产验收：真实启动 Electron、Core、Qdrant、SurrealDB 和插件运行时，通过真实 UI Session 执行跨会话读写、失败路径和清理复核。
 
 ## 修复内容
 
 - 手机端删除 `CompanionService`、`CompanionStateDto` 和 `/characters/:id/debug` 调试页。
-- 心理状态读取迁入 `CharacterDetailService`，继续使用正式 `/api/psyche/snapshot`。
-- `/api/psyche` 纳入角色归属路由，云模式下根据当前 Core 协调策略选择设备 Agent 或业务 Core。
-- 电脑端同步采用相同的心理状态归属判断。
 - Lifestyle 插件删除没有执行链支撑的 `delayedReplyEnabled` 配置，避免把未实现能力展示为可用功能。
 - Lifestyle 插件清单删除不存在的“旧数据迁移”声明。
 - Lifestyle 插件包默认输出调整到根目录 `plugin/lifestyle`，与项目插件产物目录规则一致。

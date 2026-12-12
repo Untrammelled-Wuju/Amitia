@@ -6,7 +6,6 @@ import (
 	"context"
 	"github.com/gin-gonic/gin"
 	"github.com/u-ai/backend/pkg/util"
-	"net/http"
 )
 
 func (h *Handler) AppConfig(c *gin.Context) { util.SuccessResponse(c, h.service.AppConfig()) }
@@ -22,22 +21,8 @@ func (h *Handler) UpdateConfig(c *gin.Context) {
 
 func (h *Handler) ConfigSettings(c *gin.Context) { util.SuccessResponse(c, h.service.ConfigSettings()) }
 
-func (h *Handler) MoodDetectionConfig(c *gin.Context) {
-	if c.Request.Method == http.MethodPut {
-		var body map[string]interface{}
-		if err := c.ShouldBindJSON(&body); err != nil {
-			util.ErrorResponse(c, http.StatusBadRequest, err.Error(), err.Error())
-			return
-		}
-		h.updateScopedAppConfig(c, "mood", body)
-		return
-	}
-	util.SuccessResponse(c, h.service.MoodDetectionConfig())
-}
-
 type scopedAppConfigurationService interface {
 	UpdateAppConfigContext(context.Context, map[string]interface{}) (map[string]interface{}, error)
-	UpdateMoodDetectionConfigContext(context.Context, map[string]interface{}) (map[string]interface{}, error)
 	UpdateThemeContext(context.Context, map[string]interface{}) (map[string]interface{}, error)
 }
 
@@ -52,8 +37,6 @@ func (h *Handler) updateScopedAppConfig(c *gin.Context, operation string, body m
 	switch operation {
 	case "config":
 		result, err = svc.UpdateAppConfigContext(c.Request.Context(), body)
-	case "mood":
-		result, err = svc.UpdateMoodDetectionConfigContext(c.Request.Context(), body)
 	case "theme":
 		result, err = svc.UpdateThemeContext(c.Request.Context(), body)
 	default:

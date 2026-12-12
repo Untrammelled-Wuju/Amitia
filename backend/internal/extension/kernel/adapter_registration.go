@@ -314,7 +314,10 @@ func makeJSCallFunc(factory *javascript_main.RuntimeFactory, supervisor runtime_
 		}
 
 		host, err := factory.GetByExtensionModule(extensionID, moduleID)
-		if err != nil || host == nil {
+		if err != nil {
+			return nil, fmt.Errorf("javascript runtime instance not found for %s/%s (no cross-extension search): %w", extensionID, moduleID, err)
+		}
+		if host == nil {
 			return nil, fmt.Errorf("javascript runtime instance not found for %s/%s (no cross-extension search)", extensionID, moduleID)
 		}
 		var inputValue any

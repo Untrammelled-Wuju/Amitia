@@ -71,10 +71,13 @@ func (r *meshOwnedToolRuntime) BeginOwnedTurn(ctx context.Context, inference bus
 	if r.services.ChatRuntime != nil {
 		ingress, _ := business.IngressFromContext(ctx)
 		request := &interaction.ProcessRequest{SpaceID: inference.Scope.SpaceID, CharacterID: inference.Scope.RoleID, ConversationID: inference.ConversationID, RequestID: native.RequestID, Message: inference.Message, Source: native.Source, Channel: native.Channel, IsInternal: ingress.IsInternal, DeviceTimezone: ingress.DeviceTimezone}
-		var prepareErr error
-		ctx, prepareErr = interaction.WithOwnedContext(ctx, inference.Scope, inference.Snapshot, inference.ConversationID, native.Channel)
+		snapshot, prepareErr := r.roleStateSnapshot(ctx, inference)
+		if prepareErr == nil {
+			ctx, prepareErr = interaction.WithOwnedContext(ctx, inference.Scope, snapshot, inference.ConversationID, native.Channel)
+		}
 		if prepareErr != nil {
-			return ctx, nil, prepareErr
+			_, failErr := r.services.WorkbenchTaskTracker.Fail(ctx, parent.ID, parent.StatusVersion, "owned_context_failed", prepareErr.Error())
+			return ctx, nil, errors.Join(prepareErr, failErr)
 		}
 		ctx, _, finishRuntime, prepareErr = r.services.ChatRuntime.PrepareOwnedRuntime(ctx, parent, request)
 		if prepareErr != nil {

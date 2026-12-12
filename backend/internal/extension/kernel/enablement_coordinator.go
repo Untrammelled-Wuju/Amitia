@@ -133,7 +133,7 @@ func (s *pluginRuntimeSpawner) Spawn(ctx context.Context, metadata enablement.Me
 		if result.Error != nil {
 			return nil, runtime_supervisor.ClassifyReconcileError(result)
 		}
-		if result.InstanceID == "" {
+		if result.InstanceID == "" || result.Actual != runtime_supervisor.ActualReady {
 			return nil, runtime_supervisor.NewRuntimeError(
 				runtime_supervisor.CodeRuntimeReconcileFailed,
 				fmt.Sprintf("extension=%s module=%s actual=%s", metadata.ID, mod.ID, result.Actual),
@@ -297,7 +297,7 @@ func (c *PluginActivationCoordinator) syncMetadata(ctx context.Context, pluginID
 		return fmt.Errorf("kernel: plugin activation metadata %s: install batch: %w", pluginID, err)
 	}
 	if inst.EnablementState == domain.EnablementEnabled {
-		if err := c.installer.Enable(ctx, pluginID, 1); err != nil {
+		if err := c.installer.EnsureEnabled(ctx, pluginID); err != nil {
 			return fmt.Errorf("kernel: plugin activation metadata %s: enable: %w", pluginID, err)
 		}
 	}
@@ -337,14 +337,8 @@ func (c *PluginActivationCoordinator) SetEnabled(ctx context.Context, pluginID s
 	if err := c.syncMetadata(ctx, pluginID); err != nil {
 		return err
 	}
-	state, known := c.installer.State(pluginID)
-	if !known {
-		return fmt.Errorf("kernel: plugin activation metadata %s vanished", pluginID)
-	}
-	if state == enablement.LifecycleInstalled {
-		if err := c.installer.Enable(ctx, pluginID, 1); err != nil {
-			return fmt.Errorf("kernel: plugin activation enable %s: %w", pluginID, err)
-		}
+	if err := c.installer.EnsureEnabled(ctx, pluginID); err != nil {
+		return fmt.Errorf("kernel: plugin activation enable %s: %w", pluginID, err)
 	}
 	return nil
 }

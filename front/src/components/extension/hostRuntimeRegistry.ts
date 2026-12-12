@@ -2,7 +2,6 @@ import { defineAsyncComponent, type Component } from "vue";
 
 const registry = new Map<string, Component>();
 
-export const HOST_RUNTIME_CHARACTER_PSYCHE = "host.character.psyche";
 export const HOST_RUNTIME_CHARACTER_DETAIL = "host.character.detail";
 export const HOST_RUNTIME_CHARACTER_TEAMS = "host.character.teams";
 export const HOST_RUNTIME_CHARACTER_WORLDBOOK = "host.character.worldbook";
@@ -45,10 +44,6 @@ export function resolveHostRuntimeComponent(runtimeId: string): Component | null
   return registry.get(key) ?? null;
 }
 
-registerHostRuntimeComponent(
-  HOST_RUNTIME_CHARACTER_PSYCHE,
-  defineAsyncComponent(() => import("@/views/character/CharacterPsycheView.vue")),
-);
 registerHostRuntimeComponent(
   HOST_RUNTIME_CHARACTER_DETAIL,
   defineAsyncComponent(() => import("@/views/character/CharacterView.vue")),

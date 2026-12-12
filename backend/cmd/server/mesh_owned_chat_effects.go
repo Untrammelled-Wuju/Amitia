@@ -3,16 +3,11 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"time"
 
-	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
-	"github.com/u-ai/backend/internal/interaction"
 	"github.com/u-ai/backend/internal/temporal"
 	"strings"
 )
@@ -125,7 +120,6 @@ func (p *meshLocalDataPort) commitOwnedChatEffectsLocked(ctx context.Context, sc
 		RequestID      string `json:"requestId"`
 		ConversationID string `json:"conversationId"`
 		Role           string `json:"role"`
-		CreatedAt      string `json:"createdAt"`
 	}
 	if err := json.Unmarshal(userResource.Body, &current); err != nil {
 		return err
@@ -133,81 +127,10 @@ func (p *meshLocalDataPort) commitOwnedChatEffectsLocked(ctx context.Context, sc
 	if (request.GroupRoundID == "" && current.RequestID != request.RequestID) || current.ConversationID != request.ConversationID || current.Role != "user" {
 		return fmt.Errorf("user identity: %w", coordination.ErrWrongOwner)
 	}
-	currentAt, err := time.Parse(time.RFC3339Nano, current.CreatedAt)
-	if err != nil {
-		return err
-	}
 	if !request.IsInternal && p.services.RelTimeCoordinator != nil {
 		proactive := strings.Contains(strings.ToLower(request.Source), "proactive") || strings.Contains(strings.ToLower(request.Source), "active_message")
 		if err := p.services.RelTimeCoordinator.ForOwner(p.ownerID).FinishRequest(ctx, temporal.RelationshipOwnerSpace(p.ownerID, p.ownerID), scope.RoleID, request.RequestID, current.Content, false, proactive); err != nil {
 			return err
-		}
-	}
-	var previousBody []byte
-	err = p.services.KernelContainer.DeviceRegistry.Database().QueryRowContext(ctx, `SELECT body FROM kernel_device_owned_resources WHERE owner_id=? AND role_id=? AND kind='message' AND deleted=0 AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.role')='user' AND json_extract(body,'$.createdAt')<? ORDER BY json_extract(body,'$.createdAt') DESC LIMIT 1`, p.ownerID, coordination.StorageRole(scope, "message"), request.ConversationID, current.CreatedAt).Scan(&previousBody)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	var previous time.Time
-	if len(previousBody) > 0 {
-		var message struct {
-			CreatedAt string `json:"createdAt"`
-		}
-		if err := json.Unmarshal(previousBody, &message); err != nil {
-			return err
-		}
-		previous, err = time.Parse(time.RFC3339Nano, message.CreatedAt)
-		if err != nil {
-			return err
-		}
-	}
-	moodReceipt, err := p.store.Get(ctx, "checkpoint", receiptID+"/mood")
-	if err != nil {
-		return err
-	}
-	if moodReceipt != nil {
-		var saved struct {
-			Hash string `json:"hash"`
-		}
-		if moodReceipt.Deleted || moodReceipt.RoleID != scope.RoleID || json.Unmarshal(moodReceipt.Body, &saved) != nil || saved.Hash != fingerprint {
-			return coordination.ErrRequestConflict
-		}
-	} else if p.services.Chat != nil {
-		psycheResource, err := p.ownedMoodPsycheResource(ctx, scope)
-		if err != nil {
-			return err
-		}
-		if psycheResource != nil && psycheResource.Deleted {
-			psycheResource = nil
-		}
-		if psycheResource != nil && psycheResource.RoleID != scope.RoleID {
-			return coordination.ErrWrongOwner
-		}
-		if psycheResource != nil {
-			var currentPsyche interaction.PsycheState
-			if err := json.Unmarshal(psycheResource.Body, &currentPsyche); err != nil {
-				return err
-			}
-			enabled, threshold, err := ownedMoodDetectionSettings(ctx, p.services.DB)
-			if err != nil {
-				return err
-			}
-			encoded, err := json.Marshal(map[string]any{"hash": fingerprint})
-			if err != nil {
-				return err
-			}
-			phaseScope := scope
-			phaseScope.RequestID += "|effects-mood"
-			mutations := []coordination.Mutation{{Kind: "checkpoint", ID: receiptID + "/mood", RoleID: scope.RoleID, Body: encoded}}
-			if enabled {
-				snapshot := buildOwnedEmotionSnapshot(scope, request, previous, currentAt, currentPsyche, threshold)
-				if snapshot.Confidence >= threshold {
-					mutations = append(mutations, coordination.Mutation{Kind: business.EmotionSnapshotKind, ID: snapshot.ID, RoleID: scope.RoleID, Body: ownedEmotionSnapshotBody(snapshot)})
-				}
-			}
-			if _, err := p.store.Apply(ctx, coordination.Commit{Scope: phaseScope, Mutations: mutations}); err != nil {
-				return err
-			}
 		}
 	}
 	encoded, err := json.Marshal(map[string]any{"hash": fingerprint})
@@ -218,8 +141,4 @@ func (p *meshLocalDataPort) commitOwnedChatEffectsLocked(ctx context.Context, sc
 	receiptScope.RequestID += "|effects"
 	_, err = p.store.Apply(ctx, coordination.Commit{Scope: receiptScope, Mutations: []coordination.Mutation{{Kind: "checkpoint", ID: receiptID, RoleID: scope.RoleID, Body: encoded}}})
 	return err
-}
-
-func (p *meshLocalDataPort) ownedMoodPsycheResource(ctx context.Context, scope coordination.ExecutionScope) (*coordination.Resource, error) {
-	return p.store.Get(ctx, coordination.RuntimeStateKindPsyche, coordination.RoleRuntimeStateID(coordination.RuntimeStateKindPsyche, scope.RoleID))
 }

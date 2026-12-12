@@ -10,20 +10,6 @@ import (
 	amitialog "log"
 )
 
-type RuntimePsycheState struct {
-	Valence       float64            `json:"valence"`
-	Dominance     float64            `json:"dominance"`
-	Arousal       float64            `json:"arousal"`
-	MoodValence   float64            `json:"moodValence"`
-	MoodArousal   float64            `json:"moodArousal"`
-	Stress        float64            `json:"stress"`
-	Fatigue       float64            `json:"fatigue"`
-	MoodPressure  float64            `json:"moodPressure"`
-	SocialLoad    float64            `json:"socialLoad"`
-	RecoveryHours float64            `json:"recoveryHours"`
-	Needs         map[string]float64 `json:"needs,omitempty"`
-}
-
 type RuntimeRelationshipState struct {
 	Trust            float64 `json:"trust"`
 	Familiarity      float64 `json:"familiarity"`
@@ -44,11 +30,9 @@ type RuntimeStateView struct {
 	OwnerID              string                      `json:"ownerId"`
 	RoleID               string                      `json:"roleId"`
 	Execution            coordination.ExecutionScope `json:"executionScope"`
-	Psyche               RuntimePsycheState          `json:"psyche"`
 	Relationship         RuntimeRelationshipState    `json:"relationship"`
 	Needs                []RuntimeNeedItem           `json:"needs"`
 	Beliefs              []map[string]any            `json:"beliefs"`
-	PsycheRevision       int64                       `json:"psycheRevision"`
 	RelationshipRevision int64                       `json:"relationshipRevision"`
 	NeedsRevision        int64                       `json:"needsRevision"`
 	UpdatedAt            string                      `json:"updatedAt"`
@@ -60,10 +44,6 @@ type RuntimeStateEffect struct {
 	PsycheDelta       float64            `json:"psycheDelta"`
 	RelationshipDelta float64            `json:"relationshipDelta"`
 	Severity          float64            `json:"severity"`
-}
-
-func defaultRuntimePsycheState() RuntimePsycheState {
-	return RuntimePsycheState{Valence: 0.5, Dominance: 0.5, Arousal: 0.5, MoodValence: 0.5, MoodArousal: 0.5, Fatigue: 0.3, MoodPressure: 0.5, SocialLoad: 0.2, Needs: map[string]float64{}}
 }
 
 func defaultRuntimeRelationshipState() RuntimeRelationshipState {
@@ -94,7 +74,6 @@ func defaultRuntimeNeeds(now time.Time) []RuntimeNeedItem {
 func (e *Engine) RuntimeState(ctx context.Context, request Request) (RuntimeStateView, error) {
 	now := time.Now().UTC()
 	result := RuntimeStateView{
-		Psyche:       defaultRuntimePsycheState(),
 		Relationship: defaultRuntimeRelationshipState(),
 		Needs:        defaultRuntimeNeeds(now),
 		Beliefs:      []map[string]any{},
@@ -108,15 +87,6 @@ func (e *Engine) RuntimeState(ctx context.Context, request Request) (RuntimeStat
 		result.OwnerID, result.RoleID, result.Execution = view.Snapshot.OwnerID, view.Snapshot.Role.ID, view.Scope
 		if resource, ok := preferredRuntimeStateResource(view.Snapshot.Resources, kind, view.Snapshot.Role.ID); ok {
 			switch kind {
-			case coordination.RuntimeStateKindPsyche:
-				var state struct {
-					RuntimePsycheState
-					UpdatedAt string `json:"updatedAt"`
-				}
-				if json.Unmarshal(resource.Body, &state) != nil {
-					return RuntimeStateView{}, coordination.ErrResourceVersion
-				}
-				result.Psyche, result.PsycheRevision, result.UpdatedAt = state.RuntimePsycheState, resource.Revision, state.UpdatedAt
 			case coordination.RuntimeStateKindRelationship:
 				var state struct {
 					RuntimeRelationshipState

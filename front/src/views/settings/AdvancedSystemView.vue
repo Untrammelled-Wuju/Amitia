@@ -51,15 +51,6 @@
 
       <el-tab-pane label="运行观测" name="observability">
         <el-card shadow="never">
-          <template #header>情绪历史记录</template>
-          <el-space wrap>
-            <el-switch v-model="mood.enabled" @change="saveMood" />
-            <span>记录阈值</span>
-            <el-input-number v-model="mood.threshold" :min="0" :max="1" :step="0.05" :precision="2" @change="saveMood" />
-            <span class="muted">仅在情绪变化强度达到阈值时写入 Owner 情绪历史</span>
-          </el-space>
-        </el-card>
-        <el-card shadow="never">
           <template #header><div class="card-head"><span>Shadow Mode</span><div><el-button size="small" type="primary" @click="shadowStart">启动</el-button><el-button size="small" @click="shadowAdvance">推进阶段</el-button><el-button size="small" type="danger" plain @click="shadowStop">停止</el-button></div></div></template>
           <pre class="json">{{ pretty(shadowStatus) }}</pre><h4>阈值</h4><pre class="json">{{ pretty(shadowThresholds) }}</pre><h4>回滚</h4><pre class="json">{{ pretty(shadowRollbacks) }}</pre><el-button size="small" @click="shadowLoadSim">运行短负载模拟</el-button>
         </el-card>
@@ -94,7 +85,6 @@ const auditActions = ref<string[]>([]);
 const auditLogs = ref<any[]>([]);
 const auditStats = ref<any>({});
 const auditSettings = reactive<any>({ enabled: true, logActions: true, retentionDays: 90 });
-const mood = reactive<any>({ enabled: false, threshold: 0.5 });
 const runtimeModules = ref<any>({});
 const healthHistory = ref<any>({});
 const modelErrors = ref<any>({});
@@ -121,7 +111,7 @@ async function loadAll() {
   try {
     const paths = [
       "/api/audit/actions", "/api/audit/logs", "/api/audit/settings", "/api/audit/stats",
-      "/api/config/mood-detection", "/api/runtime/modules/health", "/api/runtime/health-history",
+      "/api/runtime/modules/health", "/api/runtime/health-history",
       "/api/logs/model-errors", "/api/logs/files", "/api/usage/daily", "/api/usage/models", "/api/usage/sources",
       "/api/shadow/status", "/api/shadow/thresholds", "/api/shadow/rollbacks",
       "/api/security/access-config", "/api/security/access-status", "/api/security/identity-check",
@@ -132,7 +122,7 @@ async function loadAll() {
     }));
     loadErrors.value = results.flatMap((result, index) => result.status === "rejected" ? [{ path: paths[index], error: result.reason }] : []);
     if (loadErrors.value.length) return;
-    const [aa, al, aset, ast, md, rm, hh, me, lf, ud, um, us, shs, sht, shr, ac, acs, identity] = results.map((result) => {
+    const [aa, al, aset, ast, rm, hh, me, lf, ud, um, us, shs, sht, shr, ac, acs, identity] = results.map((result) => {
       if (result.status === "rejected") throw result.reason;
       return result.value;
     });
@@ -140,7 +130,6 @@ async function loadAll() {
     auditLogs.value = Array.isArray(al) ? al : [];
     Object.assign(auditSettings, aset);
     auditStats.value = ast;
-    Object.assign(mood, md);
     runtimeModules.value = rm; healthHistory.value = hh; modelErrors.value = me;
     logFiles.value = Array.isArray((lf as any)?.files) ? (lf as any).files : Array.isArray(lf) ? lf : [];
     usageDaily.value = ud; usageModels.value = um; usageSources.value = us;
@@ -194,11 +183,6 @@ function saveAuditSettings() {
 function clearAudit() {
   const path = "/api/audit/logs";
   return runAction(`DELETE ${path}`, () => apiClient.delete(path), { confirmation: "确定清空系统审计日志？", refresh: true });
-}
-
-function saveMood() {
-  const path = "/api/config/mood-detection";
-  return runAction(`PUT ${path}`, () => apiClient.put(path, { enabled: mood.enabled, threshold: mood.threshold }), { success: "情绪检测设置已保存" });
 }
 
 function clearModelErrors() {

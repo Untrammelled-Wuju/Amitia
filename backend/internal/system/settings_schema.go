@@ -80,22 +80,6 @@ var appSettingRules = map[string]appSettingNormalizer{
 		}
 		return strconv.Itoa(parsed), nil
 	},
-	"mood_detection_enabled": func(value string) (string, error) {
-		if appBooleanValues[value] {
-			return value, nil
-		}
-		return "", fmt.Errorf("配置项 mood_detection_enabled 的值必须是 true 或 false: %q", value)
-	},
-	"mood_detection_threshold": func(value string) (string, error) {
-		parsed, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return "", fmt.Errorf("配置项 mood_detection_threshold 的值必须是数字: %q", value)
-		}
-		if parsed < 0 || parsed > 1 {
-			return "", fmt.Errorf("配置项 mood_detection_threshold 的值超出范围 0-1: %v", parsed)
-		}
-		return strconv.FormatFloat(parsed, 'f', -1, 64), nil
-	},
 	"rsi.auto_reflect": func(value string) (string, error) {
 		if appBooleanValues[value] {
 			return value, nil

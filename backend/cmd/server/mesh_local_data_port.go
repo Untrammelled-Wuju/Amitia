@@ -91,6 +91,14 @@ func (p *meshLocalDataPort) ListOwnedRoleCatalog(ctx context.Context, scope coor
 	if err := coordination.ValidateCurrent(ctx); err != nil {
 		return nil, err
 	}
+	if scope.RoleID == "" {
+		if scope.SpaceID != p.spaceID || scope.RoleOwnerID != p.ownerID && scope.RoleOwnerID != scope.CoreID {
+			return nil, coordination.ErrWrongOwner
+		}
+		unlock := character.LockRuntimeRole(p.services.DB)
+		defer unlock()
+		return p.roleCatalogLocked(ctx, scope, includeDisabled)
+	}
 	var result []coordination.Role
 	err := p.WithSourceRole(ctx, scope, func() error {
 		var err error
@@ -301,7 +309,7 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 		snapshot.GroupRoles[snapshot.Group.ConversationID] = snapshot.Group.ConversationRoleID
 	}
 	usableMemories := make(map[string]bool)
-	for _, kind := range []string{"memory", "conversation", "message", "summary", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", business.EmotionSnapshotKind, "checkpoint", "project", "tool-result", "worldbook", "group-round", "group-delivery", "group-invitation", coordination.RuntimeStateKindPsyche, coordination.RuntimeStateKindRelationship, coordination.RuntimeStateKindNeeds} {
+	for _, kind := range []string{"memory", "conversation", "message", "summary", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "checkpoint", "project", "tool-result", "worldbook", "group-round", "group-delivery", "group-invitation", coordination.RuntimeStateKindRelationship, coordination.RuntimeStateKindNeeds} {
 		if deviceOnly && coordination.CoreOwnedKind(kind) {
 			continue
 		}

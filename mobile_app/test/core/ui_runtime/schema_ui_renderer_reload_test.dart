@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:amitia_app/core/widgets/amitia_misc.dart';
 import 'package:amitia_app/features/extensions/schema_ui/engine/action_dispatcher.dart';
 import 'package:amitia_app/features/extensions/schema_ui/models/schema_ui_types.dart';
@@ -6,6 +9,64 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('插件页面按角色 ID 分别切换并刷新', (tester) async {
+    final json = jsonDecode(
+      File('../plugins-code/psyche/ui/schema/mobile.json').readAsStringSync(),
+    );
+    final document = SchemaUIDocument.fromJson(json);
+    final enabled = <String>{};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SchemaUIRenderer(
+              document: document,
+              extensionId: 'test',
+              contributionId: 'test',
+              embedded: true,
+              onActionDispatch: (invocation) async {
+                final input = invocation.input as Map;
+                if (input['action'] == 'set') {
+                  final payload = input['payload'];
+                  final id = payload['role'] as String;
+                  if (payload['mode'] == 'on') {
+                    enabled.add(id);
+                  } else {
+                    enabled.remove(id);
+                  }
+                }
+                return {
+                  'structured': {
+                    'roles': [
+                      for (final id in ['a', 'b'])
+                        {
+                          'name': id,
+                          'id': id,
+                          'mode': enabled.contains(id) ? 'off' : 'on',
+                          'button': enabled.contains(id) ? '关闭' : '开启',
+                        },
+                    ],
+                  },
+                };
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('开启'), findsNWidgets(2));
+    await tester.tap(find.text('开启').first);
+    await tester.pumpAndSettle();
+    expect(enabled, {'a'});
+    await tester.tap(find.text('开启'));
+    await tester.pumpAndSettle();
+    expect(enabled, {'a', 'b'});
+    await tester.tap(find.text('关闭').first);
+    await tester.pumpAndSettle();
+    expect(enabled, {'b'});
+  });
+
   testWidgets('扩展入口不可用时提示原因且不触发动作', (tester) async {
     var calls = 0;
     const document = SchemaUIDocument(

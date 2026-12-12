@@ -365,7 +365,10 @@ class _SchemaUIRendererState extends State<SchemaUIRenderer> {
     try {
       final result = await Future.sync(() => dispatcher(invocation));
       if (!mounted || result is! Map) return;
-      final data = result.cast<dynamic, dynamic>();
+      final data = <dynamic, dynamic>{
+        ...result,
+        if (result['structured'] is Map) ...result['structured'] as Map,
+      };
       final formState = data['form_state'] ?? data['formState'];
       final localState = data['local_state'] ?? data['localState'];
       final contextUpdate = data['context_update'] ?? data['contextUpdate'];
@@ -2440,6 +2443,73 @@ class _SchemaUIRendererState extends State<SchemaUIRenderer> {
         ? node.props!['subtitleField'].toString().trim()
         : 'subtitle';
     final disabledField = node.props?['disabledField']?.toString().trim() ?? '';
+    final actions = node.props?['itemActions'];
+    if (actions is List && actions.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final row in items)
+            Builder(
+              builder: (context) {
+                final item = Map<String, dynamic>.from(row as Map);
+                final disabled =
+                    _isNodeDisabled(node) ||
+                    (disabledField.isNotEmpty && item[disabledField] == true);
+                return Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(AppSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item[titleField]?.toString() ?? '',
+                          style: AppTypography.label(context),
+                        ),
+                        if (item[subtitleField] != null)
+                          Text(
+                            item[subtitleField].toString(),
+                            style: AppTypography.caption(context),
+                          ),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          children: [
+                            for (final raw in actions)
+                              Builder(
+                                builder: (context) {
+                                  final spec = Map<String, dynamic>.from(
+                                    raw as Map,
+                                  );
+                                  final action = SchemaUIActionBinding.fromJson(
+                                    spec,
+                                  );
+                                  final label = _resolvedActionInput({
+                                    'label': spec['label'],
+                                  }, item: item)['label'];
+                                  return OutlinedButton(
+                                    onPressed: disabled
+                                        ? null
+                                        : () => _handleAction(
+                                            action,
+                                            nodeId: node.id,
+                                            item: item,
+                                          ),
+                                    child: Text(
+                                      label?.toString() ?? action.actionId,
+                                    ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      );
+    }
     final minItemWidth = _dimension(node.props?['minItemWidth'], 148);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -3266,9 +3336,9 @@ class _SchemaTabsViewState extends State<_SchemaTabsView> {
       enabled: !disabled,
       child: InkWell(
         onTap: disabled
-            ? () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('该扩展标签在当前状态下不可用。')),
-              )
+            ? () => ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('该扩展标签在当前状态下不可用。')))
             : () => _activate(index),
         borderRadius: BorderRadius.circular(8),
         child: Container(

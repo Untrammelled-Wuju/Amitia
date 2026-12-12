@@ -34,9 +34,10 @@ type Parameters struct {
 }
 
 type Property struct {
-	Type        string   `json:"type"`
-	Description string   `json:"description"`
-	Enum        []string `json:"enum,omitempty"`
+	Type        string    `json:"type"`
+	Description string    `json:"description"`
+	Enum        []string  `json:"enum,omitempty"`
+	Items       *Property `json:"items,omitempty"`
 
 	rawSchema json.RawMessage
 }
@@ -54,6 +55,7 @@ func (p *Property) UnmarshalJSON(data []byte) error {
 	p.Type = ""
 	p.Description = ""
 	p.Enum = nil
+	p.Items = nil
 	p.rawSchema = append(p.rawSchema[:0], data...)
 
 	if value, ok := raw["type"]; ok {
@@ -234,5 +236,8 @@ func (p Parameters) MarshalJSON() ([]byte, error) {
 
 	type plain Parameters
 
+	if p.Required == nil {
+		p.Required = []string{}
+	}
 	return json.Marshal(plain(p))
 }

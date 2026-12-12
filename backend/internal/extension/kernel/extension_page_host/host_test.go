@@ -188,3 +188,43 @@ func TestOpenPageSkipsActivationBeforePluginLocated(t *testing.T) {
 		t.Fatalf("activation calls = %d, want 0 for unresolved page", len(activator.calls))
 	}
 }
+
+func TestEnsureExtensionDelegatesToActivator(t *testing.T) {
+	activator := &fakePageActivator{}
+	host := NewPageHost(NewPageRegistry(), NewSessionManager())
+	host.SetExtensionActivator(activator)
+	if err := host.EnsureExtension(context.Background(), "com.example/extension"); err != nil {
+		t.Fatalf("EnsureExtension: %v", err)
+	}
+	if len(activator.calls) != 1 {
+		t.Fatalf("activation calls = %d, want 1", len(activator.calls))
+	}
+	call := activator.calls[0]
+	if call.pluginID != "com.example/extension" || call.trigger != TriggerPage {
+		t.Fatalf("activation call = %+v, want plugin com.example/extension trigger page", call)
+	}
+}
+
+func TestEnsureExtensionPropagatesActivationFailure(t *testing.T) {
+	activatorErr := errors.New("spawn failed")
+	host := NewPageHost(NewPageRegistry(), NewSessionManager())
+	host.SetExtensionActivator(&fakePageActivator{err: activatorErr})
+	if err := host.EnsureExtension(context.Background(), "com.example/extension"); !errors.Is(err, activatorErr) {
+		t.Fatalf("EnsureExtension error = %v, want %v", err, activatorErr)
+	}
+}
+
+func TestEnsureExtensionWithoutActivatorOrIDIsNoop(t *testing.T) {
+	host := NewPageHost(NewPageRegistry(), NewSessionManager())
+	if err := host.EnsureExtension(context.Background(), "com.example/extension"); err != nil {
+		t.Fatalf("EnsureExtension without activator: %v", err)
+	}
+	activator := &fakePageActivator{}
+	host.SetExtensionActivator(activator)
+	if err := host.EnsureExtension(context.Background(), "   "); err != nil {
+		t.Fatalf("EnsureExtension blank id: %v", err)
+	}
+	if len(activator.calls) != 0 {
+		t.Fatalf("activation calls = %d, want 0 for blank id", len(activator.calls))
+	}
+}

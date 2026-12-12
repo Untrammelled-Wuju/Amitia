@@ -6,8 +6,6 @@ import (
 	"context"
 	"os"
 	"runtime"
-	"strconv"
-	"strings"
 
 	"github.com/u-ai/backend/config"
 )
@@ -67,25 +65,6 @@ func (s *service) GetAbout() map[string]interface{} {
 		"commercialLicensingUrl": readEnvOrDefault("AMITIA_COMMERCIAL_LICENSE_URL", "mailto:3151508592@qq.com"),
 		"thirdPartyNoticesUrl":   readEnvOrDefault("AMITIA_THIRD_PARTY_NOTICES_URL", "https://gitee.com/Untrammelled/Amitia/blob/master/THIRD_PARTY_NOTICES.md"),
 	}
-}
-
-func (s *service) MoodDetectionConfig() map[string]interface{} {
-	enabled := s.getAppSetting("mood_detection_enabled") == "true"
-	threshold := 0.5
-	if raw := strings.TrimSpace(s.getAppSetting("mood_detection_threshold")); raw != "" {
-		if value, err := strconv.ParseFloat(raw, 64); err == nil && value >= 0 && value <= 1 {
-			threshold = value
-		}
-	}
-	return map[string]interface{}{"enabled": enabled, "threshold": threshold}
-}
-
-func (s *service) UpdateMoodDetectionConfig(body map[string]interface{}) map[string]interface{} {
-	result, err := s.UpdateMoodDetectionConfigContext(context.Background(), body)
-	if err != nil {
-		return map[string]interface{}{"error": err.Error()}
-	}
-	return result
 }
 
 func (s *service) GetTheme() map[string]interface{} {

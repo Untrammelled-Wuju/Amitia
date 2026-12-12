@@ -117,6 +117,9 @@ func (r *meshOwnedToolRuntime) OwnedReplyCommitted(ctx context.Context, inferenc
 			return err
 		}
 	}
+	if err := r.commitRoleState(ctx, inference, generation, messageID); err != nil {
+		return err
+	}
 	return r.validateLifecycle(ctx, inference)
 }
 

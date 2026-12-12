@@ -7,7 +7,6 @@ import (
 	"github.com/u-ai/backend/internal/decision"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/expression"
-	"github.com/u-ai/backend/internal/extension/runtimegate"
 	"github.com/u-ai/backend/internal/interaction"
 	"github.com/u-ai/backend/internal/personality"
 	promptir "github.com/u-ai/backend/internal/prompt"
@@ -179,9 +178,6 @@ func buildAdultIntimacyRaw(runtime *interaction.RuntimeAssembly, personalityPres
 }
 
 func buildProactiveEmotionFromPsyche(runtime *interaction.RuntimeAssembly) string {
-	if !runtimegate.IsEnabled(runtimegate.EmotionExtensionID) {
-		return ""
-	}
 	if runtime == nil || runtime.Context.Psyche.Status != interaction.LoadStatusReady {
 		return ""
 	}

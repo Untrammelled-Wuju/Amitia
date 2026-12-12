@@ -26,6 +26,8 @@ func TestMigratedPluginSchemasValidate(t *testing.T) {
 		"plugins-code/emote/ui/schema/mobile-message.json",
 		"plugins-code/lifestyle/ui/schema/desktop.json",
 		"plugins-code/lifestyle/ui/schema/mobile.json",
+		"plugins-code/psyche/ui/schema/desktop.json",
+		"plugins-code/psyche/ui/schema/mobile.json",
 	}
 	validator := NewValidator()
 	for _, relative := range files {

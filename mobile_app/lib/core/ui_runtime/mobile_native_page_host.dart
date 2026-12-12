@@ -5,7 +5,6 @@ import 'mobile_page_failure_boundary.dart';
 import '../../features/characters/presentation/pages/character_create_page.dart';
 import '../../features/characters/presentation/pages/character_detail_page.dart';
 import '../../features/characters/presentation/pages/character_list_page.dart';
-import '../../features/characters/presentation/pages/character_psyche_page.dart';
 import '../../features/characters/presentation/pages/character_teams_page.dart';
 import '../../features/characters/presentation/pages/character_voice_page.dart';
 import '../../features/memory/presentation/pages/world_book_page.dart';
@@ -226,9 +225,6 @@ class MobileNativePageHost extends StatelessWidget {
     }
     if (path.endsWith('/voice')) {
       return CharacterVoicePage(characterId: _parameter('id'));
-    }
-    if (path.endsWith('/psyche')) {
-      return CharacterPsychePage(characterId: _parameter('id'));
     }
     if (path.startsWith('/characters/')) {
       return CharacterDetailPage(characterId: _parameter('id'));

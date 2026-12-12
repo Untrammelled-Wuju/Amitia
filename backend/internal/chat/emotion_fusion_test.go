@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/u-ai/backend/internal/decision"
-	"github.com/u-ai/backend/internal/extension/runtimegate"
 	"github.com/u-ai/backend/internal/interaction"
 )
 
@@ -70,9 +69,8 @@ func TestBuildEmotionFusionRaw_NilExpressionPlan(t *testing.T) {
 }
 
 func TestBuildEmotionFusionRaw_ProducesFullSection(t *testing.T) {
-	runtimegate.Set(runtimegate.EmotionExtensionID, true)
-	t.Cleanup(func() { runtimegate.Set(runtimegate.EmotionExtensionID, false) })
 	runtime := &interaction.RuntimeAssembly{
+		Context: interaction.ContextSnapshot{Psyche: interaction.FieldReady(interaction.PsycheState{}, "provider", "1")},
 		ExpressionPlan: &decision.ExpressionPlan{
 			Tone:             decision.ExpressionToneWarm,
 			EmotionIntensity: 0.8,
@@ -137,8 +135,6 @@ func TestBuildEmotionFusionInput_AllEmotionsHaveValidAffSecAroDom(t *testing.T) 
 }
 
 func TestBuildEmotionFusionRaw_DifferentPersonalitiesProduceDifferentOutput(t *testing.T) {
-	runtimegate.Set(runtimegate.EmotionExtensionID, true)
-	t.Cleanup(func() { runtimegate.Set(runtimegate.EmotionExtensionID, false) })
 	exprPlan := &decision.ExpressionPlan{
 		Tone:             decision.ExpressionTonePlayful,
 		EmotionIntensity: 0.6,
@@ -147,6 +143,7 @@ func TestBuildEmotionFusionRaw_DifferentPersonalitiesProduceDifferentOutput(t *t
 	runtimeA := &interaction.RuntimeAssembly{
 		ExpressionPlan: exprPlan,
 		Context: interaction.ContextSnapshot{
+			Psyche: interaction.FieldReady(interaction.PsycheState{}, "provider", "1"),
 			RuntimeProfile: interaction.FieldReady(interaction.RuntimeProfile{
 				SpeakingStyle:     "傲娇冷淡，言不由衷",
 				BoundaryRules:     "内心想靠近但嘴上不承认",
@@ -157,6 +154,7 @@ func TestBuildEmotionFusionRaw_DifferentPersonalitiesProduceDifferentOutput(t *t
 	runtimeB := &interaction.RuntimeAssembly{
 		ExpressionPlan: exprPlan,
 		Context: interaction.ContextSnapshot{
+			Psyche: interaction.FieldReady(interaction.PsycheState{}, "provider", "1"),
 			RuntimeProfile: interaction.FieldReady(interaction.RuntimeProfile{
 				SpeakingStyle:     "温和体贴，真诚表达",
 				BoundaryRules:     "愿意敞开心扉",

@@ -123,26 +123,6 @@ func TestUpdateAppConfigRejectsInvalidSettings(t *testing.T) {
 	}
 }
 
-func TestUpdateMoodDetectionRejectsOutOfRangeThreshold(t *testing.T) {
-	svc := newAppConfigTestService(t)
-	ctx := context.Background()
-	if _, err := svc.UpdateMoodDetectionConfigContext(ctx, map[string]interface{}{"enabled": true, "threshold": 0.4}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.UpdateMoodDetectionConfigContext(ctx, map[string]interface{}{"threshold": 1.5}); err == nil || !strings.Contains(err.Error(), "超出范围 0-1") {
-		t.Fatalf("err=%v", err)
-	}
-	if svc.getAppSetting("mood_detection_threshold") != "0.4" {
-		t.Fatalf("threshold must stay 0.4, got %q", svc.getAppSetting("mood_detection_threshold"))
-	}
-	if _, err := svc.UpdateMoodDetectionConfigContext(ctx, map[string]interface{}{"enabled": "yes"}); err == nil || !strings.Contains(err.Error(), "应为布尔值") {
-		t.Fatalf("err=%v", err)
-	}
-	if _, err := svc.UpdateMoodDetectionConfigContext(ctx, map[string]interface{}{"threshold": "0.4"}); err == nil || !strings.Contains(err.Error(), "应为数字") {
-		t.Fatalf("err=%v", err)
-	}
-}
-
 func TestUpdateThemeRejectsInvalidValues(t *testing.T) {
 	svc := newAppConfigTestService(t)
 	ctx := context.Background()

@@ -1,13 +1,84 @@
 package ui_handler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/u-ai/backend/internal/extension/kernel/extension_page_host"
+	"github.com/u-ai/backend/internal/extension/kernel/permission"
 	"github.com/u-ai/backend/internal/extension/kernel/ui_contribution"
 )
+
+type schemaActivator struct {
+	calls int
+	err   error
+}
+
+func (a *schemaActivator) EnsureActivated(_ context.Context, id string, trigger extension_page_host.ActivationTrigger) error {
+	a.calls++
+	if id != "com.amitia/plugin-market" || trigger != extension_page_host.TriggerPage {
+		return fmt.Errorf("unexpected activation %s %s", id, trigger)
+	}
+	return a.err
+}
+
+func TestSchemaSessionActivation(t *testing.T) {
+	failure := fmt.Errorf("spawn: %w", errors.New("runtime failed to start"))
+	for _, tc := range []struct {
+		name    string
+		denied  bool
+		static  bool
+		failure error
+		status  int
+		calls   int
+	}{
+		{"cold", false, false, nil, 200, 1},
+		{"denied", true, false, nil, 403, 0},
+		{"static", false, true, nil, 200, 0},
+		{"failed", false, false, failure, 502, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := ui_contribution.NewUIHost()
+			def := &ui_contribution.UIContributionDefinition{
+				ContributionID: "plugin-market-desktop-page", ExtensionID: "com.amitia/plugin-market", ModuleID: "market-ui",
+				Kind: ui_contribution.UIContributionSchemaPage, ContractVersion: 1,
+				Slot:      ui_contribution.UISlotReference{SlotID: "test.market", ContractVersion: 1},
+				Entry:     ui_contribution.UIEntryDefinition{Type: ui_contribution.SandboxSchemaRenderer, Path: "ui/page.json", ContentHash: "test"},
+				Sandbox:   ui_contribution.UISandboxPolicy{Type: ui_contribution.SandboxSchemaRenderer},
+				Integrity: ui_contribution.ContributionIntegrity{DefinitionHash: "test", Generation: 1},
+			}
+			if !tc.static {
+				def.Actions = []ui_contribution.UIActionDefinition{{ActionID: "command", RiskLevel: "high", Target: ui_contribution.UIActionTarget{Type: ui_contribution.ActionTargetTool, ToolID: "com.amitia/plugin-market/command"}}}
+			}
+			if tc.denied {
+				def.Permissions = []ui_contribution.PermissionRequirement{{Name: "tool.invoke", Required: true}}
+			}
+			if err := host.RegisterContribution(def); err != nil {
+				t.Fatal(err)
+			}
+			pages := extension_page_host.NewPageHost(extension_page_host.NewPageRegistry(), extension_page_host.NewSessionManager())
+			activation := &schemaActivator{err: tc.failure}
+			pages.SetExtensionActivator(activation)
+			h := NewHTTPHandler(host, nil, pages)
+			h.SetAuthorizer(permission.NewUISessionAuthorizer(nil, nil))
+			req := httptest.NewRequest(http.MethodPost, "/api/extensions/ui/sessions", strings.NewReader(`{"contributionId":"plugin-market-desktop-page"}`))
+			rec := httptest.NewRecorder()
+			h.handleSessionsCollection(rec, req)
+			if rec.Code != tc.status || activation.calls != tc.calls {
+				t.Fatalf("status=%d calls=%d", rec.Code, activation.calls)
+			}
+			if tc.failure != nil && (!strings.Contains(rec.Body.String(), tc.failure.Error()) || strings.Contains(rec.Body.String(), "sessionId")) {
+				t.Fatalf("failed activation response: %s", rec.Body.String())
+			}
+		})
+	}
+}
 
 func TestSchemaHandlerUsesRendererAndPreservesOwnership(t *testing.T) {
 	for _, tc := range []struct {

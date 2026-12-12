@@ -11,13 +11,13 @@ import (
 	"github.com/u-ai/backend/internal/agent/tool"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
-	"github.com/u-ai/backend/internal/extension/runtimegate"
 	"github.com/u-ai/backend/internal/interaction"
 	"github.com/u-ai/backend/internal/personality"
 	"github.com/u-ai/backend/internal/psyche/appraisal"
 )
 
 type goldenOwnedRuntime struct {
+	enabled      bool
 	orchestrator *interaction.RuntimeContextService
 	tracker      *interaction.InMemoryTracker
 }
@@ -31,6 +31,13 @@ func (*goldenOwnedRuntime) Execute(context.Context, business.Inference, string, 
 }
 
 func (r *goldenOwnedRuntime) BeginOwnedTurn(ctx context.Context, inference business.Inference) (context.Context, func(context.Context, business.Generation, error) error, error) {
+	if r.enabled {
+		raw, err := json.Marshal(interaction.FieldReady(interaction.PsycheState{Valence: 0.5, Fatigue: 0.3}, "provider", "1"))
+		if err != nil {
+			return ctx, nil, err
+		}
+		inference.Snapshot.RuntimeContext = map[string]json.RawMessage{"psyche": raw}
+	}
 	current, err := interaction.WithOwnedContext(ctx, inference.Scope, inference.Snapshot, inference.ConversationID, "web")
 	if err != nil {
 		return ctx, nil, err
@@ -56,9 +63,6 @@ type goldenOwnedFixture struct {
 func newGoldenOwnedFixture(t *testing.T, personalityConfig string, emotionEnabled bool) *goldenOwnedFixture {
 	t.Helper()
 	f := &goldenOwnedFixture{ownedExecutionFixture: newOwnedExecutionFixture(t)}
-	old := runtimegate.IsEnabled(runtimegate.EmotionExtensionID)
-	runtimegate.Set(runtimegate.EmotionExtensionID, emotionEnabled)
-	t.Cleanup(func() { runtimegate.Set(runtimegate.EmotionExtensionID, old) })
 	f.port.role.Profile = json.RawMessage(`{"characterId":"role","name":"测试角色","identity":"一位温柔体贴的朋友","personality":"温柔、善解人意、有耐心","personalityConfig":` + personalityConfig + `}`)
 	f.model.llmWithTools = func(_ context.Context, _ *ModelConfig, messages []map[string]interface{}, _ []tool.Tool) (string, string, []map[string]interface{}, int, error) {
 		f.captured = append(f.captured, messages)
@@ -70,7 +74,7 @@ func newGoldenOwnedFixture(t *testing.T, personalityConfig string, emotionEnable
 	pipeline.SetPersonalityCompiler(personality.NewCompiler(personality.DefaultCompilerConfig()))
 	pipeline.SetAppraisalEngine(appraisal.NewEngine(appraisal.DefaultAppraisalConfig()))
 	orchestrator.SetRuntimePipeline(pipeline)
-	f.model.SetOwnedToolRuntime(&goldenOwnedRuntime{orchestrator: orchestrator, tracker: tracker})
+	f.model.SetOwnedToolRuntime(&goldenOwnedRuntime{enabled: emotionEnabled, orchestrator: orchestrator, tracker: tracker})
 	f.engine = business.NewEngine(coordination.NewService(f.db), f.port, ownedExecutionModel{f.model})
 	return f
 }
@@ -94,10 +98,6 @@ func TestE2E_GoldenPath_CharacterPersonalityToPsycheRelationshipAndMindState(t *
 	f.run(t, "golden", "今天天气真好")
 	if messages := f.messages(t); len(messages) != 2 || messages[0].ConversationID != "conversation" {
 		t.Fatalf("Owner messages missing: %+v", messages)
-	}
-	psycheState := f.runtimeState(t, "psyche", coordination.RoleRuntimeStateID("psyche", "role"))
-	if numberValue(psycheState["valence"]) == 0 && numberValue(psycheState["fatigue"]) == 0 {
-		t.Fatalf("psyche state not committed: %+v", psycheState)
 	}
 	relationshipState := f.runtimeState(t, "relationship", coordination.RoleRuntimeStateID("relationship", "role"))
 	if numberValue(relationshipState["familiarity"]) <= 0 {
@@ -152,10 +152,6 @@ func TestE2E_MultipleInteractionsAccumulateRelationship(t *testing.T) {
 func TestE2E_MindStateReturnsCompleteData(t *testing.T) {
 	f := newGoldenOwnedFixture(t, `{"warmth":80,"sensitivity":60,"tolerance":70}`, true)
 	f.run(t, "mind", "今天过得怎么样啊")
-	psycheState := f.runtimeState(t, "psyche", coordination.RoleRuntimeStateID("psyche", "role"))
-	if numberValue(psycheState["stress"]) < 0 || numberValue(psycheState["stress"]) > 1 || numberValue(psycheState["fatigue"]) < 0 || numberValue(psycheState["fatigue"]) > 1 {
-		t.Fatalf("invalid mind state: %+v", psycheState)
-	}
 	relationshipState := f.runtimeState(t, "relationship", coordination.RoleRuntimeStateID("relationship", "role"))
 	for _, name := range []string{"familiarity", "trust", "security"} {
 		if _, ok := relationshipState[name]; !ok {
@@ -171,10 +167,6 @@ func TestE2E_MindStateReturnsCompleteData(t *testing.T) {
 func TestE2E_ExtensionDisabledOwnedChatStillCommits(t *testing.T) {
 	f := newGoldenOwnedFixture(t, `{"warmth":50}`, false)
 	f.run(t, "disabled-emotion", "普通消息")
-	psycheState := f.runtimeState(t, "psyche", coordination.RoleRuntimeStateID("psyche", "role"))
-	if numberValue(psycheState["fatigue"]) <= 0 {
-		t.Fatalf("psyche base state not committed: %+v", psycheState)
-	}
 	relationshipState := f.runtimeState(t, "relationship", coordination.RoleRuntimeStateID("relationship", "role"))
 	if numberValue(relationshipState["familiarity"]) <= 0 {
 		t.Fatalf("relationship state lost with emotion extension disabled: %+v", relationshipState)

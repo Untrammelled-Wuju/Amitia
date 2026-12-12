@@ -29,7 +29,6 @@ class _AdvancedSystemPageState extends ConsumerState<AdvancedSystemPage> {
   List<dynamic> _auditActions = const [];
   Map<String, dynamic> _auditSettings = const {};
   Map<String, dynamic> _auditStats = const {};
-  Map<String, dynamic> _mood = const {};
   Map<String, dynamic> _runtimeModules = const {};
   Map<String, dynamic> _runtimeHistory = const {};
   Map<String, dynamic> _modelErrors = const {};
@@ -106,14 +105,6 @@ return fallback;
         _safe(
           () async =>
               await api.get<Map<String, dynamic>>('/api/audit/stats') ??
-              <String, dynamic>{},
-          <String, dynamic>{},
-        ),
-        _safe(
-          () async =>
-              await api.get<Map<String, dynamic>>(
-                '/api/config/mood-detection',
-              ) ??
               <String, dynamic>{},
           <String, dynamic>{},
         ),
@@ -199,20 +190,19 @@ return fallback;
         _auditLogs = values[3] as List<dynamic>;
         _auditSettings = values[4] as Map<String, dynamic>;
         _auditStats = values[5] as Map<String, dynamic>;
-        _mood = values[6] as Map<String, dynamic>;
-        _runtimeModules = values[7] as Map<String, dynamic>;
-        _runtimeHistory = values[8] as Map<String, dynamic>;
-        _modelErrors = values[9] as Map<String, dynamic>;
-        _logFiles = values[10] as Map<String, dynamic>;
-        _usageDaily = values[11] as Map<String, dynamic>;
-        _usageModels = values[12] as Map<String, dynamic>;
-        _usageSources = values[13] as Map<String, dynamic>;
-        _accessConfig = values[14] as Map<String, dynamic>;
-        _accessStatus = values[15] as Map<String, dynamic>;
-        _shadowStatus = values[16] as Map<String, dynamic>;
-        _shadowThresholds = values[17] as Map<String, dynamic>;
-        _shadowRollbacks = values[18] as Map<String, dynamic>;
-        _identityCheck = values[19] as Map<String, dynamic>;
+        _runtimeModules = values[6] as Map<String, dynamic>;
+        _runtimeHistory = values[7] as Map<String, dynamic>;
+        _modelErrors = values[8] as Map<String, dynamic>;
+        _logFiles = values[9] as Map<String, dynamic>;
+        _usageDaily = values[10] as Map<String, dynamic>;
+        _usageModels = values[11] as Map<String, dynamic>;
+        _usageSources = values[12] as Map<String, dynamic>;
+        _accessConfig = values[13] as Map<String, dynamic>;
+        _accessStatus = values[14] as Map<String, dynamic>;
+        _shadowStatus = values[15] as Map<String, dynamic>;
+        _shadowThresholds = values[16] as Map<String, dynamic>;
+        _shadowRollbacks = values[17] as Map<String, dynamic>;
+        _identityCheck = values[18] as Map<String, dynamic>;
         _loading = false;
       });
     } catch (e) {
@@ -487,77 +477,6 @@ return fallback;
                         ListView(
                           padding: EdgeInsets.all(AppSpacing.md),
                           children: [
-                            Card(
-                              child: Padding(
-                                padding: EdgeInsets.all(AppSpacing.md),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const Expanded(child: Text('情绪历史记录')),
-                                        Switch(
-                                          value: _mood['enabled'] == true,
-                                          onChanged: _busy
-                                              ? null
-                                              : (value) => _run(() async {
-                                                  await ref
-                                                      .read(
-                                                        backendServiceProvider,
-                                                      )
-                                                      .put<
-                                                        Map<String, dynamic>
-                                                      >(
-                                                        '/api/config/mood-detection',
-                                                        data: {
-                                                          'enabled': value,
-                                                          'threshold':
-                                                              _mood['threshold'] ??
-                                                              .5,
-                                                        },
-                                                      );
-                                                }, '情绪历史记录设置已更新'),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      '记录阈值 ${(_mood['threshold'] ?? .5).toString()}',
-                                    ),
-                                    Slider(
-                                      value:
-                                          ((_mood['threshold'] as num?) ?? .5)
-                                              .toDouble()
-                                              .clamp(0.0, 1.0)
-                                              .toDouble(),
-                                      min: 0,
-                                      max: 1,
-                                      divisions: 20,
-                                      onChanged: _busy
-                                          ? null
-                                          : (value) => _run(() async {
-                                              await ref
-                                                  .read(backendServiceProvider)
-                                                  .put<Map<String, dynamic>>(
-                                                    '/api/config/mood-detection',
-                                                    data: {
-                                                      'enabled':
-                                                          _mood['enabled'] ==
-                                                          true,
-                                                      'threshold': value,
-                                                    },
-                                                  );
-                                            }, '情绪记录阈值已更新'),
-                                    ),
-                                    Text(
-                                      '仅在情绪变化强度达到阈值时写入 Owner 情绪历史。',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
                             _jsonCard(
                               'Shadow Mode',
                               {

@@ -89,7 +89,6 @@ void main() {
       expect(AppRoutes.charactersTeams, '/characters/teams');
       expect(AppRoutes.characterLifeRules('c1'), '/characters/c1/life-rules');
       expect(AppRoutes.characterVoice('c1'), '/characters/c1/voice');
-      expect(AppRoutes.characterPsyche('c1'), '/characters/c1/psyche');
       expect(AppRoutes.agentTask('t1'), '/agent/task/t1');
       expect(AppRoutes.continuityDetail('c1'), '/continuity/c1');
       expect(AppRoutes.mcpDetail('m1'), '/extensions/mcp/m1');

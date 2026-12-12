@@ -33,7 +33,7 @@ func (p *ownedExecutionData) Roles(context.Context, coordination.ExecutionScope)
 }
 func (p *ownedExecutionData) Snapshot(ctx context.Context, scope coordination.ExecutionScope, _ coordination.DataQuery) (coordination.DataSnapshot, error) {
 	snapshot := coordination.DataSnapshot{OwnerID: scope.ResourceOwnerID, Role: p.role}
-	for _, kind := range []string{"conversation", "message", "checkpoint", "memory", "fact", "summary", "working", "profile", "episodic", "vector", "graph", "psyche", "relationship", "needs"} {
+	for _, kind := range []string{"conversation", "message", "checkpoint", "memory", "fact", "summary", "working", "profile", "episodic", "vector", "graph", "relationship", "needs"} {
 		rows, err := coordination.NewOwnershipStore(p.db, scope.ResourceOwnerID).List(ctx, kind, coordination.StorageRole(scope, kind), false)
 		if err != nil {
 			return snapshot, err

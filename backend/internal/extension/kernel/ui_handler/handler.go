@@ -775,6 +775,22 @@ func uiContributionDeclaresAction(definition *ui_contribution.UIContributionDefi
 	return false
 }
 
+func (h *HTTPHandler) ensureActionRuntime(r *http.Request, def *ui_contribution.UIContributionDefinition, actionID string) error {
+	for _, action := range def.Actions {
+		if actionID != "" && action.ActionID != actionID {
+			continue
+		}
+		switch action.Target.Type {
+		case ui_contribution.ActionTargetTool, ui_contribution.ActionTargetExtensionRuntime:
+			if h.pageHost == nil {
+				return fmt.Errorf("UI action runtime for %s/%s: page host unavailable", def.ExtensionID, def.ContributionID)
+			}
+			return h.pageHost.EnsureExtension(r.Context(), string(def.ExtensionID))
+		}
+	}
+	return nil
+}
+
 func (h *HTTPHandler) handleRuntimeModuleResource(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
@@ -821,6 +837,10 @@ func (h *HTTPHandler) handleRuntimeModuleResource(w http.ResponseWriter, r *http
 	sessionAuth, err := h.authorizer.AuthorizeSession(r.Context(), definition, capability.CharacterID, capability.ConversationID)
 	if err != nil {
 		writeError(w, http.StatusForbidden, "runtime_module_forbidden", err.Error())
+		return
+	}
+	if err := h.ensureActionRuntime(r, definition, "command"); err != nil {
+		writeError(w, http.StatusBadGateway, "runtime_unavailable", err.Error())
 		return
 	}
 	bridgeSession, err := h.uiHost.Bridge().CreateSession(
@@ -1074,6 +1094,10 @@ func (h *HTTPHandler) handleSessionsCollection(w http.ResponseWriter, r *http.Re
 	sessionAuth, err := h.authorizer.AuthorizeSession(r.Context(), def, req.CharacterID, req.ConversationID)
 	if err != nil {
 		writeError(w, http.StatusForbidden, "permission_denied", err.Error())
+		return
+	}
+	if err := h.ensureActionRuntime(r, def, ""); err != nil {
+		writeError(w, http.StatusBadGateway, "runtime_unavailable", err.Error())
 		return
 	}
 	origin := fmt.Sprintf("amitia-extension://%s/%s", def.ExtensionID, def.ModuleID)
@@ -1944,6 +1968,9 @@ func (h *HTTPHandler) invokeHostGuardedAction(r *http.Request, contributionID, a
 	sessionAuth, err := h.authorizer.AuthorizeSession(r.Context(), def, characterID, conversationID)
 	if err != nil {
 		return ui_contribution.BridgeResponse{OK: false, Error: ui_contribution.NewUIError(ui_contribution.UIErrPermissionDenied, err.Error(), nil)}
+	}
+	if err := h.ensureActionRuntime(r, def, actionID); err != nil {
+		return ui_contribution.BridgeResponse{OK: false, Error: ui_contribution.NewUIError(ui_contribution.UIErrRuntimeUnavailable, err.Error(), nil)}
 	}
 	identity := ui_contribution.BridgeExecutionIdentity{}
 	if actor, ok := auth.FromContext(r.Context()); ok && actor != nil {

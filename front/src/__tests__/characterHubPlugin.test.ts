@@ -10,7 +10,7 @@ describe("character core module", () => {
       "/characters/teams",
       "/character",
       "/character/:id",
-      "/character/:id/:tab(life-rules|voice|psyche)",
+      "/character/:id/:tab(life-rules|voice)",
       "/world-book",
     ]));
     expect(shadowsProtectedRoute("/characters")).toBe(true);

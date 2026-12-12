@@ -14,7 +14,6 @@ import '../../../features/characters/presentation/pages/character_list_page.dart
 import '../../../features/characters/presentation/pages/character_card_workshop_page.dart';
 import '../../../features/characters/presentation/pages/character_detail_page.dart';
 import '../../../features/characters/presentation/pages/character_voice_page.dart';
-import '../../../features/characters/presentation/pages/character_psyche_page.dart';
 import '../../../features/characters/presentation/pages/character_teams_page.dart';
 import '../../../features/memory/presentation/pages/memory_overview_page.dart';
 import '../../../features/memory/presentation/pages/episodic_memory_page.dart';
@@ -316,14 +315,6 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
       context: context,
       state: state,
       child: CharacterVoicePage(characterId: state.pathParameters['id']!),
-    ),
-  ),
-  GoRoute(
-    path: '/characters/:id/psyche',
-    pageBuilder: (context, state) => amitiaSlidePage(
-      context: context,
-      state: state,
-      child: CharacterPsychePage(characterId: state.pathParameters['id']!),
     ),
   ),
   GoRoute(

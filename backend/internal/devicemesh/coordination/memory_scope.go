@@ -9,20 +9,18 @@ const AllMemoryRole = "@all-memory"
 const GlobalWorldbookRole = "@global-worldbook"
 
 const (
-	RuntimeStateKindPsyche       = "psyche"
 	RuntimeStateKindRelationship = "relationship"
 	RuntimeStateKindNeeds        = "needs"
 )
 
 var RuntimeStateKinds = []string{
-	RuntimeStateKindPsyche,
 	RuntimeStateKindRelationship,
 	RuntimeStateKindNeeds,
 }
 
 func RoleRuntimeStateID(kind, roleID string) string {
 	switch kind {
-	case RuntimeStateKindPsyche, RuntimeStateKindNeeds:
+	case RuntimeStateKindNeeds:
 		return "role/" + roleID
 	case RuntimeStateKindRelationship:
 		return "user_character/" + roleID
@@ -33,7 +31,7 @@ func RoleRuntimeStateID(kind, roleID string) string {
 
 func RuntimeStateKind(kind string) bool {
 	switch kind {
-	case RuntimeStateKindPsyche, RuntimeStateKindRelationship, RuntimeStateKindNeeds:
+	case RuntimeStateKindRelationship, RuntimeStateKindNeeds:
 		return true
 	}
 	return false
@@ -49,7 +47,7 @@ func MemoryKind(kind string) bool {
 
 func CoreOwnedKind(kind string) bool {
 	switch kind {
-	case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity", "worldbook", RuntimeStateKindPsyche, RuntimeStateKindRelationship, RuntimeStateKindNeeds:
+	case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity", "worldbook", RuntimeStateKindRelationship, RuntimeStateKindNeeds:
 		return true
 	}
 	return false

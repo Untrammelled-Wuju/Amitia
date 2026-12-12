@@ -103,7 +103,7 @@ test('B 系列每个锚点在真实仓库存在且不是测试文件', () => {
 })
 
 test('情绪和实时通话登记真实业务源码', () => {
-  assert.ok(moduleById('B11').anchors.includes('backend/internal/devicemesh/business/emotion.go'))
+  assert.ok(moduleById('B11').anchors.includes('backend/internal/interaction/runtime_appraisal.go'))
   assert.ok(moduleById('B30').anchors.includes('backend/internal/devicemesh/business/realtime.go'))
   assert.ok(moduleById('B30').anchors.includes('backend/internal/devicemesh/business/realtime_invitation.go'))
   assert.ok(!moduleById('B11').anchors.includes('backend/internal/emotionstate/'))

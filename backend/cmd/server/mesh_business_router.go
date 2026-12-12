@@ -314,7 +314,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 		}
 		kind := c.Query("kind")
 		switch kind {
-		case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity", "worldbook", business.EmotionSnapshotKind:
+		case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity", "worldbook":
 		default:
 			c.JSON(400, gin.H{"message": "记忆层类型无效"})
 			return

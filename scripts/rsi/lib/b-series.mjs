@@ -69,7 +69,7 @@ const RAW_MODULES = [
   ['B08', 'Prompt 拼装与记忆注入', 'prompt/builder_context.go', 'prompt/memory_inject.go', 'w2'],
   ['B09', '反思与信念更新', 'interaction/reflection.go', 'mindruntime/reflection_run.go', 'w2'],
   ['B10', '角色与个性', 'character/', 'personality/', 'w2'],
-  ['B11', '情绪与关系画像', 'devicemesh/business/emotion.go', 'relationship/', 'w2', 'psyche/'],
+  ['B11', '情绪与关系画像', 'interaction/runtime_appraisal.go', 'relationship/', 'w2', 'psyche/'],
   ['B12', '任务规划与重规划', 'interaction/runtime_replan.go', 'interaction/runtime_goal.go', 'w2'],
   ['B13', '多 Agent 协作', 'interaction/multi_agent.go', 'interaction/multi_agent_dependency_plan.go', 'w2'],
   ['B14', 'Agent 路由', 'agent/router.go', 'agent/service.go', 'w3'],

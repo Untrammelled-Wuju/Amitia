@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/u-ai/backend/internal/extension/runtimegate"
 	"github.com/u-ai/backend/internal/personality"
 	"github.com/u-ai/backend/internal/psyche/appraisal"
 	"github.com/u-ai/backend/internal/psyche/budget"
@@ -24,6 +23,13 @@ func (l testMemoryLoader) CacheKey(scope InteractionScope, version string) strin
 }
 func (l testMemoryLoader) Load(ctx context.Context, scope InteractionScope, version string) (SnapshotField[any], error) {
 	return FieldReady[any](MemorySet{Memories: l.memories, Count: len(l.memories)}, "memories", version), nil
+}
+
+type testRoleStateLoader struct{ testMemoryLoader }
+
+func (testRoleStateLoader) Name() string { return "psyche" }
+func (testRoleStateLoader) Load(_ context.Context, _ InteractionScope, version string) (SnapshotField[any], error) {
+	return FieldReady[any](PsycheState{}, "provider", version), nil
 }
 
 type testRelationshipLoader struct {
@@ -60,8 +66,6 @@ func (l testRuntimeProfileLoader) Load(ctx context.Context, scope InteractionSco
 }
 
 func TestAppraisalDifferentEventTypesProduceDistinctResults(t *testing.T) {
-	runtimegate.Set(runtimegate.EmotionExtensionID, true)
-	t.Cleanup(func() { runtimegate.Set(runtimegate.EmotionExtensionID, false) })
 	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
 	pc := personality.NewCompiler(personality.DefaultCompilerConfig())
 
@@ -149,6 +153,7 @@ func TestAppraisalDifferentEventTypesProduceDistinctResults(t *testing.T) {
 
 	for i, tc := range testCases {
 		registry := NewContextLoaderRegistry()
+		registry.Register(testRoleStateLoader{})
 		registry.Register(testRelationshipLoader{state: tc.relation})
 		registry.Register(testMemoryLoader{memories: tc.memories})
 		registry.Register(testRuntimeProfileLoader{config: config})
@@ -244,8 +249,6 @@ func TestAppraisalDifferentEventTypesProduceDistinctResults(t *testing.T) {
 }
 
 func TestAppraisalPersonalitySensitivityModulatesResult(t *testing.T) {
-	runtimegate.Set(runtimegate.EmotionExtensionID, true)
-	t.Cleanup(func() { runtimegate.Set(runtimegate.EmotionExtensionID, false) })
 	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
 
 	highBoundaryConfig := map[string]interface{}{
@@ -271,6 +274,7 @@ func TestAppraisalPersonalitySensitivityModulatesResult(t *testing.T) {
 
 	runWithConfig := func(cfg map[string]interface{}) *AppraisalResult {
 		registry := NewContextLoaderRegistry()
+		registry.Register(testRoleStateLoader{})
 		registry.Register(testRelationshipLoader{state: relation})
 		registry.Register(testMemoryLoader{memories: nil})
 		registry.Register(testRuntimeProfileLoader{config: cfg})
@@ -317,8 +321,6 @@ func TestAppraisalPersonalitySensitivityModulatesResult(t *testing.T) {
 }
 
 func TestAppraisalRejectionSensitivityAffectsColdResponse(t *testing.T) {
-	runtimegate.Set(runtimegate.EmotionExtensionID, true)
-	t.Cleanup(func() { runtimegate.Set(runtimegate.EmotionExtensionID, false) })
 	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
 
 	highRejectConfig := map[string]interface{}{
@@ -344,6 +346,7 @@ func TestAppraisalRejectionSensitivityAffectsColdResponse(t *testing.T) {
 
 	runWithConfig := func(cfg map[string]interface{}) *AppraisalResult {
 		registry := NewContextLoaderRegistry()
+		registry.Register(testRoleStateLoader{})
 		registry.Register(testRelationshipLoader{state: relation})
 		registry.Register(testMemoryLoader{memories: nil})
 		registry.Register(testRuntimeProfileLoader{config: cfg})
@@ -385,8 +388,6 @@ func TestAppraisalRejectionSensitivityAffectsColdResponse(t *testing.T) {
 }
 
 func TestAppraisalNeedDeltasVaryByEventType(t *testing.T) {
-	runtimegate.Set(runtimegate.EmotionExtensionID, true)
-	t.Cleanup(func() { runtimegate.Set(runtimegate.EmotionExtensionID, false) })
 	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
 	config := map[string]interface{}{
 		"boundary": 0.7, "warmth": 0.55, "affection": 0.45,
@@ -405,6 +406,7 @@ func TestAppraisalNeedDeltasVaryByEventType(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.label, func(t *testing.T) {
 			registry := NewContextLoaderRegistry()
+			registry.Register(testRoleStateLoader{})
 			registry.Register(testRelationshipLoader{state: RelationshipState{
 				Trust: 0.5, Familiarity: 0.4, Security: 0.5,
 				Tension: 0.3, RepairConfidence: 0.5, Boundary: 0.5,

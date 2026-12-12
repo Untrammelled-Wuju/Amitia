@@ -106,7 +106,7 @@ func payloadHash(payload []byte) string {
 
 func validKind(kind string) bool {
 	switch kind {
-	case "conversation", "message", "summary", "memory", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "emotion", "checkpoint", "tool-result", "project", "worldbook", "group-round", "group-delivery", "group-invitation", RuntimeStateKindPsyche, RuntimeStateKindRelationship, RuntimeStateKindNeeds:
+	case "conversation", "message", "summary", "memory", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "checkpoint", "tool-result", "project", "worldbook", "group-round", "group-delivery", "group-invitation", RuntimeStateKindRelationship, RuntimeStateKindNeeds:
 		return true
 	default:
 		return false
@@ -600,15 +600,6 @@ func (s *OwnershipStore) ListPage(ctx context.Context, kind, role string, query 
 		}
 		statement += ` AND json_extract(CAST(body AS TEXT),'$.conversationId')=?`
 		arguments = append(arguments, query.ConversationID)
-		if query.ResourceID != "" {
-			statement += ` AND resource_id=?`
-			arguments = append(arguments, query.ResourceID)
-		}
-	case "emotion":
-		if query.ConversationID != "" {
-			statement += ` AND json_extract(CAST(body AS TEXT),'$.conversationId')=?`
-			arguments = append(arguments, query.ConversationID)
-		}
 		if query.ResourceID != "" {
 			statement += ` AND resource_id=?`
 			arguments = append(arguments, query.ResourceID)

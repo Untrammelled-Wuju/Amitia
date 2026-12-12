@@ -186,7 +186,7 @@ export function useDeviceOwnedConversation() {
 	  if (captured !== revision || result.executionScope.coreId !== coreId.value) throw new Error("服务状态已变化，旧记忆目录已丢弃");
 	  return result.roles;
 	}
-  async function resourcePreview(kind: "conversation" | "message" | "memory" | "summary" | "project" | "emotion", id: string, characterId: string) {
+  async function resourcePreview(kind: "conversation" | "message" | "memory" | "summary" | "project", id: string, characterId: string) {
     if (!enabled.value) throw new Error("设备数据服务尚未就绪");
     if (!id || !characterId) throw new Error("请先选择需要管理的数据");
     const captured = revision;
@@ -456,7 +456,7 @@ export function useDeviceOwnedConversation() {
     }
   }
 
-  async function edit(kind: "conversation" | "message" | "memory" | "summary" | "project" | "emotion", id: string, changes: Record<string, unknown> = {}, options: { deleted?: boolean; clear?: boolean; characterId?: string; expectedExecutionScope?: OwnedExecutionScope; expectedOwnerId?: string; expectedRevision?: number } = {}) {
+  async function edit(kind: "conversation" | "message" | "memory" | "summary" | "project", id: string, changes: Record<string, unknown> = {}, options: { deleted?: boolean; clear?: boolean; characterId?: string; expectedExecutionScope?: OwnedExecutionScope; expectedOwnerId?: string; expectedRevision?: number } = {}) {
     if (!enabled.value) throw new Error("设备数据服务尚未就绪");
     const captured = revision;
     let resource = resourceCache.get(`${kind}/${id}`);

@@ -82,7 +82,7 @@ func init() {
 					"tabId":        {Type: "string", Description: "Optional existing tab, requiring sessionId."},
 					"maxSteps":     {Type: "integer", Description: "Maximum autonomous steps, 1-30."},
 					"timeoutMs":    {Type: "integer", Description: "Overall timeout, 5000-180000 milliseconds."},
-					"allowedHosts": {Type: "array", Description: "Optional hostname allowlist for navigation."},
+					"allowedHosts": {Type: "array", Items: &tool.Property{Type: "string"}, Description: "Optional hostname allowlist for navigation."},
 					"keepSession":  {Type: "boolean", Description: "Keep a session created by this run open after completion."},
 				},
 				Required: []string{"goal"},

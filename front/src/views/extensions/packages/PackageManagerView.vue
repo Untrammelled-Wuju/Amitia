@@ -520,6 +520,7 @@
 
         <ExtensionSlot
           slot-id="extension.detail.tab"
+          :extension-id="detail.extensionId"
           :context="{ view: 'detail', extension: detail, enabled: detail.enabled }"
           :dispatch-key="detail.extensionId"
           fallback="none"

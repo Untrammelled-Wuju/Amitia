@@ -42,7 +42,6 @@ func configurationProviderRouter(db *gorm.DB) *gin.Engine {
 	settings := system.NewHandler(system.NewService(appctx, ""), db, nil, nil, nil, nil)
 	router.PUT("/config", settings.UpdateConfig)
 	router.PUT("/theme", settings.UpdateTheme)
-	router.PUT("/mood", settings.MoodDetectionConfig)
 	return router
 }
 
@@ -92,7 +91,6 @@ func TestConfigurationProvidersAndSettingsRejectRevocationAndAdministratorABA(t 
 	for _, request := range []struct{ method, path, body string }{
 		{http.MethodPut, "/config", `{"theme":"late","settings":{"k":"v"}}`},
 		{http.MethodPut, "/theme", `{"theme":"late"}`},
-		{http.MethodPut, "/mood", `{"enabled":true,"threshold":0.2}`},
 	} {
 		if code := configurationHTTPResult(t, router, old, request.method, request.path, request.body); code == 200 || code == 0 {
 			t.Fatalf("old appsettings scope survived ABA: %s", request.path)

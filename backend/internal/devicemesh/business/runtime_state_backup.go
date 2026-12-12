@@ -160,7 +160,7 @@ func (c *RuntimeStateBackupContributor) count(ctx context.Context, req dataporta
 }
 
 func (c *RuntimeStateBackupContributor) query(req dataportability.BackupRequest, selection string) (string, []any) {
-	query := fmt.Sprintf(`SELECT %s FROM kernel_device_owned_resources WHERE deleted=0 AND kind IN ('psyche','relationship','needs')`, selection)
+	query := fmt.Sprintf(`SELECT %s FROM kernel_device_owned_resources WHERE deleted=0 AND kind IN ('relationship','needs')`, selection)
 	args := make([]any, 0, 1)
 	if req.EffectiveScope() == dataportability.ScopeCharacter && req.CharacterID != "" {
 		query += ` AND role_id=?`

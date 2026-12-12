@@ -2,7 +2,6 @@ package psyche
 
 import (
 	"encoding/json"
-	"time"
 )
 
 type PersonalityConfig struct {
@@ -172,63 +171,4 @@ type RuntimeModulation struct {
 	Expression  ExpressionPolicy      `json:"expression"`
 	Sources     map[string]string     `json:"sources"`
 	Diagnostics []string              `json:"diagnostics"`
-}
-
-type EventType string
-
-const (
-	EventTypeInteraction EventType = "EVENT_TYPE_INTERACTION"
-	EventTypeAppraisal   EventType = "EVENT_TYPE_APPRAISAL"
-	EventTypeInternal    EventType = "EVENT_TYPE_INTERNAL"
-	EventTypeRecovery    EventType = "EVENT_TYPE_RECOVERY"
-)
-
-type EmotionDimensions struct {
-	Valence   float64 `json:"valence"`
-	Arousal   float64 `json:"arousal"`
-	Dominance float64 `json:"dominance"`
-}
-
-type MoodDimensions struct {
-	MoodValence float64 `json:"moodValence"`
-	MoodArousal float64 `json:"moodArousal"`
-}
-
-type PsycheState struct {
-	CharacterID  string            `gorm:"primaryKey;column:character_id" json:"characterId"`
-	Version      string            `gorm:"column:version" json:"version"`
-	StateVersion int               `json:"stateVersion" gorm:"column:state_version;default:0"`
-	Emotion      EmotionDimensions `gorm:"-" json:"emotion"`
-	Mood         MoodDimensions    `gorm:"-" json:"mood"`
-	Stress       float64           `gorm:"column:stress" json:"stress"`
-	Energy       float64           `gorm:"column:energy" json:"energy"`
-	CreatedAt    time.Time         `gorm:"column:created_at" json:"createdAt"`
-	UpdatedAt    time.Time         `gorm:"column:updated_at" json:"updatedAt"`
-}
-
-type PsycheEvent struct {
-	ID             string    `json:"id"`
-	CharacterID    string    `json:"characterId"`
-	Type           EventType `json:"type" gorm:"column:event_type"`
-	Source         string    `json:"source"`
-	ValenceDelta   float64   `json:"valenceDelta"`
-	ArousalDelta   float64   `json:"arousalDelta"`
-	DominanceDelta float64   `json:"dominanceDelta"`
-	StressDelta    float64   `json:"stressDelta"`
-	EnergyDelta    float64   `json:"energyDelta"`
-	Timestamp      time.Time `json:"timestamp" gorm:"column:created_at"`
-}
-
-type PsycheSnapshot struct {
-	ID               string    `json:"id"`
-	CharacterID      string    `json:"characterId"`
-	Version          string    `json:"version"`
-	Timestamp        time.Time `json:"timestamp" gorm:"column:created_at"`
-	EmotionValence   float64   `json:"emotionValence"`
-	EmotionArousal   float64   `json:"emotionArousal"`
-	EmotionDominance float64   `json:"emotionDominance"`
-	MoodValence      float64   `json:"moodValence"`
-	MoodArousal      float64   `json:"moodArousal"`
-	Stress           float64   `json:"stress"`
-	Energy           float64   `json:"energy"`
 }

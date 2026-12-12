@@ -95,6 +95,11 @@ func TestOwnedHostChatAppendAndReadShareActualOwner(t *testing.T) {
 	if _, found, err := characters.ReadCharacter(ctx, "two"); err != nil || found {
 		t.Fatalf("cross-role character exposed: %v %v", found, err)
 	}
+	catalogContext := kernel.WithHostAPIScope(ctx, kernel.HostAPIScopeContext{SpaceID: space})
+	catalog, err := characters.ListCharacters(catalogContext, space, true)
+	if err != nil || len(catalog) != 3 {
+		t.Fatalf("catalog without selected role: %d %v", len(catalog), err)
+	}
 	roles, err := characters.ListCharacters(ctx, space, true)
 	if err != nil || len(roles) != 3 {
 		t.Fatalf("Owner role catalog lost disabled roles or included foreign role: %q %v", roles, err)

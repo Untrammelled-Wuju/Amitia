@@ -85,8 +85,6 @@ func RegisterSystemRouter(r *gin.RouterGroup, ctx *app.AppContext, svc Service, 
 
 	r.GET("/config", sharedCoreAdminOnly(), handler.AppConfig)
 	r.PUT("/config", sharedCoreAdminOnly(), handler.UpdateConfig)
-	r.GET("/config/mood-detection", sharedCoreAdminOnly(), handler.MoodDetectionConfig)
-	r.PUT("/config/mood-detection", sharedCoreAdminOnly(), handler.MoodDetectionConfig)
 	r.GET("/config/settings", sharedCoreAdminOnly(), handler.ConfigSettings)
 
 	r.GET("/theme", sharedCoreAdminOnly(), handler.GetTheme)

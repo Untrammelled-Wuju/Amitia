@@ -125,6 +125,7 @@ func init() {
 					},
 					"operations": {
 						Type:        "array",
+						Items: &tool.Property{Type: "object"},
 						Description: "The modification operations to apply.",
 					},
 					"preview": {

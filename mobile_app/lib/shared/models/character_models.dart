@@ -50,24 +50,6 @@ class SpecialState {
   });
 }
 
-class PsycheState {
-  final String emotion;
-  final int intensity;
-  final int stability;
-  final String influence;
-  final String relationshipStatus;
-  final DateTime time;
-
-  PsycheState({
-    required this.emotion,
-    required this.intensity,
-    required this.stability,
-    required this.influence,
-    required this.relationshipStatus,
-    required this.time,
-  });
-}
-
 class TimelineEvent {
   final String id;
   final DateTime time;

@@ -85,10 +85,31 @@ func (r *kernelCharacterReader) ListCharacters(ctx context.Context, spaceID stri
 	if spaceID != "" && spaceID != host.SpaceID {
 		return nil, coordination.ErrWrongOwner
 	}
+	if host.CharacterID == "" {
+		actor, err := auth.RequireActor(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if actor.SpaceID.String() != host.SpaceID || actor.DeviceID == "" || host.SpaceID == "" || r.coreID == "" {
+			return nil, coordination.ErrWrongOwner
+		}
+		if r.engine == nil {
+			return nil, fmt.Errorf("character catalog engine unavailable")
+		}
+		device := actor.DeviceID.String()
+		roles, err := r.engine.CharacterCatalog(ctx, business.Request{SpaceID: host.SpaceID, DeviceID: device, TargetDeviceID: device, CoreID: r.coreID, RequestID: uuid.NewString()}, includeDisabled)
+		if err != nil {
+			return nil, err
+		}
+		return characterCatalogItems(roles)
+	}
 	roles, err := r.roleCatalog(ctx, includeDisabled)
 	if err != nil {
 		return nil, err
 	}
+	return characterCatalogItems(roles)
+}
+func characterCatalogItems(roles []coordination.Role) ([]json.RawMessage, error) {
 	items := make([]json.RawMessage, 0, len(roles))
 	for _, role := range roles {
 		raw, err := json.Marshal(map[string]any{"id": role.ID, "displayName": role.Name, "avatarRef": role.Avatar, "enabled": !role.Disabled})

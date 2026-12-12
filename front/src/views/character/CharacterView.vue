@@ -100,12 +100,6 @@ SPDX-License-Identifier: AGPL-3.0-only
               :key="`voice-${selectedId}`"
             />
           </el-tab-pane>
-          <el-tab-pane label="心理状态" name="psyche">
-            <CharacterPsycheView
-              v-if="activeTab === 'psyche'"
-              :key="`psyche-${selectedId}`"
-            />
-          </el-tab-pane>
           <el-tab-pane
             v-for="tab in characterExtensionTabs"
             :key="tab.contributionId"
@@ -113,6 +107,8 @@ SPDX-License-Identifier: AGPL-3.0-only
             :name="tab.entryKey || tab.contributionId"
           >
             <ExtensionContributionRenderer
+              v-if="activeTab === (tab.entryKey || tab.contributionId)"
+              :key="selectedId + tab.contributionId"
               :contribution="tab"
               :context="characterExtensionContext"
               slot-id="character.detail.tab"
@@ -388,7 +384,6 @@ import {
   AiCharacterSettingsView,
   CharacterVoiceView,
 } from "../../ui-index";
-import CharacterPsycheView from "@/views/character/CharacterPsycheView.vue";
 import ImportPackDialog from "@/views/character-config/components/ImportPackDialog.vue";
 import TemplatePickerDialog from "@/views/character-config/components/TemplatePickerDialog.vue";
 import ExtensionSlot from "@/components/extension/ExtensionSlot.vue";
@@ -538,7 +533,7 @@ const testAudioUrl = ref("");
 const activeTab = computed(() => {
   const p = route.path;
   if (p.endsWith("/voice")) return "voice";
-  if (p.endsWith("/psyche")) return "psyche";
+  if (route.name === "characterExtensionTab") return String(route.params.extensionTab);
   return "life-rules";
 });
 
@@ -685,7 +680,12 @@ function selectChar(c: any) {
 }
 
 function onTabChange(tab: string) {
-  if (selectedId.value) router.push(`/character/${selectedId.value}/${tab}`);
+  if (!selectedId.value) return;
+  if (tab === "voice" || tab === "life-rules") {
+    router.push({ name: "characterTab", params: { id: selectedId.value, tab } });
+    return;
+  }
+  router.push({ name: "characterExtensionTab", params: { id: selectedId.value, extensionTab: tab } });
 }
 
 function openCreate() {

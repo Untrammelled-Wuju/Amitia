@@ -83,7 +83,7 @@ func init() {
 					"goal":              {Type: "string", Description: "The concrete Android UI goal to accomplish."},
 					"maxSteps":          {Type: "integer", Description: "Maximum autonomous action steps, 1-30."},
 					"timeoutMs":         {Type: "integer", Description: "Overall timeout in milliseconds, 5000-180000."},
-					"allowedApps":       {Type: "array", Description: "Optional package-name allowlist the sub-agent may open."},
+					"allowedApps":       {Type: "array", Items: &tool.Property{Type: "string"}, Description: "Optional package-name allowlist the sub-agent may open."},
 					"displayId":         {Type: "integer", Description: "Target Android display ID. Use 0 for the main display."},
 					"ref":               {Type: "string", Description: "Optional virtual display ref used for launching apps and key events on a secondary display."},
 					"allowAdbFallback":  {Type: "boolean", Description: "Allow already-authorized ADB provider fallback. Never grants ADB permission."},

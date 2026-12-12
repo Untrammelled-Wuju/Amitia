@@ -1,0 +1,512 @@
+{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "com.amitia/psyche",
+    "name": {
+      "default": "角色心理状态"
+    },
+    "description": {
+      "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+    },
+    "version": "1.0.0",
+    "license": "AGPL-3.0-only",
+    "homepage": "https://amitia.untrammelled.top",
+    "categories": [
+      "companion",
+      "lifestyle"
+    ],
+    "keywords": [
+      "心理状态",
+      "角色",
+      "情绪历史"
+    ],
+    "publisher": {
+      "id": "com.amitia",
+      "displayName": "Amitia",
+      "trustLevel": "official"
+    }
+  },
+  "compatibility": {
+    "minHostVersion": "0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos",
+      "android",
+      "ios"
+    ]
+  },
+  "modules": [
+    {
+      "id": "psyche-runtime",
+      "name": {
+        "default": "心理状态"
+      },
+      "description": {
+        "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+      },
+      "runtime": {
+        "adapter": "javascript",
+        "entry": "dist/index.js",
+        "timeout": "120s",
+        "memoryBytes": 134217728,
+        "capabilities": {
+          "network": false,
+          "filesystem": false
+        },
+        "hostAccess": {
+          "filesystem": {
+            "mode": "none"
+          },
+          "network": {
+            "mode": "none"
+          },
+          "process": {
+            "mode": "none"
+          }
+        }
+      },
+      "contributions": [
+        {
+          "id": "psyche-command",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "管理角色心理状态"
+          },
+          "description": {
+            "default": "管理角色心理状态"
+          },
+          "spec": {
+            "toolId": "com.amitia/psyche/command",
+            "modelName": "psyche_command",
+            "handlerName": "command",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "payload": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "medium",
+            "sideEffect": "write",
+            "internal": true,
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "command"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write",
+            "character.read"
+          ]
+        },
+        {
+          "id": "psyche-context",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "读取与更新单个角色的会话状态"
+          },
+          "description": {
+            "default": "读取与更新单个角色的会话状态"
+          },
+          "spec": {
+            "toolId": "com.amitia/psyche/context",
+            "modelName": "psyche_context",
+            "handlerName": "context",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "phase",
+                "characterId"
+              ],
+              "properties": {
+                "phase": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "commit"
+                  ]
+                },
+                "characterId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "data": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "medium",
+            "sideEffect": "write",
+            "internal": true,
+            "metadata": {
+              "amitia.context.provides": [
+                "chat.role.state"
+              ],
+              "amitia.context.priority": 210,
+              "amitia.context.key": "psyche"
+            },
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "context"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write",
+            "character.read"
+          ]
+        },
+        {
+          "id": "psyche-character-desktop",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "心理状态"
+          },
+          "description": {
+            "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+          },
+          "spec": {
+            "contribution_id": "psyche-character-desktop",
+            "extension_id": "com.amitia/psyche",
+            "module_id": "psyche-runtime",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "心理状态"
+              },
+              "description": {
+                "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+              },
+              "icon": "heart"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/psyche-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 210
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "psyche-character-desktop",
+              "cell_id": "psyche-character-desktop"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "管理心理状态"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/psyche/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "psyche-character-desktop-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "psyche-settings-desktop",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "心理状态"
+          },
+          "description": {
+            "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+          },
+          "spec": {
+            "contribution_id": "psyche-settings-desktop",
+            "extension_id": "com.amitia/psyche",
+            "module_id": "psyche-runtime",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "extension.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "心理状态"
+              },
+              "description": {
+                "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+              },
+              "icon": "heart"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/psyche-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 210
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/psyche",
+              "cell_id": "psyche-settings-desktop"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "管理心理状态"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/psyche/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "psyche-settings-desktop-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "psyche-character-mobile",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "心理状态"
+          },
+          "description": {
+            "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+          },
+          "spec": {
+            "contribution_id": "psyche-character-mobile",
+            "extension_id": "com.amitia/psyche",
+            "module_id": "psyche-runtime",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "心理状态"
+              },
+              "description": {
+                "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+              },
+              "icon": "heart"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/psyche-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 210
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "psyche-character-mobile",
+              "cell_id": "psyche-character-mobile"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "管理心理状态"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/psyche/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "psyche-character-mobile-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "psyche-settings-mobile",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "心理状态"
+          },
+          "description": {
+            "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+          },
+          "spec": {
+            "contribution_id": "psyche-settings-mobile",
+            "extension_id": "com.amitia/psyche",
+            "module_id": "psyche-runtime",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "extension.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "心理状态"
+              },
+              "description": {
+                "default": "为选中的角色记录情绪变化、心境、压力与精力，并在对话中使用各自的状态。"
+              },
+              "icon": "heart"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/psyche-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 210
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/psyche",
+              "cell_id": "psyche-settings-mobile"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "管理心理状态"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/psyche/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "psyche-settings-mobile-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        }
+      ],
+      "placement": "device"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "storage.state.read",
+      "reason": "读取各角色开关、心理状态与历史。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "storage.state.write",
+      "reason": "保存角色配置和心理状态。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "character.read",
+      "reason": "列出当前空间角色，读取已开启角色的会话评估、关系、需求与信念。",
+      "required": true,
+      "scope": "global"
+    },
+    {
+      "name": "tool.invoke",
+      "reason": "执行插件页面操作。",
+      "required": true,
+      "scope": "extension"
+    }
+  ],
+  "data": {
+    "schemaVersion": 1,
+    "backup": true,
+    "export": true,
+    "uninstall": "retain"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "contentTreeHash": ""
+  }
+}

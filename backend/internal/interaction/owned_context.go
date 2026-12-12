@@ -97,11 +97,6 @@ func WithOwnedContext(ctx context.Context, scope coordination.ExecutionScope, da
 				value.Waits = append(value.Waits, continuity.WaitSummary{ID: wait.ID, Type: wait.WaitType, Description: wait.Description, ResumeHint: wait.ResumeHint, DueAt: wait.DueAt})
 			}
 			snapshot.Continuity = FieldReady(value, "owned-continuity", version)
-		case "psyche":
-			if err := json.Unmarshal(row.Body, &snapshot.Psyche.Value); err != nil {
-				return ctx, err
-			}
-			snapshot.Psyche.Source, snapshot.Psyche.Status, snapshot.Psyche.Version = "owned-psyche", LoadStatusReady, "owned-psyche:"+strconv.FormatInt(row.Revision, 10)
 		case "relationship":
 			if err := json.Unmarshal(row.Body, &snapshot.Relationship.Value); err != nil {
 				return ctx, err

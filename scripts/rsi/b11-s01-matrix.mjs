@@ -11,14 +11,14 @@ export const CARD_ID = 'B11-S01'
 
 export const INVENTORY_FILE = 'backend/internal/extension/kernel/plugincontract/testdata/core-call-inventory.json'
 export const EMPTY_ANCHOR_DIR = 'backend/internal/emotionstate'
-export const EMOTION_BUSINESS_FILE = 'backend/internal/devicemesh/business/emotion.go'
+export const EMOTION_BUSINESS_FILE = 'plugins-code/psyche/amitia-extension.json'
 export const RELATIONSHIP_ENGINE_FILE = 'backend/internal/relationship/engine.go'
 export const RELATIONSHIP_UPDATE_FILE = 'backend/internal/relationship/engine_update.go'
 export const RELATIONSHIP_CONFLICT_FILE = 'backend/internal/relationship/conflict_repair.go'
 export const PSYCHE_RUNTIME_FILE = 'backend/internal/psyche/runtime.go'
-export const PSYCHE_STATE_FILE = 'backend/internal/psyche/state.go'
+export const PSYCHE_STATE_FILE = 'plugins-code/psyche/src/runtime/index.mjs'
 export const PSYCHE_COMPILER_FILE = 'backend/internal/psyche/compiler.go'
-export const CHAT_PSYCHE_CALLER_FILE = 'backend/internal/chat/owned_state_psyche.go'
+export const CHAT_PSYCHE_CALLER_FILE = 'backend/cmd/server/owned_role_state.go'
 export const TEMPORAL_REL_CALLER_FILE = 'backend/internal/temporal/relationship_time_service.go'
 export const INTERACTION_DECISION_FILE = 'backend/internal/interaction/runtime_decision.go'
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
@@ -58,10 +58,10 @@ export const SOURCE_GUARDS = [
   {
     file: PSYCHE_STATE_FILE,
     patterns: [
-      'func NewPsycheState(characterID string) PsycheState {',
-      'func ApplyEvent(state PsycheState, event PsycheEvent) PsycheState {'
+      'const baseline = () => ({',
+      'function advance(state, appraisal, at) {'
     ],
-    why: '心理状态构建与事件应用入口必须在 state.go 中保持纯函数签名'
+    why: '心理状态构建与事件应用入口必须在插件运行时中保持纯函数签名'
   },
   {
     file: PSYCHE_COMPILER_FILE,
@@ -74,15 +74,15 @@ export const SOURCE_GUARDS = [
   {
     file: EMOTION_BUSINESS_FILE,
     patterns: [
-      'const EmotionSnapshotKind = "emotion"',
-      'func (e *Engine) ImportEmotionSnapshot(ctx context.Context, request Request, snapshot EmotionSnapshot) error {'
+      '"chat.role.state"',
+      '"com.amitia/psyche/context"'
     ],
-    why: 'emotionstate 目录为空时，情绪快照落库归属由 devicemesh/business/emotion.go 承接'
+    why: '插件声明会话状态提供者'
   },
   {
     file: CHAT_PSYCHE_CALLER_FILE,
-    patterns: ['"github.com/u-ai/backend/internal/psyche"'],
-    why: '对话状态演化主链必须经 internal/chat/owned_state_psyche.go 调用 psyche'
+    patterns: ['ListContextProviders(ctx, "chat.role.state")'],
+    why: '会话按提供者声明读取角色状态'
   },
   {
     file: SPEC_FILE,
@@ -104,17 +104,17 @@ export const ABSENT_GUARDS = [
   },
   {
     file: 'backend/internal/extension/kernel/host_api_routes.go',
-    patterns: ['UpdateRelationship', 'ModulateRuntime', 'ImportEmotionSnapshot'],
+    patterns: ['UpdateRelationship', 'ModulateRuntime'],
     why: '情绪、心理与关系计算入口不得混入 Host API 路由定义'
   }
 ]
 
 export const EVIDENCE_ROWS = [
-  '锚点 backend/internal/emotionstate/ 实测为空目录，情绪快照实体归属 devicemesh/business/emotion.go',
+  '锚点 backend/internal/emotionstate/ 实测为空目录，心理状态由插件独立存储',
   '目录型锚点 internal/relationship/ 与 internal/psyche/ 扫描全部生产 Go 文件，跳过 _test.go 并逐条记录',
   'relationship/ 提供 UpdateRelationship、ComputeRepairConfidence 与 relationship-delta-formula-v1 纯计算链',
-  'psyche/ 提供 NewPsycheState、ApplyEvent、ModulateRuntime 与 CompilePersonality 状态演化链',
-  '内部调用方命中 chat/owned_state_psyche.go、decision/*、interaction/runtime_decision.go 与 temporal/relationship_time_*',
+  '插件负责初始状态与事件演化，宿主保留人格编译和调节',
+  '内部调用方命中 cmd/server/owned_role_state.go、decision/*、interaction/runtime_decision.go 与 temporal/relationship_time_*',
   'relationship/ 与 psyche/ 本身不直接注册 Gin HTTP 路由，routeRegistrations 为 0',
   '同名基名审计区分 psyche/compiler.go 与 personality/compiler.go，均按完整包目录收敛',
   'builtinDeclaration=NoBuiltin：全仓 CoreCapabilitySpec 只有 memory.search，情绪与关系域声明为 NoBuiltin'
@@ -297,7 +297,7 @@ export function evaluate({ root }) {
     checks,
     rows,
     problems,
-    isolationProof: '仅静态读取 internal/emotionstate/、internal/relationship/、internal/psyche/ 与 devicemesh/business/emotion.go；未启动 Core、未读写 AmitiaData'
+    isolationProof: '仅静态读取 internal/emotionstate/、internal/relationship/、internal/psyche/ 与 plugins-code/psyche；未启动 Core、未读写 AmitiaData'
   }
 }
 

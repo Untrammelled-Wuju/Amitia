@@ -3,7 +3,6 @@ package interaction
 import (
 	"strings"
 
-	"github.com/u-ai/backend/internal/extension/runtimegate"
 	"github.com/u-ai/backend/internal/psyche/appraisal"
 	"github.com/u-ai/backend/internal/psyche/budget"
 )
@@ -47,7 +46,7 @@ func (p *RuntimePipeline) runAppraisal(snapshot ContextSnapshot, scope Interacti
 	if p.appraisalEngine == nil || req.IsInternal {
 		return nil
 	}
-	if !runtimegate.IsEnabled(runtimegate.EmotionExtensionID) {
+	if snapshot.Psyche.Status != LoadStatusReady {
 		return &AppraisalResult{EventType: string(AppraisalCatChat)}
 	}
 	sens := extractAppraisalSensitivities(snapshot)

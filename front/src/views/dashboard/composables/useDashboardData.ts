@@ -5,10 +5,6 @@ import { ref, computed, onMounted, onUnmounted } from "vue";
 import { usageNumber, usageScopeLabel } from "@/runtime/usage-view";
 import { useApi } from "../../../composables/useApi";
 import { useDeviceOwnedConversation } from "@/composables/useDeviceOwnedConversation";
-import {
-  projectOwnedRuntimeState,
-  type OwnedRuntimeStateEnvelope,
-} from "@/runtime/owned-runtime-state";
 
 export function useDashboardData() {
   const { get, post } = useApi();
@@ -36,10 +32,6 @@ export function useDashboardData() {
   const feedbackTotal = ref(0);
   const feedbackByType = ref<Record<string, number>>({});
   const feedbackRecent = ref<any[]>([]);
-  const psycheState = ref<import("../../../types").PsycheStateSnapshot | null>(
-    null,
-  );
-  const psycheLoading = ref(false);
   const characters = ref<any[]>([]);
   const dailyData = ref<any[]>([]);
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -381,27 +373,6 @@ dailyData.value = [];
     return defaultChar?.id || "";
   }
 
-  async function fetchPsycheState() {
-    psycheLoading.value = true;
-    try {
-      const charId = getActiveCharacterId();
-      if (!charId) {
-        psycheState.value = null;
-        return;
-      }
-      const data = await get<OwnedRuntimeStateEnvelope>(
-        "/api/device-mesh/v1/business/runtime-state",
-        { characterId: charId },
-      );
-      psycheState.value = projectOwnedRuntimeState(data) as import("../../../types").PsycheStateSnapshot;
-    } catch (error) {
-  console.error("[original-error]", error);
-psycheState.value = null;
-    } finally {
-      psycheLoading.value = false;
-    }
-  }
-
   async function fetchFeedbackStats() {
     try {
       const res: any = await ownedManagementRequest("feedback-stats");
@@ -429,7 +400,6 @@ psycheState.value = null;
       fetchUsageOverview(),
       fetchUsageDaily(),
     ]);
-    await fetchPsycheState();
   }
 
   onMounted(() => {
@@ -489,11 +459,8 @@ psycheState.value = null;
     fetchActiveChar,
     fetchTodayStats,
     fetchUsageOverview,
-    psycheState,
-    psycheLoading,
     fetchRecentImports,
     fetchFeedbackStats,
-    fetchPsycheState,
     fetchUsageDaily,
     refreshAll,
   };

@@ -332,3 +332,26 @@ func TestPluginMetadataConcurrentBatches(t *testing.T) {
 	}
 	metadataLog(t, "concurrent batches=2 entries=1000 spawn_calls=0")
 }
+
+func TestEnsureEnabledAfterRuntimeDetach(t *testing.T) {
+	ctx := context.Background()
+	installer := NewInstaller(&mockSpawner{})
+	const id = "example/roles"
+	if _, err := installer.InstallBatch(ctx, []Manifest{{ID: id, Version: "1.0.0"}}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := installer.EnsureEnabled(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installer.EnsureActivated(ctx, id, TriggerPage); err != nil {
+			t.Fatal(err)
+		}
+		if err := installer.DetachRuntime(id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installer.EnsureActivated(ctx, id, TriggerPage); !errors.Is(err, ErrExecuteDenied) {
+			t.Fatalf("disabled activation: %v", err)
+		}
+	}
+}

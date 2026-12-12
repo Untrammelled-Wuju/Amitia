@@ -73,8 +73,6 @@ type Service interface {
 	MaintenanceDiagnose() map[string]interface{}
 	MaintenanceExportDiagnostic() map[string]interface{}
 	MaintenanceReloadConfig() map[string]interface{}
-	MoodDetectionConfig() map[string]interface{}
-	UpdateMoodDetectionConfig(body map[string]interface{}) map[string]interface{}
 	OnboardingComplete() map[string]interface{}
 	OnboardingReset() map[string]interface{}
 	OnboardingStatus() map[string]interface{}

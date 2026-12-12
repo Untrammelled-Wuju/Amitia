@@ -27,7 +27,7 @@ describe("builtin route ownership", () => {
       "/characters/teams",
       "/character",
       "/character/:id",
-      "/character/:id/:tab(life-rules|voice|psyche)",
+      "/character/:id/:tab(life-rules|voice)",
       "/world-book",
       "/memory",
       "/memory-manager",

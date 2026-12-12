@@ -116,7 +116,6 @@
 | 操作 | 已核对的现有后端入口与所有者 |
 | --- | --- |
 | 保存审计、访问安全 | `PUT /api/audit/settings`、`PUT /api/security/access-config` 使用 `sharedCoreAdminOnly()`，由 `updateAdministratorSettings` 转入既有上下文事务，更新应用设置 |
-| 保存情绪检测 | `PUT /api/config/mood-detection` 使用 `sharedCoreAdminOnly()`，由 `MoodDetectionConfig` 转入 `UpdateMoodDetectionConfigContext` |
 | 清空审计和模型错误 | `DELETE /api/audit/logs`、`DELETE /api/logs/model-errors` 使用 `sharedCoreAdminOnly()`，由 `AdministratorActionContext` 分别删除认证空间内的审计事件、清理符合条件的本机日志行 |
 | 清空统计 | `DELETE /api/usage/clear` 经 `usageAccess` 和 `UsageClear` 核对当前身份与预期 Core、设备范围，`ModelUsageStore.Clear` 只推进统计基线 |
 | 查看日志文件 | `GET /api/logs/files/:name` 使用 `sharedCoreAdminOnly()`，读取运行时日志尾部 |

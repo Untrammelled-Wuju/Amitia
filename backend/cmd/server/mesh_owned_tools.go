@@ -629,7 +629,7 @@ func rsiControlCapabilitiesToolDefinition() tool.Tool {
 		Description: "Discover the real controllable capabilities of this space: settings, pages, plugins, devices and feature contracts. Every entry names its authoritative owner, whether it is read-only browsing or has side effects, and which actions are executable now. 发现本空间可控制的设置、页面、插件、设备与功能开关；默认 dry-run，只读浏览，不产生副作用。",
 		Parameters: tool.Parameters{Type: "object", Properties: map[string]tool.Property{
 			"query":  {Type: "string", Description: "Search keywords matched against real capability names, identifiers and descriptions; empty lists all (bounded by limit)"},
-			"kinds":  {Type: "array", Description: "Optional filter: setting, page, plugin, device, feature"},
+			"kinds":  {Type: "array", Items: &tool.Property{Type: "string"}, Description: "Optional filter: setting, page, plugin, device, feature"},
 			"dryRun": {Type: "boolean", Description: "When true (default) only read-only browse actions are returned; when false side-effect actions appear with executable/approval requirements"},
 			"limit":  {Type: "integer", Description: "Maximum entries to return (1-200, default 50)"},
 		}},

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	amitialog "log"
 	"strings"
 	"sync"
 	"time"
@@ -534,6 +533,18 @@ func (h *PageHost) SetExtensionActivator(a ExtensionActivator) {
 	h.activator = a
 }
 
+// EnsureExtension 在直接加载扩展 UI 模块（客户端模块/页面模块）前确保其运行时已激活。
+// 与 OpenPage 使用同一按需激活入口，避免模块已装载但动作因 runtime_unavailable 失败。
+func (h *PageHost) EnsureExtension(ctx context.Context, extensionID string) error {
+	h.mu.RLock()
+	activator := h.activator
+	h.mu.RUnlock()
+	if activator == nil || strings.TrimSpace(extensionID) == "" {
+		return nil
+	}
+	return activator.EnsureActivated(ctx, extensionID, TriggerPage)
+}
+
 type PageRegistrationInput struct {
 	PageID          PageID
 	ExtensionID     ExtensionID
@@ -733,17 +744,22 @@ func (h *PageHost) HandleExtensionUpdated(ctx context.Context, extensionID Exten
 }
 
 func (h *PageHost) HandleExtensionUninstalled(ctx context.Context, extensionID ExtensionID) (int, error) {
+	return h.UnregisterByExtension(ctx, extensionID)
+}
+
+func (h *PageHost) UnregisterByExtension(ctx context.Context, extensionID ExtensionID) (int, error) {
 	count := h.sessions.DestroyByExtension(extensionID)
 	defs, err := h.registry.ListByExtension(ctx, extensionID)
 	if err != nil {
 		return count, err
 	}
+	var errs []error
 	for _, def := range defs {
 		if err := h.registry.Unregister(ctx, def.contributionID); err != nil {
-			amitialog.Printf("[original-error] %v", err)
+			errs = append(errs, err)
 		}
 	}
-	return count, nil
+	return count, errors.Join(errs...)
 }
 
 type DeepLink struct {

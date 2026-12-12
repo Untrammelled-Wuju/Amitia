@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestParametersRequiredArray(t *testing.T) {
+	for _, tc := range []struct {
+		required []string
+		want     string
+	}{{nil, "[]"}, {[]string{}, "[]"}, {[]string{"query"}, `["query"]`}} {
+		raw, err := json.Marshal(Parameters{Type: "object", Properties: map[string]Property{"query": {Type: "string"}}, Required: tc.required})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if string(schema["required"]) != tc.want {
+			t.Errorf("expected required=%s, got %s", tc.want, raw)
+		}
+	}
+}
+
 func TestB18ParseParametersSchemaPreservesComplexFields(t *testing.T) {
 	complexSchema := json.RawMessage(`{
 		"type": "object",

@@ -46,6 +46,12 @@ func (h *HTTPHandler) handleAppModuleTicket(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusForbidden, "app_module_forbidden", "contribution does not declare command")
 		return
 	}
+	if h.pageHost != nil {
+		if err := h.pageHost.EnsureExtension(r.Context(), string(definition.ExtensionID)); err != nil {
+			writeError(w, http.StatusBadGateway, "app_module_runtime_unavailable", err.Error())
+			return
+		}
+	}
 	expiresAt := time.Now().Add(time.Hour).Unix()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"extensionId":    body.ExtensionID,

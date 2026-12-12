@@ -2133,7 +2133,18 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	if err := reconcileBuiltinUIContributions(ctx, builtinCatalog, uiContribRepo); err != nil {
 		return nil, fmt.Errorf("kernel: reconcile builtin ui contributions: %w", err)
 	}
-	savedContribs, _ := uiContribRepo.ListAll(ctx)
+	savedContribs, err := uiContribRepo.ListAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("kernel: list UI contributions: %w", err)
+	}
+	uiInstallations, err := instRepo.ListInstallations(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("kernel: list UI installations: %w", err)
+	}
+	disabledUI := make(map[ui_contribution.ExtensionID]bool)
+	for _, inst := range uiInstallations {
+		disabledUI[ui_contribution.ExtensionID(inst.ExtensionID)] = inst.InstallationState != domain.InstallationStateInstalled || inst.EnablementState != domain.EnablementEnabled
+	}
 	slotRegistry := extension_slots.DefaultSlotRegistry()
 	pageRegistry := extension_page_host.NewPageRegistry()
 	pageSessionMgr := extension_page_host.NewSessionManager()
@@ -2145,6 +2156,9 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	schemaCache := schema_ui.NewCompilerCache()
 	schemaRegistry := schema_ui.NewSchemaRegistry(schemaValidator, schemaCache)
 	for _, def := range savedContribs {
+		if disabledUI[def.ExtensionID] {
+			continue
+		}
 		if def.Entry.SchemaPath != "" || def.Sandbox.Type == ui_contribution.SandboxSchemaRenderer {
 			if len(def.Schema) > 0 {
 				if err := schemaRegistry.LoadFromBytesWithContext(string(def.ExtensionID), string(def.ContributionID), def.Integrity.Generation, "", "", def.Schema); err != nil {

@@ -6,9 +6,7 @@ import (
 )
 
 const (
-	EmotionExtensionID             = "com.amitia.builtin.emotion"
 	ActiveTaskExtensionID          = "com.amitia/active-task"
-	HostRuntimeCharacterPsyche     = "host.character.psyche"
 	HostRuntimeCharacterActiveTask = "host.character.active-task"
 	HostRuntimeCharacterDetail     = "host.character.detail"
 	HostRuntimeCharacterTeams      = "host.character.teams"
@@ -47,12 +45,7 @@ var (
 	states = map[string]bool{}
 )
 
-var defaultEnabled = map[string]bool{
-	EmotionExtensionID: false,
-}
-
 var hostRuntimeAllowlist = map[string]struct{}{
-	HostRuntimeCharacterPsyche:     {},
 	HostRuntimeCharacterActiveTask: {},
 	HostRuntimeCharacterDetail:     {},
 	HostRuntimeCharacterTeams:      {},
@@ -94,12 +87,9 @@ func Set(extensionID string, enabled bool) {
 
 func IsEnabled(extensionID string) bool {
 	gateMu.RLock()
-	value, ok := states[extensionID]
+	value := states[extensionID]
 	gateMu.RUnlock()
-	if ok {
-		return value
-	}
-	return defaultEnabled[extensionID]
+	return value
 }
 
 func HostRuntimeAllowed(runtimeID string) bool {

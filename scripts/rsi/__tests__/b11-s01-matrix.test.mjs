@@ -60,6 +60,7 @@ test('B11S01 空目录审计与入口扫描非空且 UNMAPPED 逐条给原因', 
   const coverage = coverageOf(scan)
   const reasons = enrichUnmappedReasons(repoRoot, scan, coverage)
   assert.ok(coverage.entries >= 180)
+  assert.ok(scan.scannedFiles.includes(resolve(repoRoot, 'backend/internal/interaction/runtime_appraisal.go')))
   assert.equal(reasons.length, coverage.unmapped)
   for (const reason of reasons) assert.ok(reason.length > 0)
   assert.equal(scan.skipped.filter((item) => !item.path.endsWith('_test.go')).length, 0)

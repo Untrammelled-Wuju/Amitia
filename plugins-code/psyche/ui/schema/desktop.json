@@ -1,0 +1,367 @@
+{
+  "schemaVersion": "schema-ui/1",
+  "type": "document",
+  "title": "心理状态",
+  "lifecycle": {
+    "onMount": [
+      {
+        "action_id": "command",
+        "target": "tool",
+        "input": {
+          "action": "list",
+          "payload": {}
+        },
+        "statePath": "view"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "actionId": "command",
+      "target": "tool"
+    }
+  ],
+  "dataSources": [],
+  "children": [
+    {
+      "id": "psyche-page",
+      "type": "page",
+      "children": [
+        {
+          "id": "summary",
+          "type": "key_value",
+          "props": {
+            "title": "角色心理状态",
+            "columns": 2
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.summary"
+            }
+          ]
+        },
+        {
+          "id": "tools",
+          "type": "button_group",
+          "children": [
+            {
+              "id": "refresh",
+              "type": "button",
+              "props": {
+                "text": "刷新角色"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "list",
+                    "payload": {}
+                  },
+                  "statePath": "view"
+                }
+              ]
+            },
+            {
+              "id": "disable",
+              "type": "button",
+              "props": {
+                "text": "全部关闭"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "disableAll",
+                    "payload": {}
+                  },
+                  "statePath": "view",
+                  "confirmation": "确认关闭全部角色的心理状态？已保存的数据会保留。"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "roles",
+          "type": "gallery",
+          "props": {
+            "variant": "cards",
+            "titleField": "name",
+            "subtitleField": "summary",
+            "summaryField": "summary",
+            "minItemWidth": 250,
+            "showCount": false,
+            "emptyText": "尚未创建角色",
+            "itemActions": [
+              {
+                "id": "inspect",
+                "label": "查看状态",
+                "type": "primary",
+                "plain": true,
+                "action_id": "command",
+                "target": "tool",
+                "input": {
+                  "action": "inspect",
+                  "payload": {
+                    "role": "$item.id"
+                  }
+                },
+                "statePath": "view"
+              },
+              {
+                "id": "toggle",
+                "label": "$item.button",
+                "type": "primary",
+                "plain": true,
+                "action_id": "command",
+                "target": "tool",
+                "input": {
+                  "action": "set",
+                  "payload": {
+                    "role": "$item.id",
+                    "mode": "$item.mode"
+                  }
+                },
+                "statePath": "view"
+              }
+            ]
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.roles"
+            }
+          ]
+        },
+        {
+          "id": "overview",
+          "type": "key_value",
+          "props": {
+            "title": "当前角色",
+            "columns": 2
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.overview"
+            }
+          ]
+        },
+        {
+          "id": "metrics",
+          "type": "key_value",
+          "props": {
+            "title": "情绪与心境",
+            "columns": 2
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.metrics"
+            }
+          ]
+        },
+        {
+          "id": "needs",
+          "type": "key_value",
+          "props": {
+            "title": "心理需求",
+            "columns": 2
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.needs"
+            }
+          ]
+        },
+        {
+          "id": "relationship",
+          "type": "key_value",
+          "props": {
+            "title": "关系状态",
+            "columns": 2
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.relationship"
+            }
+          ]
+        },
+        {
+          "id": "beliefs",
+          "type": "key_value",
+          "props": {
+            "title": "信念",
+            "columns": 2
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.beliefs"
+            }
+          ]
+        },
+        {
+          "id": "record-controls",
+          "type": "button_group",
+          "children": [
+            {
+              "id": "record",
+              "type": "button",
+              "props": {
+                "text": "切换历史记录开关"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "record",
+                    "payload": {
+                      "role": "$state.view.selected"
+                    }
+                  },
+                  "statePath": "view"
+                }
+              ]
+            },
+            {
+              "id": "all",
+              "type": "button",
+              "props": {
+                "text": "记录全部"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "threshold",
+                    "payload": {
+                      "role": "$state.view.selected",
+                      "threshold": 0
+                    }
+                  },
+                  "statePath": "view"
+                }
+              ]
+            },
+            {
+              "id": "middle",
+              "type": "button",
+              "props": {
+                "text": "变化 ≥ 5%"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "threshold",
+                    "payload": {
+                      "role": "$state.view.selected",
+                      "threshold": 0.05
+                    }
+                  },
+                  "statePath": "view"
+                }
+              ]
+            },
+            {
+              "id": "high",
+              "type": "button",
+              "props": {
+                "text": "变化 ≥ 10%"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "threshold",
+                    "payload": {
+                      "role": "$state.view.selected",
+                      "threshold": 0.1
+                    }
+                  },
+                  "statePath": "view"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "history",
+          "type": "gallery",
+          "props": {
+            "variant": "cards",
+            "titleField": "title",
+            "summaryField": "detail",
+            "subtitleField": "detail",
+            "emptyText": "暂无情绪历史",
+            "minItemWidth": 250,
+            "itemActions": [
+              {
+                "id": "delete",
+                "label": "删除记录",
+                "type": "primary",
+                "plain": true,
+                "action_id": "command",
+                "target": "tool",
+                "input": {
+                  "action": "delete",
+                  "payload": {
+                    "role": "$item.role",
+                    "record": "$item.id"
+                  }
+                },
+                "statePath": "view",
+                "confirmation": "确认删除这条记录？"
+              }
+            ]
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "view.history"
+            }
+          ]
+        },
+        {
+          "id": "clear",
+          "type": "button",
+          "props": {
+            "text": "清空当前角色情绪历史"
+          },
+          "actions": [
+            {
+              "action_id": "command",
+              "target": "tool",
+              "input": {
+                "action": "clear",
+                "payload": {
+                  "role": "$state.view.selected"
+                }
+              },
+              "statePath": "view",
+              "confirmation": "确认清空当前角色的情绪历史？"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

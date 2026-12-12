@@ -6,7 +6,6 @@ class DashboardRunInfo {
   final List<String> recentErrors;
   final String accessRisk;
   final List<String> recentTasks;
-  final String psycheSummary;
 
   DashboardRunInfo({
     this.backendStatus = '运行中',
@@ -16,7 +15,6 @@ class DashboardRunInfo {
     this.recentErrors = const [],
     this.accessRisk = '低风险',
     this.recentTasks = const [],
-    this.psycheSummary = '心情愉快，状态稳定',
   });
 }
 

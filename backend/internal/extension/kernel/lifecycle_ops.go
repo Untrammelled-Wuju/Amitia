@@ -426,10 +426,12 @@ func (tx *enableTransaction) rollback(ctx context.Context) error {
 
 	if tx.uiRegistered {
 		if tx.runtime.container.UIHost != nil {
-			tx.runtime.container.UIHost.DisableExtension(ui_contribution.ExtensionID(tx.extID))
+			tx.runtime.container.UIHost.UnregisterByExtension(ui_contribution.ExtensionID(tx.extID))
 		}
 		if tx.runtime.container.PageHost != nil {
-			tx.runtime.container.PageHost.HandleExtensionDisabled(ctx, extension_page_host.ExtensionID(tx.extID))
+			if _, err := tx.runtime.container.PageHost.UnregisterByExtension(ctx, extension_page_host.ExtensionID(tx.extID)); err != nil {
+				rollbackErrs = append(rollbackErrs, err)
+			}
 		}
 		tx.saveCompensation(ctx, "register_ui", "unregister_ui")
 	}
@@ -788,8 +790,10 @@ func (r *Runtime) Disable(ctx context.Context, extensionID string) error {
 		}
 	}
 
-	r.container.UIHost.DisableExtension(ui_contribution.ExtensionID(extensionID))
-	r.container.PageHost.HandleExtensionDisabled(ctx, extension_page_host.ExtensionID(extensionID))
+	r.container.UIHost.UnregisterByExtension(ui_contribution.ExtensionID(extensionID))
+	if _, err := r.container.PageHost.UnregisterByExtension(ctx, extension_page_host.ExtensionID(extensionID)); err != nil {
+		disableErrs = append(disableErrs, err)
+	}
 
 	if r.container.ContributionInstaller != nil {
 		if err := r.container.ContributionInstaller.DeactivateContributions(ctx, extID); err != nil {

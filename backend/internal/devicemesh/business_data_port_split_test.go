@@ -62,19 +62,19 @@ func TestCommitSplitsDeviceChatAndCoreRuntimeStateByOwner(t *testing.T) {
 	commit := coordination.Commit{Scope: scope, Mutations: []coordination.Mutation{
 		{Kind: "message", ID: "request/assistant", RoleID: "role", Body: json.RawMessage(`{"content":"reply"}`)},
 		{Kind: "checkpoint", ID: "turn/request", RoleID: "role", ExpectedRevision: coordination.RevisionCurrent, Body: json.RawMessage(`{"status":"completed"}`)},
-		{Kind: "psyche", ID: "role/role", RoleID: "role", ExpectedRevision: 24, Body: json.RawMessage(`{"valence":0.6}`)},
-	}, Dependencies: []coordination.ResourceVersion{{Kind: "message", ID: "request/user", Revision: 1}, {Kind: "psyche", ID: "role/role", Revision: 24}}}
+		{Kind: "needs", ID: "role/role", RoleID: "role", ExpectedRevision: 24, Body: json.RawMessage(`{"valence":0.6}`)},
+	}, Dependencies: []coordination.ResourceVersion{{Kind: "message", ID: "request/user", Revision: 1}, {Kind: "needs", ID: "role/role", Revision: 24}}}
 	ack, err := rt.Commit(t.Context(), commit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ack.OwnerID != "phone" || ack.RequestID != "request" || ack.Versions["message/request/assistant"] != 1 || ack.Versions["psyche/role/role"] != 25 {
+	if ack.OwnerID != "phone" || ack.RequestID != "request" || ack.Versions["message/request/assistant"] != 1 || ack.Versions["needs/role/role"] != 25 {
 		t.Fatalf("combined acknowledgement=%+v", ack)
 	}
 	if len(devicePort.commits) != 1 || len(devicePort.commits[0].Mutations) != 2 || len(devicePort.commits[0].Dependencies) != 1 {
 		t.Fatalf("device commit was not isolated: %+v", devicePort.commits)
 	}
-	if len(corePort.commits) != 1 || len(corePort.commits[0].Mutations) != 1 || corePort.commits[0].Mutations[0].Kind != "psyche" || len(corePort.commits[0].Dependencies) != 1 || corePort.commits[0].Scope.ResourceOwnerID != "core" || corePort.commits[0].Scope.RoleOwnerID != "core" {
+	if len(corePort.commits) != 1 || len(corePort.commits[0].Mutations) != 1 || corePort.commits[0].Mutations[0].Kind != "needs" || len(corePort.commits[0].Dependencies) != 1 || corePort.commits[0].Scope.ResourceOwnerID != "core" || corePort.commits[0].Scope.RoleOwnerID != "core" {
 		t.Fatalf("core commit was not isolated: %+v", corePort.commits)
 	}
 }

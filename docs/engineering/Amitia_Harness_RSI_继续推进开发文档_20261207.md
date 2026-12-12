@@ -882,7 +882,7 @@
 
 ### B11 情绪/关系/画像
 
-- 当前存在的源锚点：`backend/internal/devicemesh/business/emotion.go`；`backend/internal/relationship`；`backend/internal/psyche`。
+- 当前存在的源锚点：`plugins-code/psyche/src/runtime/index.mjs`；`backend/internal/relationship`；`backend/internal/psyche`。
 - 旧锚点不存在：`backend/internal/emotionstate`；查实际实现替换，不创建空目录。
 - 边界：行为策略可替换，不改用户授权的人设。
 - 接管施工：从当前公开业务入口追踪至真实 Owner；以已有 Provider/策略契约接入适用业务实现，保留默认与合法回退；若既有调用已满足，只补证据。
@@ -1530,7 +1530,7 @@
 - 测试迁移（子代理执行）：rsi_authority_test.go（高风险确认改用 rsi.auto_evolve；503 列表改用 language/theme_mode；授权写入改用 rsi.auto_reflect）、rsi_production_simulation_test.go（helper 补 WireRuntimeConsumers；theme_mode 系列改用 auto_evolve/auto_reflect）、rsi_undo_conflict_test.go（ABA/冲突用例改用 rsi.auto_reflect 基线）。
 - 新增 internal/system/setting_apply_test.go：verified/notify 失败 unknown/状态不一致 unknown/no-op 不通知 四例。
 删除：settings_catalog.go 空占位循环；RSI self-control 中重复的通知/回读编排（并入统一路径）。
-生产接入：Web（PUT /api/config、/api/config/mood-detection、/api/theme、管理类 /api/audit|security|update、setup/onboarding/maintenance reload）与 RSI/插件工具均经共享 catalog 通知真实消费者。
+生产接入：Web（PUT /api/config、/api/theme、管理类 /api/audit|security|update、setup/onboarding/maintenance reload）与 RSI/插件工具均经共享 catalog 通知真实消费者。
 定向测试：go test ./internal/system/ -count=1 → ok 1.270s（含新四例）；go test ./cmd/server/ -run 'TestRSIProductionAuthority|TestRSIExhaustiveProductionSimulation|TestRSIUndo' → ok 1.712s；go test ./cmd/server/ -count=1 → ok 103.624s；go test ./internal/configwrite/ → ok 1.565s；go test ./internal/extension/kernel/ -count=1 → ok 114.373s；go vet ./cmd/server/ ./internal/system/ → 退出码 0。
 回归/风险：Undo 语义（owner/scope/session/TTL/ABA）未改，仅增加消费者回读，既有 undo 冲突/恢复断言通过；version-and-user-priority 保持。已知残余（本卡后续项）：① applyAppSettings 批量路径仍为 Upsert(last-write-wins)，未逐键 expectedRevision CAS（调用方无 revision 入参，需接口扩展）；② internal/system setAppSetting 的 14 处内部直写（release_check/maintenance/audit/security/setup 服务）不在 catalog descriptor 内、仍绕过通知——若这些键需要运行时消费须接入统一路径；③ 生产旧库如存在占位注册无任何影响（注册表已删）。
 状态：已验收（带上述三项残余说明）
@@ -2393,11 +2393,11 @@ B 域门禁全面恢复：204/204 全绿（2026-12-09，主线执行）
 B 域逐卡复核批次结论（2026-12-09，只读复核 + 门禁脚本修复，阶段记录）
 复核范围与方法：B04～B17 共 14 张，依据 artifacts/rsi/b-series/**/Bxx-S0y.json 与 `node <script> --verify` 逐一复跑（不落盘）；本轮另行修复 b15-s04/b16-s04 的域级陈旧守卫并重跑通过（b15-s04 EXIT=0；b16-s04 EXIT=0），S04 全域失败数由 12 降至 11（余下为各域自身期望，随逐卡修复）。
 逐卡判定：
-- 建议入账（组件证据 + 调用链满足两类验收）：B04 记忆隐私与删除（不可逆删除，可信控制仅授权管理）、B06 世界书与知识（knowledge.search 策略消费已真实接线并被 rsi_application_verify 核验）、B09 反思/信念更新（ProcessReflection 真实入口+审批门/outbox/幂等）、B10 角色与个性（Core 编译进 prompt，用户设置权威）、B11 情绪/关系/画像（OwnedStateMutations→psyche.ApplyEvent/relationship.UpdateRelationship 真实）、B13 多 Agent 协作（delegate/status/wait 工具真实暴露）、B14 Agent 路由（androiduiagent/browseragent runner + unavailable 保底）、B17 Skill 注册与执行（activate_skill 真实可用）。
+- 建议入账（组件证据 + 调用链满足两类验收）：B04 记忆隐私与删除（不可逆删除，可信控制仅授权管理）、B06 世界书与知识（knowledge.search 策略消费已真实接线并被 rsi_application_verify 核验）、B09 反思/信念更新（ProcessReflection 真实入口+审批门/outbox/幂等）、B10 角色与个性（Core 编译进 prompt，用户设置权威）、B11 情绪/关系/画像（插件 advance/relationship.UpdateRelationship 真实）、B13 多 Agent 协作（delegate/status/wait 工具真实暴露）、B14 Agent 路由（androiduiagent/browseragent runner + unavailable 保底）、B17 Skill 注册与执行（activate_skill 真实可用）。
 - 附限制入账：B05 记忆图谱与时间线（只读 Provider 契约未接线；graph/timeline 无策略目标，进化不适用）；B08 Prompt 拼装与记忆注入（生产链完整，但 context.prompt 无消费者，分段策略不可进化——与 B07 同源）。
 - 暂不入账：B07 模型上下文预算——锚点 ApplyBudget/SortSectionsForBudget 生产零调用，RuntimeAssembly.Budget 无消费者，context.prompt 无 consumer（rsi_r0404 明确断言未接线不得 verified）；最小修复二选一：接线或删死代码登记 N/A。B12 任务规划与重规划——RuntimePipeline.Replan 全仓无调用者（SetReplanner 为死注入），需补接线或登记 N/A。
 - B15/B16：产品口径满足①②；S04 曾因在途重构（GetModelTools 删除/openAttempt 下沉）脚本未跟上而 FAILED，本轮脚本已修复并重跑 EXIT=0；正式入账以修复后产物归档为准。
-残留风险（登记）：B11 psyche.CompilePersonality/ModulateRuntime/NewPsycheState 无生产调用方（仅测试）；B15-S01 证据文案仍含已删 GetModelTools 陈述需同步修正（正文 b15-s01-matrix.mjs:110/112/221-225）。
+残留风险（登记）：B11 psyche.CompilePersonality/ModulateRuntime 无生产调用方（仅测试）；B15-S01 证据文案仍含已删 GetModelTools 陈述需同步修正（正文 b15-s01-matrix.mjs:110/112/221-225）。
 ```
 
 ```text
@@ -3191,7 +3191,7 @@ RSI 推进轮次（2026-12-11，主线 + 子代理并行）
   · M05：S03 10→11、S04 9→11、S05 detailDigest 签名与四档 token 证据、S06 legacy 改失败关闭空集并禁回退枚举、S09/S10/S11/S12 重锚现行符号与用例名（S11 包外接线改精确白名单 tool_facade.go）；
   · M06：S03 激活守卫重锚 activation.go、S04 隔离回收核心与新增 StartSweeper 清扫器断言、S05 HotResidency 转退役核验（scripts/rsi/lib/retired-gate.mjs）、S08 接入包 8 门禁→7、生命周期文件 6→5；
   · M07-S07 BoundedQueue 生产文件缺席/fixture 存在；M08 S01 拒绝原因 runtime_not_ready、S07 publish 14→16 / candidate 13→19（新增 PACKAGE_TEST_FILE 隔离校验）；M09 S01 14→15、S03 12→13、S06 14→17；M11-S06 Flutter 期望 26→32；m01-audit 重建 manifest 并 verify=true。
-- B 域复核收口：37 张待复核卡完成正式复核——35 张正式入账（B04/B06/B09/B10/B13/B14/B15/B16/B17/B18/B19/B20/B23/B24/B25/B27/B29/B30/B31/B32/B33/B34/B35/B37/B38/B39/B40/B41/B42/B43/B44/B46/B47/B48/B49），2 张附条件入账（B11 psyche 三符号零生产调用方按 N/A 登记为未接线库能力、生产走 owned_state_mutation→ApplyEvent；B36 无 device-offline 定向用例登记为可接受边界/转后续补测）。证据边界：四门禁为组件级矩阵/契约/候选/E2E 探针证据，不等于域内已切换真实 Provider。
+- B 域复核收口：37 张待复核卡完成正式复核——35 张正式入账（B04/B06/B09/B10/B13/B14/B15/B16/B17/B18/B19/B20/B23/B24/B25/B27/B29/B30/B31/B32/B33/B34/B35/B37/B38/B39/B40/B41/B42/B43/B44/B46/B47/B48/B49），2 张附条件入账（B11 psyche 两符号零生产调用方按 N/A 登记为未接线库能力、生产走 角色状态插件 advance；B36 无 device-offline 定向用例登记为可接受边界/转后续补测）。证据边界：四门禁为组件级矩阵/契约/候选/E2E 探针证据，不等于域内已切换真实 Provider。
 - B 域实质缺口修复：B15 证据文案去除已删 GetModelTools 沿革注记；B47 S03/S04 标注 system.settings 与 com.example.dsh/* 为合成命名位；B48 unmapped 490→461（补 9 条固定前缀 + 模板静态前缀解析 18 条，entries 恒 551），并修 triggers 的 event/model file 归属；B46 storage Walk 错误改为中止并原样透传 dataSizeError（新增 3 条定向测试，go test -race ./internal/system/ ok）。
 - 文档一致性：开发文档 §4 B27/B37 卡面锚点改指现行源码；B 域总表 VERIFY/MATRIX 实测值、B20/B23/B36 entries 实测值更新，并追加「复核补记（2026-12-11）」。
 - 逐卡状态口径：R/R00A 65 张全部已验收；B 域 51 张中 45 张正式入账、6 张附条件入账（B08/B11/B26/B36/B45/B51），无待复核遗留。环境类残余（真机/压测/websocket E2E 等）与 17 项准入未接线按既有登记保留。
@@ -3223,14 +3223,14 @@ RSI 推进轮次（2026-12-11·三，B36 附条件闭环与全量回归）
 RSI 推进轮次（2026-12-11·四，残余漂移审计与 freeze 修复）
 - 逐卡残余复核：对 R00A-06/08/09/10/11/12、R01-01/02/04、R02-01、R03-01/05/07/08/09、R04-02/03/04、R06-01、R07-01、R09-06、R10-02/03 共 23 条台账条目追加「复核更正（2026-12-11·四）」，把已被后续接线实现而失准的残余标注为已闭环并附文件:行证据；R08-03 五项残余已于本轮前确认全闭环。仍成立的环境/产品口径残余按原登记保留。
 - freeze manifest 修复：scripts/build-freeze-scope.mjs --write 重建 DESKTOP_PET_FINALIZATION_SHA256SUMS.txt（12594 项），--verify PASS；此前 84 处 SHA_MISMATCH、2 处 MISSING 清零。
-- B 域附条件现状复核：本机可纯测试闭环的仅 B11（psyche 三符号死码），但需先裁定「删死码」与总表「未接线库能力 N/A」登记口径冲突；B08/B26/B45/B51 属架构授权或新需求，需产品口径，维持附条件。当前附条件共 5 张（B08/B11/B26/B45/B51）。
+- B 域附条件现状复核：本机可纯测试闭环的仅 B11（psyche 两符号死码），但需先裁定「删死码」与总表「未接线库能力 N/A」登记口径冲突；B08/B26/B45/B51 属架构授权或新需求，需产品口径，维持附条件。当前附条件共 5 张（B08/B11/B26/B45/B51）。
 - 口径澄清：逐卡入账结论为 111 张正式/已验收 + 5 张附条件（计 116）；round 二块「110/6」与 round 三块旧表述均已被 B36 转正式及本批复核覆盖，以本条为准。
 ```
 
 ```text
 RSI 推进轮次（2026-12-11·五，Core provenance 重建与 B11 处置裁定）
 - Core 打包级 provenance 已重建：desktop/scripts/build-amitiacore.mjs 在 darwin/arm64 实跑 PASS（新 CORE_BUILD_SHA256=d890e7b2…、CORE_SOURCE_GATE_SHA256=7f64db1e…、CORE_COMMIT=86b9e0956），build-freeze-scope --verify PASS（12594 项）；R10-03 的 Core provenance 残余清零。
-- B11 处置裁定：维持「未接线库能力」N/A 登记、保留附条件。依据：B11-S01 门禁以 SOURCE_GUARDS 钉住 psyche.CompilePersonality/ModulateRuntime/NewPsycheState 为域库 API（b11-s01-matrix.mjs:54/61/70），删除将破坏该已验收域的证据契约；与「无调用者代码必须删除」的冲突需产品口径裁定是否把该库能力移出交付范围。
+- B11 处置裁定：维持「未接线库能力」N/A 登记、保留附条件。依据：B11-S01 门禁以 SOURCE_GUARDS 钉住 psyche.CompilePersonality/ModulateRuntime 为域库 API（b11-s01-matrix.mjs:54/61/70），删除将破坏该已验收域的证据契约；与「无调用者代码必须删除」的冲突需产品口径裁定是否把该库能力移出交付范围。
 ```
 
 ```text
@@ -3334,7 +3334,7 @@ RSI 推进轮次（2026-12-11·十八，待决策清单归档）
 RSI 推进轮次（2026-12-11·十九，真机 smoke 与 B11 N/A 收口）
 - 真机（用户接入）：设备 JV9LT8JB8TVKNJ65（2407FRK8EC，Android 16 / SDK 36）。安装 app-release.apk（2026-12-07，versionCode 29）成功；启动后内嵌 AmitiaRuntime 运行、snapshot state=READY gen=1 activeProfile=local，Core API POST /api/local/workflows/trigger-app-catalog/status 与 /api/local/devices/register 均 200，crash 缓冲为空；进入会话触发真实 Agent 回合（新角色/思考完成/执行过程工具调用）并正常渲染。证据 artifacts/rsi/r09-03/{device-smoke-20261211.log,*.png}。
 - APK 构建限制：本机无法重建 Android arm64 runtime package（build-fresh-runtime-package-android-arm64.py 需交叉编译 rootfs/proot/backend/node 等 arm64 Linux 组件；build-apk.ps1 为 Windows 流程），故 debug 构建因 embedded runtime sourceCommit 陈旧被 validateBundledRuntimePackage 拒绝；真机 smoke 使用最新已签名 release 包并在证据中注明版本滞后。该限制登记为移动端环境依赖项。
-- B11 产品裁定：psyche 三符号按 B07/B12 先例以「N/A 精确收口」入账（B11-S01 SOURCE_GUARDS 保留域库 API 契约），由附条件转为已验收；附条件入账由 5 张减为 4 张（B08/B26/B45/B51）。
+- B11 产品裁定：psyche 两符号按 B07/B12 先例以「N/A 精确收口」入账（B11-S01 SOURCE_GUARDS 保留域库 API 契约），由附条件转为已验收；附条件入账由 5 张减为 4 张（B08/B26/B45/B51）。
 - 口径更新：逐卡入账结论现为 112 张正式/N-A 收口 + 4 张附条件（计 116）；此前各块「111+5」均为本条之前的状态快照。
 ```
 

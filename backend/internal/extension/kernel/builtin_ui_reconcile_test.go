@@ -8,6 +8,7 @@ import (
 
 	_ "github.com/glebarez/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/builtin"
+	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/ui_contribution"
 )
@@ -22,7 +23,12 @@ func TestReconcileBuiltinUIContributionsReplacesMaterializedSchema(t *testing.T)
 		t.Fatal(err)
 	}
 	repository := sqlite.NewSQLiteUIContributionRepository(db)
-	builtinDefinition := builtin.BuildEmotionExtension("1.0.0")
+	builtinDefinition := builtin.BuildMemoryExtension("1.0.0")
+	mod := &builtinDefinition.Extension.Modules[0]
+	mod.Contributions = []domain.ContributionDefinition{{
+		ID: "test-ui", ExtensionID: builtinDefinition.Extension.ID, ModuleID: mod.ID, Kind: domain.ContributionKindUIPage, Adapter: domain.ContributionAdapterUI,
+		Definition: map[string]any{"integrity": map[string]any{"definition_hash": "test-current"}},
+	}}
 	builtinContribution := builtinDefinition.Extension.AllContributions()[0]
 	stale := &ui_contribution.UIContributionDefinition{
 		ContributionID: ui_contribution.ContributionID(builtinContribution.ID),
@@ -44,7 +50,7 @@ func TestReconcileBuiltinUIContributionsReplacesMaterializedSchema(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if definition.Integrity.DefinitionHash != "builtin-"+string(builtinDefinition.Extension.ID)+"-v1" {
+	if definition.Integrity.DefinitionHash != "test-current" {
 		t.Fatalf("unexpected materialized contribution: %+v", definition)
 	}
 }

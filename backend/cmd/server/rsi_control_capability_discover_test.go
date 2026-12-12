@@ -359,6 +359,27 @@ func TestRSIControlCapabilitiesUnauthorizedActorCannotExecute(t *testing.T) {
 	}
 }
 
+func TestRSICapabilitiesModelSchema(t *testing.T) {
+	raw, err := json.Marshal(rsiControlCapabilitiesToolDefinition().Function.Parameters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Required   []string
+		Properties map[string]struct {
+			Type  string
+			Items struct{ Type string }
+		}
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	kinds := schema.Properties["kinds"]
+	if schema.Required == nil || len(schema.Required) != 0 || kinds.Type != "array" || kinds.Items.Type != "string" {
+		t.Fatalf("invalid capabilities schema: %s", raw)
+	}
+}
+
 func TestMeshOwnedToolsExposeRSICapabilities(t *testing.T) {
 	p := setupMeshLocalDataPort(t)
 	db := p.services.KernelContainer.DeviceRegistry.Database()

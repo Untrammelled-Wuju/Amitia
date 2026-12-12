@@ -21,23 +21,23 @@ func TestSQLiteRoutingPoolCommitsAppSettingUpdates(t *testing.T) {
 	}
 	svc := system.NewService(&app.AppContext{DB: db}, "")
 	scoped := svc.(interface {
-		UpdateMoodDetectionConfigContext(context.Context, map[string]interface{}) (map[string]interface{}, error)
+		UpdateAppConfigContext(context.Context, map[string]interface{}) (map[string]interface{}, error)
 	})
-	if _, err := scoped.UpdateMoodDetectionConfigContext(t.Context(), map[string]interface{}{"enabled": true, "threshold": 0.2}); err != nil {
+	if _, err := scoped.UpdateAppConfigContext(t.Context(), map[string]interface{}{"language": "en-US"}); err != nil {
 		t.Fatal(err)
 	}
 	var row struct {
 		Value    string
 		Revision int64
 	}
-	if err := db.Table("app_settings").Select("value,revision").Where("key = ?", "mood_detection_enabled").Take(&row).Error; err != nil {
+	if err := db.Table("app_settings").Select("value,revision").Where("key = ?", "language").Take(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	if row.Value != "true" || row.Revision != 1 {
+	if row.Value != "en-US" || row.Revision != 1 {
 		t.Fatalf("row=%+v", row)
 	}
 	restarted := system.NewService(&app.AppContext{DB: db}, "")
-	if got := restarted.MoodDetectionConfig(); got["enabled"] != true || got["threshold"] != 0.2 {
+	if got := restarted.AppConfig(); got["language"] != "en-US" {
 		t.Fatalf("restarted config=%+v", got)
 	}
 }

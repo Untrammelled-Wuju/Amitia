@@ -233,6 +233,24 @@ func (i *Installer) machineFor(id string) (*Machine, error) {
 	return machine, nil
 }
 
+func (i *Installer) EnsureEnabled(ctx context.Context, id string) error {
+	if i == nil {
+		return fmt.Errorf("%w: installer is nil", ErrInstallerState)
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	machine, err := i.machineFor(id)
+	if err != nil {
+		return err
+	}
+	switch machine.State() {
+	case LifecycleEnabled, LifecycleActivated, LifecycleWarm, LifecycleRunning:
+		return nil
+	}
+	_, err = machine.Apply(ctx, EventEnable, machine.Epoch()+1)
+	return err
+}
+
 func (i *Installer) Enable(ctx context.Context, id string, epoch uint64) error {
 	if i == nil {
 		return fmt.Errorf("%w: installer is nil", ErrInstallerState)

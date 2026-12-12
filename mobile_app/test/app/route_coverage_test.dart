@@ -79,7 +79,6 @@ void main() {
       AppRoutes.character('c1'),
       AppRoutes.characterLifeRules('c1'),
       AppRoutes.characterVoice('c1'),
-      AppRoutes.characterPsyche('c1'),
       AppRoutes.agentTask('t1'),
       AppRoutes.continuityDetail('c1'),
       AppRoutes.mcpDetail('m1'),

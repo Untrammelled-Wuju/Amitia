@@ -17,7 +17,7 @@ export const HASH_FILE = 'backend/internal/extension/kernel/plugincontract/contr
 export const VALIDATE_FILE = 'backend/internal/extension/kernel/plugincontract/validate.go'
 export const BINDING_FILE = 'backend/internal/extension/kernel/plugincontract/provider_binding.go'
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
-export const EMOTION_BUSINESS_FILE = 'backend/internal/devicemesh/business/emotion.go'
+export const EMOTION_BUSINESS_FILE = 'plugins-code/psyche/amitia-extension.json'
 export const RELATIONSHIP_UPDATE_FILE = 'backend/internal/relationship/engine_update.go'
 export const PSYCHE_RUNTIME_FILE = 'backend/internal/psyche/runtime.go'
 export const PROBE_PACKAGE = 'internal/extension/kernel/plugincontract'
@@ -94,8 +94,8 @@ export const SOURCE_GUARDS = [
   },
   {
     file: EMOTION_BUSINESS_FILE,
-    patterns: ['if snapshot.ID == "" || snapshot.RoleID == "" || snapshot.RequestID == "" {', 'return errors.New("情绪历史缺少编号或角色")', 'return coordination.ErrWrongOwner'],
-    why: '情绪快照导入缺失主键或跨角色归属不匹配时必须原样拒绝'
+    patterns: ['"chat.role.state"', '"character.read"', '"storage.state.write"'],
+    why: '角色状态插件需要声明目录读取和写入权限'
   },
   {
     file: RELATIONSHIP_UPDATE_FILE,

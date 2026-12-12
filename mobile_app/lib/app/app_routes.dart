@@ -92,7 +92,6 @@ abstract final class AppRoutes {
   static String character(String id) => '/characters/$id';
   static String characterLifeRules(String id) => '/characters/$id/life-rules';
   static String characterVoice(String id) => '/characters/$id/voice';
-  static String characterPsyche(String id) => '/characters/$id/psyche';
   static String agentTask(String id) => '/agent/task/$id';
   static String continuityDetail(String id) => '/continuity/$id';
   static String mcpDetail(String id) => '/extensions/mcp/$id';

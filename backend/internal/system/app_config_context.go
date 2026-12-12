@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 
 	"github.com/u-ai/backend/internal/configwrite"
 	"gorm.io/gorm"
@@ -119,37 +118,6 @@ func (s *service) UpdateAppConfigContext(ctx context.Context, body map[string]in
 	}
 	theme, _ := current["theme"].(string)
 	return map[string]interface{}{"theme": theme, "language": language, "timezone": timezone, "settings": current}, nil
-}
-
-func (s *service) UpdateMoodDetectionConfigContext(ctx context.Context, body map[string]interface{}) (map[string]interface{}, error) {
-	settings := map[string]string{}
-	if raw, ok := body["enabled"]; ok {
-		enabled, ok := raw.(bool)
-		if !ok {
-			return nil, fmt.Errorf("配置项 enabled 的值类型无效，应为布尔值，实际为 %T", raw)
-		}
-		settings["mood_detection_enabled"] = strconv.FormatBool(enabled)
-	}
-	if raw, ok := body["threshold"]; ok {
-		threshold, ok := raw.(float64)
-		if !ok {
-			return nil, fmt.Errorf("配置项 threshold 的值类型无效，应为数字，实际为 %T", raw)
-		}
-		settings["mood_detection_threshold"] = strconv.FormatFloat(threshold, 'f', -1, 64)
-	}
-	normalized, err := validateAppSettings(settings)
-	if err != nil {
-		return nil, err
-	}
-	current, err := s.applyAppSettings(ctx, normalized)
-	if err != nil {
-		return nil, err
-	}
-	threshold := 0.5
-	if parsed, err := strconv.ParseFloat(fmt.Sprint(current["mood_detection_threshold"]), 64); err == nil && parsed >= 0 && parsed <= 1 {
-		threshold = parsed
-	}
-	return map[string]interface{}{"enabled": current["mood_detection_enabled"] == "true", "threshold": threshold}, nil
 }
 
 func (s *service) UpdateThemeContext(ctx context.Context, body map[string]interface{}) (map[string]interface{}, error) {

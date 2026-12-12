@@ -1,0 +1,10 @@
+{
+  "name": "@amitia/psyche",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node scripts/build-package.mjs",
+    "test": "node --test scripts/runtime.test.mjs"
+  }
+}
