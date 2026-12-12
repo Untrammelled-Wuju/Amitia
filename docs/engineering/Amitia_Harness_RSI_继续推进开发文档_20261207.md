@@ -3343,3 +3343,22 @@ RSI 推进轮次（2026-12-11·二十，真机交互补充证据）
 - 真机键盘导航可用：DPAD_DOWN 事件可在列表中移动并进入会话「1」的深色主题聊天页（语音输入条/图片消息正常渲染）；返回主界面后进程 pid 稳定为 12145、无 crash。证据 artifacts/rsi/r09-03/device-chat-dark-contact1.png、device-main-final.png。
 - 说明：底部导航 tab 坐标注入在该构建上无响应，但顶部搜索、会话行点击与硬件方向键均有效，故该现象不构成功能缺陷结论；任务托盘专项断言仍以最新构建+可复现交互方式补测为准。
 ```
+
+```text
+RSI 推进轮次（2026-12-11·二十一，B08/B45/B51/B26-B 真正接入）
+- B08（提交 81fc946e4）：context.prompt/chat.prompt_assembly 常量、dedicated active loader + verifier、真实消费者回执；policy source 注入生产 ownedPromptContext，新增 GwSection→Section 映射与组内预算排序/裁剪（可信契约不可裁、未激活字节等价）；PromptTrace 增策略/版本/预算/裁剪字段；删除无读者 buildProcessPromptMessages。五层闭环测试齐备，b08-s01..s04 门禁 rc=0。
+- B45（提交 7bea7ec6c）：新增 CoreChatImportSpec + CoreDescriptorEntry.ToCatalogModule 并注册 core offer，Router Routable(chat.import)=true；新增 Builtin CapabilityProviderDefinition（HandlerName=chat.import）委托既有 ChatImportBridge；host.import.execute 改经 Router.Dispatch 并把 receipt state/attempt 写入 CallResult.Metadata。边界：HTTP /api/imports/* 仍直连，B45 维持附条件（不得写成全量切换）。
+- B51（提交 411249015）：SnapshotScoped（保留原 Snapshot 签名）按 space 过滤+字段白名单；新增 GET /api/my/observability/{overview,interactions,audit}（认证即可、非 admin-only）；Web UserObservabilityView + 路由/迁移/设置入口；Flutter model/service/page/route。双空间隔离、未认证 401、非管理员可读而 admin snapshot 403、脱敏字段断言齐备；b51-s01/s03/s04 rc=0，s02 重锚为目录 2 条后 rc=0。
+- B26-B（提交 cb8e95d4a，按用户裁定开放）：投递入口去 SharedCoreAdminOnly，改认证即可；新增渠道白名单（ChannelResolver）、8KB 文本上限、InteractionID 幂等查询、space+channel 令牌桶限流（30/min→429）、security_audit_events 审计。测试覆盖未认证/未知渠道/上限/幂等/限流/审计；b26-s01..s04 rc=0（s02 同步重锚目录 2 条）。
+- 口径更新：116 = 115 张正式/N-A 收口 + 1 张附条件（B45），覆盖率 99.14%；此前各块数字均为中间快照。B 域 51 = 50 正式/N-A + 1 附条件。
+```
+
+```text
+RSI 推进轮次（2026-12-11·二十二，产品裁定四项落地与门禁收敛）
+- B08 真正接入（81fc946e4）：context.prompt/chat.prompt_assembly 生产消费者 + ownedPromptContext 分段预算 pass + PromptTrace 回执；删除死码 buildProcessPromptMessages；b08 四门禁 rc=0。
+- B45 ProviderRouter 化（7bea7ec6c → 低侵入重构）：最终以 CoreChatImportContractHash + providerrouter.RegisterChatImportCoreService 登记 core offer（不占用唯一 descriptor 位置），builtin capability provider 委托既有桥，host.import.execute 经 Router.Dispatch 并落 receipt metadata；HTTP /api/imports/* 保留直连，维持附条件边界。同步刷新 call inventory golden。
+- B51 用户级只读可观测面（411249015）：SnapshotScoped（保留原签名）+ GET /api/my/observability/{overview,interactions,audit}（认证即可、按 space 过滤、字段白名单）；Web 页面与 Flutter 页面/路由接入；双空间隔离/脱敏/越权测试齐备。
+- B26-B 按裁定开放（cb8e95d4a）：投递入口去 SharedCoreAdminOnly；渠道白名单、8KB 上限、InteractionID 幂等、space+channel 令牌桶限流（30/min→429）、security_audit_events 审计；残留：单进程内存限流，多实例需网关补齐；前端无 delivery/submit 调用方，UI 未加入口。
+- 门禁收敛：node 全量 4529 pass / 0 fail；b-series-verify 204 PASSED；frontend-route-guard 0；m10-s01-boundary / m10-s09-route-manifest 0；m01 --verify=true；freeze 12598 项 PASS；M02-ADMISSION verdict=READY_FOR_APPROVAL、blockers 0、gates 222、checks 265。重锚均为产品改动后的真实期望更新（B07 预算入口不再死码、路由计数 91→92、内建注册点 106→107、packageSources/golden 刷新等），未删除检查强度。
+- 口径更新：116 = 115 张正式/N-A 收口 + 1 张附条件（B45，边界为 HTTP 面未切换），覆盖率 99.14%；B 域 51 = 50 正式/N-A + 1 附条件。
+```

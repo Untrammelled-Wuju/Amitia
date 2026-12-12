@@ -10,7 +10,6 @@ import {
   EXIT_CONTRACT,
   EXPECTED_CATALOG_COUNT,
   EXPECTED_CATALOG_SERVICES,
-  EXPECTED_DOMAIN_PROVIDER_ID,
   EXPECTED_NOBUILTIN_REASON,
   SOURCE_GUARDS,
   adapterFiles,
@@ -55,11 +54,10 @@ test('B45S02 守卫对缺失锚点必须报错而不是静默通过', () => {
   assert.ok(problems.length >= SOURCE_GUARDS.length)
 })
 
-test('B45S02 目录含 memory.search 与 chat.import 且个人数据域仍缺席', () => {
+test('B45S02 目录里确实没有聊天导入 spec 且只有 memory.search', () => {
   const spec = specSource(repoRoot)
-  assert.equal(spec.specFunctions, 2)
-  assert.ok(spec.builtinTokens > 0)
-  assert.equal(spec.meshTokens, 0)
+  assert.equal(spec.specFunctions, 1)
+  assert.equal(spec.domainTokens, 0)
   assert.equal(spec.catalogWiring, true)
   const adapters = adapterFiles(repoRoot)
   assert.deepEqual(adapters.files, ['memory_search_adapter.go'])
@@ -71,8 +69,7 @@ test('B45S02 无内置时以错误值返回且不调用 invoker', () => {
   const catalog = parseRowFields(probe.rows.find((row) => row.startsWith('catalog ')))
   assert.equal(catalog.count, EXPECTED_CATALOG_COUNT)
   assert.equal(catalog.services, EXPECTED_CATALOG_SERVICES)
-  assert.equal(catalog.domainSpecPresent, 'true')
-  assert.equal(catalog.domainProviderId, EXPECTED_DOMAIN_PROVIDER_ID)
+  assert.equal(catalog.domainSpecPresent, 'false')
   assert.equal(catalog.meshSpecPresent, 'false')
   const nobuiltin = parseRowFields(probe.rows.find((row) => row.startsWith('nobuiltin ')))
   assert.equal(nobuiltin.reason, EXPECTED_NOBUILTIN_REASON)

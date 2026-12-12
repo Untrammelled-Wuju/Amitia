@@ -17,8 +17,8 @@ import {
 describe("Web 编译边界盘点", () => {
   it("原生路由声明与命名路由数量固定", () => {
     const matrix = boundaryMatrix();
-    expect(matrix.nativeDeclarations).toBe(91);
-    expect(matrix.nativeRoutes).toBe(75);
+    expect(matrix.nativeDeclarations).toBe(92);
+    expect(matrix.nativeRoutes).toBe(76);
     expect(matrix.nativeRedirects).toBe(13);
   });
 

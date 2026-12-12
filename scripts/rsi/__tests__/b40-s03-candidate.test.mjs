@@ -89,7 +89,7 @@ test('B40S03 Surface 判定按 kind 优先', () => {
 test('B40S03 被拒后旧入口仍可用', () => {
   const probe = runCandidateProbe(repoRoot)
   assert.ok(probe.resolvedAfterReject.every((row) => row.endsWith('builtin-render')))
-  assert.equal(probe.table.routes.length, 91)
+  assert.equal(probe.table.routes.length, 92)
   assert.equal(probe.nav.items.length, 6)
   assert.equal(probe.titles[0], '/chat=新对话')
   assert.equal(probe.titles[1], '/memory=记忆')

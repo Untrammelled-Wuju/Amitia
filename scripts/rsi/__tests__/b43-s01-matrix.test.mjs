@@ -31,7 +31,7 @@ test('B43S01 证据行与守卫数量固定', () => {
   assert.equal(EVIDENCE_ROWS.length, 8)
   assert.equal(SOURCE_GUARDS.length, 5)
   assert.equal(ABSENT_GUARDS.length, 3)
-  assert.equal(EXPECTED_REGISTRATIONS, 106)
+  assert.equal(EXPECTED_REGISTRATIONS, 107)
 })
 
 test('B43S01 源码守卫在真实仓库全部命中', () => {
@@ -53,7 +53,7 @@ test('B43S01 守卫对缺失锚点必须报错而不是静默通过', () => {
   assert.ok(problems.some((item) => item.includes('provider_tab_host.dart')))
 })
 
-test('B43S01 两个锚点加路由目录解析出完整入口与 106 条路由', () => {
+test('B43S01 两个锚点加路由目录解析出完整入口与 107 条路由', () => {
   const scan = scanDomainEntries(repoRoot, card)
   assert.ok(scan.coverage.entries > 0)
   assert.equal(scan.scannedFiles.length, 3)

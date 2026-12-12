@@ -64,7 +64,7 @@ test('B45S01 实扫目录入口覆盖且零路由碰撞', () => {
   assert.deepEqual(result.problems, [])
   assert.ok(result.coverage.entries > 0)
   assert.equal(result.coverage.routeRegistrations, 0)
-  assert.equal(result.coverage.builtinDeclaration, 'Builtin')
+  assert.equal(result.coverage.builtinDeclaration, 'NoBuiltin')
 })
 
 test('B45S01 已落盘报告通过 schema 校验', () => {

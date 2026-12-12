@@ -814,20 +814,12 @@ func (b *ContainerBuilder) Build(ctx context.Context) (*Container, error) {
 	if err := providerrouter.RegisterMemoryCoreServices(pluginServices); err != nil {
 		return nil, fmt.Errorf("kernel: register memory read-only core services: %w", err)
 	}
-	// B45：把 chat.import 的 Core 契约登记为服务图 offer，使 ProviderRouter 对该
-	// serviceId Routable=true；真实执行由 Builtin CapabilityProviderDefinition
-	// （HandlerName=chat.import）接管，插件 Provider 仍可按更高优先级覆盖。
-	coreDescriptorCatalog, err := plugincontract.DefaultCoreDescriptorCatalog()
-	if err != nil {
-		return nil, fmt.Errorf("kernel: build core descriptor catalog: %w", err)
-	}
-	for _, entry := range coreDescriptorCatalog.Entries {
-		if entry.ServiceID != plugincontract.CoreChatImportServiceID {
-			continue
-		}
-		if err := pluginServices.Replace(entry.ToCatalogModule()); err != nil {
-			return nil, fmt.Errorf("kernel: register chat import core service: %w", err)
-		}
+	// B45：chat.import 不进入 Core 描述符目录，改为直接登记 builtin core offer，
+	// 使 ProviderRouter 对该 serviceId Routable=true；真实执行由 Builtin
+	// CapabilityProviderDefinition（HandlerName=chat.import）接管，插件 Provider
+	// 仍可按更高优先级覆盖。
+	if err := providerrouter.RegisterChatImportCoreService(pluginServices); err != nil {
+		return nil, fmt.Errorf("kernel: register chat import core service: %w", err)
 	}
 	pluginRoutes := plugincontract.NewContributionRouter(pluginAdapters)
 	adapterProviderHandler := adapterprovider.NewSupervisorHandler(pluginAdapters, pluginRoutes)

@@ -4,15 +4,8 @@
     "builtin.core",
     "plugins-code/*/amitia-extension.json"
   ],
-  "count": 7,
+  "count": 6,
   "entries": [
-    {
-      "source": "builtin.core",
-      "providerId": "builtin.core/core/chat.import",
-      "serviceId": "chat.import",
-      "capabilityId": "builtin/core/chat.import",
-      "version": "1.0.0"
-    },
     {
       "source": "builtin.core",
       "providerId": "builtin.core/core/memory.search",

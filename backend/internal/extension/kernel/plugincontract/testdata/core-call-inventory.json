@@ -297,11 +297,11 @@
   "uiHosts": [
     {
       "host": "web",
-      "files": 182,
-      "calls": 868,
+      "files": 183,
+      "calls": 871,
       "linked": 788,
       "prefixes": 66,
-      "unlinked": 14,
+      "unlinked": 17,
       "unlinkedPaths": [
         "/api/ai/character",
         "/api/chat/messages",
@@ -314,19 +314,22 @@
         "/api/extensions/workflow-devices/:param/runs",
         "/api/local/workspaces",
         "/api/mcp/servers/:param/resources/${subscribed",
+        "/api/my/observability/audit",
+        "/api/my/observability/interactions",
+        "/api/my/observability/overview",
         "/api/public/auth/login",
         "/api/reminders-archive",
         "/api/rsi"
       ],
-      "digest": "356376a63b11f344c64e8a19998466ddabe46dbf2dfe4bef3a2b38efbe0f3a59"
+      "digest": "fb855b1a7050c824c5bf341e463cad39b65f48da15b25a1f87385975afa2c775"
     },
     {
       "host": "flutter",
-      "files": 100,
-      "calls": 872,
+      "files": 101,
+      "calls": 875,
       "linked": 793,
       "prefixes": 44,
-      "unlinked": 35,
+      "unlinked": 38,
       "unlinkedPaths": [
         "/api/desktop-pets/installations/:param/${enabled",
         "/api/device-mesh/v1/workbench/browser/read",
@@ -343,6 +346,9 @@
         "/api/extensions/workshop/sessions/:param/revisions/:param/validate",
         "/api/extensions/workshop/sessions/:param/tests",
         "/api/local/workspaces",
+        "/api/my/observability/audit",
+        "/api/my/observability/interactions",
+        "/api/my/observability/overview",
         "/api/rsi/approvals/:id/decision",
         "/api/rsi/approvals/:param/decision",
         "/api/rsi/campaigns",
@@ -351,7 +357,7 @@
         "/api/rsi/self-control/execute",
         "/api/rsi/status"
       ],
-      "digest": "786995e8dc82f0258b4e0c7b0d2c0e2f134a1c6e63051a73e9132c5ad9a5c356"
+      "digest": "acb91341d3e4672e71598f88d7bfd0a352663ee3e80dc1e55e64ed3b3ea0d658"
     }
   ],
   "digest": "70ae4ad8a7e58d6710f1278fc17e9ffeb72a65d28773906ddb182effdcb3c149"

@@ -13,8 +13,8 @@ export const STYLE_FILE = 'src/ui-runtime/styleCommand.ts'
 export const NODE_BIN = '../AmitiaData/node/bin/node'
 
 export const EXPECTED = {
-  namedRoutes: 75,
-  declarations: 91,
+  namedRoutes: 76,
+  declarations: 92,
   redirects: 16,
   redirectOnly: 13,
   coreSurface: 27,

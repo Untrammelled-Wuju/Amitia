@@ -31,7 +31,7 @@ test('B41S01 证据行与守卫数量固定', () => {
   assert.equal(EVIDENCE_ROWS.length, 10)
   assert.equal(SOURCE_GUARDS.length, 5)
   assert.equal(ABSENT_GUARDS.length, 3)
-  assert.equal(EXPECTED_REGISTRATIONS, 106)
+  assert.equal(EXPECTED_REGISTRATIONS, 107)
 })
 
 test('B41S01 源码守卫在真实仓库全部命中', () => {

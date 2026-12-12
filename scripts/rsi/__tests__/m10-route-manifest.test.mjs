@@ -12,19 +12,19 @@ import {
 } from '../m10-s09-route-manifest.mjs'
 
 function good() {
-  const rows = Array.from({ length: 91 }, (_, index) => ({
+  const rows = Array.from({ length: 92 }, (_, index) => ({
     path: `/r-${index}`,
     name: `r${index}`,
     boundary: 'native_compiled',
     coreSurface: index < 27,
     allowsExtensionChildren: index === 0,
     extensionEntry: index < 2,
-    redirectOnly: index >= 78 && index < 91
+    redirectOnly: index >= 79 && index < 92
   }))
   rows[0].path = '/extensions'
   rows[1].path = '/extension/page/:pageId'
   rows[1].allowsExtensionChildren = false
-  return { schemaVersion: 1, total: 91, extensionEntries: 2, rows }
+  return { schemaVersion: 1, total: 92, extensionEntries: 2, rows }
 }
 
 test('S09 退出码独占', () => assert.equal(EXIT_ROUTE_MANIFEST, 119))
@@ -59,7 +59,7 @@ test('S09 源码守卫完整', () => {
 })
 test('S09 渲染与 vitest 解析', () => {
   const text = renderEvidence({ vitest: { passed: 10, failed: 0, total: 10 }, typecheckExit: 0 }, good())
-  assert.ok(text.includes('isolation: routes=91 extension_entries=2 core=27'))
+  assert.ok(text.includes('isolation: routes=92 extension_entries=2 core=27'))
   assert.ok(text.includes('guards=16'))
   assert.ok(text.includes('vitest passed=10 failed=0 total=10'))
   assert.equal((text.match(/m10-s09 /g) ?? []).length, 10)

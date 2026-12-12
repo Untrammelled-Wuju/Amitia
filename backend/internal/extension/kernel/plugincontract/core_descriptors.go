@@ -87,26 +87,6 @@ func (e CoreDescriptorEntry) ResolveSchema(store map[string]json.RawMessage) err
 	return nil
 }
 
-// ToCatalogModule 把 Core 描述符条目投影为共享服务目录模块，使 Router 能按
-// serviceId 发现该 Core 目标。模块坐标固定为 builtin.core/core，ProviderID 由
-// composeProviderID 稳定生成（builtin.core/core/<serviceId>）。
-func (e CoreDescriptorEntry) ToCatalogModule() CatalogModule {
-	return CatalogModule{
-		Module: ModuleRef{PluginID: CoreProviderPluginID, ModuleID: CoreProviderModuleID},
-		Services: ServiceDeclaration{Provides: []ServiceOffer{
-			{
-				ServiceID:    e.ServiceID,
-				Version:      e.Version,
-				ContractHash: e.ContractHash,
-				Scopes:       append([]ServiceScope(nil), e.Descriptor.Scopes...),
-				Placement:    e.Descriptor.Placement,
-				Priority:     CoreServicePriority,
-			},
-		}},
-		Enabled: true,
-	}
-}
-
 type CoreDescriptorCatalog struct {
 	ProviderModule ModuleRef                  `json:"providerModule"`
 	Entries        []CoreDescriptorEntry      `json:"entries"`

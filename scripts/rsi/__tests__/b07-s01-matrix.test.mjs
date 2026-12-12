@@ -8,6 +8,8 @@ import {
   CARD_ID,
   EVIDENCE_ROWS,
   EXIT_MATRIX,
+  EXPECTED_PRODUCTION_CALLERS,
+  PRODUCTION_CALLER_FILE,
   SAME_NAME_WATCH,
   SOURCE_GUARDS,
   crossCheckInventory,
@@ -47,7 +49,7 @@ test('B07S01 源码守卫在真实仓库全部命中', () => {
 })
 
 test('B07S01 渲染包含全部证据行与退出码', () => {
-  const text = renderEvidence(card, EVIDENCE_ROWS, { checks: 11, status: 'PASSED' })
+  const text = renderEvidence(card, EVIDENCE_ROWS, { checks: 12, status: 'PASSED' })
   assert.ok(text.includes('rows=10 exit=240'))
   assert.equal((text.match(/b07-s01 /g) ?? []).length, EVIDENCE_ROWS.length + 1)
   for (const row of EVIDENCE_ROWS) assert.ok(text.includes(row))
@@ -95,11 +97,12 @@ test('B07S01 入口清单非空、限定锚点且 UNMAPPED 逐条给原因', () 
   assert.ok(lines.some((entry) => entry.symbol === 'SortSectionsForBudget'))
 })
 
-test('B07S01 预算总入口无生产调用方这一现状被显式记录', () => {
+test('B07S01 预算总入口已由 B08 接入生产且调用点唯一', () => {
   const scan = scanEntries(repoRoot, card.anchors)
   const entry = scan.entries.find((item) => item.symbol === 'ApplyBudget')
   assert.ok(entry)
-  assert.equal(entry.callers.length, 0)
+  assert.equal(entry.callers.length, EXPECTED_PRODUCTION_CALLERS)
+  assert.ok(entry.callers.every((caller) => caller.file === PRODUCTION_CALLER_FILE))
   assert.equal(entry.routeRegistrations.length, 0)
   assert.deepEqual(entry.permissions, [])
 })

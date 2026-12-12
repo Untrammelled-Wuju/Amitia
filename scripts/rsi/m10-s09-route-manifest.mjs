@@ -10,16 +10,16 @@ export const TEST_FILE = 'src/__tests__/routeManifest.test.ts'
 export const ARTIFACT = 'artifacts/rsi/m10-s09/routes.json'
 
 export const EVIDENCE_ROWS = [
-  'declarations=91',
+  'declarations=92',
   'unique paths=true',
-  'native boundary=91',
+  'native boundary=92',
   'extension entries=2',
   'core surface=27',
   'redirect only=13',
   'provider boundary=0',
   'paths absolute=true',
   'manifest stable=true',
-  'artifact rows=91'
+  'artifact rows=92'
 ]
 
 export const SOURCE_GUARDS = ['routeManifest', 'extensionEntry', 'RouteManifestRow', 'classifyPath', 'NATIVE_ROUTE_FACTS', 'boundaryMatrix']
@@ -37,7 +37,7 @@ export function validateManifest(report) {
   const problems = []
   if (!report || report.schemaVersion !== 1) return ['route manifest is missing']
   const rows = Array.isArray(report.rows) ? report.rows : []
-  if (report.total !== 91 || rows.length !== 91) problems.push(`rows=${rows.length} want 91`)
+  if (report.total !== 92 || rows.length !== 92) problems.push(`rows=${rows.length} want 92`)
   if (new Set(rows.map((row) => row.path)).size !== rows.length) problems.push('route paths are not unique')
   if (rows.some((row) => row.boundary !== 'native_compiled')) problems.push('non-native boundary in manifest')
   const entries = rows.filter((row) => row.extensionEntry)

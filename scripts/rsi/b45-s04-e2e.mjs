@@ -86,8 +86,8 @@ export const SOURCE_GUARDS = [
   },
   {
     file: SPEC_FILE,
-    patterns: ['const CoreMemorySearchServiceID = "memory.search"', 'func CoreChatImportSpec() CoreCapabilitySpec {'],
-    why: 'chat.import 已是稳定内置契约，S04 复用通用派发面验证回执状态机'
+    patterns: ['const CoreMemorySearchServiceID = "memory.search"'],
+    why: '聊天导入域没有 CoreCapabilitySpec，S04 只借通用派发面而不伪造内置身份'
   }
 ]
 
@@ -104,8 +104,8 @@ export const ABSENT_GUARDS = [
   },
   {
     file: SPEC_FILE,
-    patterns: ['"devicemesh.chat_import"'],
-    why: '个人数据域不得出现内置 ServiceID；chat.import 已是稳定内置契约'
+    patterns: ['"chat.import"', '"devicemesh.chat_import"'],
+    why: '聊天导入域没有内置声明，任何 ServiceID 出现都意味着内置被伪造'
   },
   {
     file: CHAT_IMPORT_FILE,

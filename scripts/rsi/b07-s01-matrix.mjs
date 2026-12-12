@@ -15,6 +15,9 @@ export const SAME_NAME_WATCH = ['budget.go', 'builder.go']
 
 export const DOMAIN_TOKENS = ['prompt.budget', 'CorePromptBudgetSpec', 'prompt.budget.provider']
 
+export const PRODUCTION_CALLER_FILE = 'backend/internal/chat/prompt_budget.go'
+export const EXPECTED_PRODUCTION_CALLERS = 1
+
 export const SOURCE_GUARDS = [
   {
     file: 'backend/internal/prompt/budget.go',
@@ -111,7 +114,7 @@ export const EVIDENCE_ROWS = [
   '分节预算解析 resolveSectionBudget 与最低保留 defaultSectionMinTokens 成对存在',
   '裁剪原因按 memory/history/worldbook 三类分节逐条留痕',
   '拼装入口 (*Builder).Build 按六段固定顺序推进，无路由注册',
-  '路由级盘点无 prompt/budget 域，B07 仅经内部调用进入',
+  '路由级盘点无 prompt/budget 域，预算入口不注册 Host API，仅由 B08 在 chat/prompt_budget.go 内部调用',
   'builtinDeclaration=NoBuiltin：本域无 CoreCapabilitySpec，S02 逐条验证'
 ]
 
@@ -243,8 +246,14 @@ export function evaluate({ root }) {
   if (ownerMissing.length > 0) problems.push(`入口缺少 stateOwner：${ownerMissing.map((entry) => entry.symbol).join(', ')}`)
   const budgetEntry = scan.entries.find((entry) => entry.symbol === 'ApplyBudget')
   if (!budgetEntry) problems.push('预算总入口 ApplyBudget 未出现在入口清单中')
-  if (budgetEntry && (budgetEntry.routeRegistrations.length > 0 || budgetEntry.callers.length > 0)) {
-    problems.push(`预算总入口 ApplyBudget 出现 ${budgetEntry.callers.length} 处生产调用方，与「仅测试调用」的现状不符，需重核接线结论`)
+  if (budgetEntry && budgetEntry.routeRegistrations.length > 0) {
+    problems.push(`预算总入口 ApplyBudget 出现 ${budgetEntry.routeRegistrations.length} 条 Host API 路由注册，预算入口只能内部调用`)
+  }
+  if (budgetEntry && budgetEntry.callers.length !== EXPECTED_PRODUCTION_CALLERS) {
+    problems.push(`预算总入口 ApplyBudget 生产调用方应为 ${EXPECTED_PRODUCTION_CALLERS} 处（B08 接入的 ${PRODUCTION_CALLER_FILE}），实际 ${budgetEntry.callers.length} 处，接线结论需重核`)
+  }
+  if (budgetEntry && budgetEntry.callers.some((caller) => caller.file !== PRODUCTION_CALLER_FILE)) {
+    problems.push(`预算总入口 ApplyBudget 的生产调用方必须落在 ${PRODUCTION_CALLER_FILE}，实际还命中 ${budgetEntry.callers.filter((caller) => caller.file !== PRODUCTION_CALLER_FILE).map((caller) => `${caller.file}:${caller.line}`).join(', ')}`)
   }
 
   const rows = [
@@ -252,7 +261,7 @@ export function evaluate({ root }) {
     ...sameName.rows,
     ...leak.rows,
     `实时统计 entries=${coverage.entries} unmapped=${coverage.unmapped} scannedFiles=${scan.scannedFiles.length} skipped=${scan.skipped.length} routeRegistrations=${routeRegistrations.length}`,
-    `预算总入口 ApplyBudget 生产调用方 ${budgetEntry?.callers.length ?? 0} 处：本域预算实现未接入 Build/Render 生产路径`,
+    `预算总入口 ApplyBudget 生产调用方 ${budgetEntry?.callers.length ?? 0} 处：B08 已接入 ${PRODUCTION_CALLER_FILE}，仍不注册 Host API`,
     ...inventory.rows,
     `UNMAPPED 逐条原因：${coverage.unmappedReasons.join('；')}`
   ]
@@ -263,6 +272,11 @@ export function evaluate({ root }) {
     { id: 'entries', ok: coverage.entries > 0, detail: `业务入口 ${coverage.entries} 条，扫描文件 ${scan.scannedFiles.length} 个` },
     { id: 'unmapped-reasons', ok: coverage.unmappedReasons.length === coverage.unmapped, detail: `UNMAPPED ${coverage.unmapped} 条，原因 ${coverage.unmappedReasons.length} 条` },
     { id: 'route-free', ok: routeRegistrations.length === 0, detail: `入口路由注册 ${routeRegistrations.length} 条（B07 仅内部调用）` },
+    {
+      id: 'production-wiring',
+      ok: budgetEntry?.callers.length === EXPECTED_PRODUCTION_CALLERS && budgetEntry.callers.every((caller) => caller.file === PRODUCTION_CALLER_FILE),
+      detail: `ApplyBudget 生产调用方 ${budgetEntry?.callers.length ?? 0} 处，全部落在 ${PRODUCTION_CALLER_FILE}`
+    },
     { id: 'full-path-anchors', ok: outside.length === 0, detail: `扫描文件与入口均落在 ${anchors.length} 条完整路径锚点内` },
     { id: 'same-name', ok: sameName.problems.length === 0, detail: `${SAME_NAME_WATCH.join('/')} 同名文件已逐条排除` },
     { id: 'no-provider-surface', ok: leak.hits === 0, detail: `契约目录 provider 声明 ${leak.hits} 处` },

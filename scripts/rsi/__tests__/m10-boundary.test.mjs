@@ -21,8 +21,8 @@ import {
 
 test('S01 退出码独占', () => assert.equal(EXIT_BOUNDARY, 111))
 test('S01 期望矩阵固定', () => {
-  assert.equal(EXPECTED.namedRoutes, 75)
-  assert.equal(EXPECTED.declarations, 91)
+  assert.equal(EXPECTED.namedRoutes, 76)
+  assert.equal(EXPECTED.declarations, 92)
   assert.equal(EXPECTED.redirects, 16)
   assert.equal(EXPECTED.redirectOnly, 13)
   assert.equal(EXPECTED.coreSurface, 27)
@@ -97,7 +97,7 @@ test('S01 渲染包含隔离与 14 行', () => {
     { vitest: { passed: 17, failed: 0, total: 17 }, typecheckExit: 0 },
     EXPECTED
   )
-  assert.ok(text.includes('isolation: native_routes=75 provider_routes=separate schema_node_types=35'))
+  assert.ok(text.includes('isolation: native_routes=76 provider_routes=separate schema_node_types=35'))
   assert.ok(text.includes('guards=26'))
   assert.ok(text.includes('vitest passed=17 failed=0 total=17'))
   assert.ok(text.includes('typecheck exit=0'))

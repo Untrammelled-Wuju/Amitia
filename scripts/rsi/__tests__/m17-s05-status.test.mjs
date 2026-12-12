@@ -35,7 +35,7 @@ test('M17S05 只读面板拒绝变更能力', () => {
 test('M17S05 路由基线锁定', () => {
   const baseline = JSON.parse(readFileSync(resolve(repoRoot, ROUTE_BASELINE_PATH), 'utf8'))
   assert.deepEqual(routeBaselineProblems(baseline), [])
-  const tampered = routeBaselineProblems({ schemaVersion: 1, routeCount: 99, digest: baseline.digest })
+  const tampered = routeBaselineProblems({ schemaVersion: 1, routeCount: 98, digest: baseline.digest })
   assert.equal(tampered.length, 1)
   assert.equal(routeBaselineProblems({ ...baseline, digest: 'deadbeef' }).length, 1)
 })

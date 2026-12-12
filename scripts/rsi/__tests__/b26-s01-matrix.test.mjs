@@ -66,12 +66,12 @@ test('B26S01 守卫对缺失锚点必须报错而不是静默通过', () => {
 test('B26S01 目录型锚点递归取 Go 文件且跳过测试', () => {
   const scan = scanEntries(repoRoot, card.anchors)
   assert.deepEqual(card.anchors, ['backend/internal/channel/', 'backend/internal/delivery/'])
-  assert.equal(scan.scannedFiles.length, 16)
+  assert.equal(scan.scannedFiles.length, 17)
   for (const file of scan.scannedFiles) {
     assert.ok(file.endsWith('.go'))
     assert.ok(!file.endsWith('_test.go'))
   }
-  assert.equal(scan.skipped.length, 8)
+  assert.equal(scan.skipped.length, 9)
   for (const item of scan.skipped) {
     assert.ok(item.path.endsWith('_test.go'))
     assert.ok(item.reason.includes('测试文件不是生产入口'))
@@ -81,8 +81,8 @@ test('B26S01 目录型锚点递归取 Go 文件且跳过测试', () => {
 test('B26S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
   const scan = scanEntries(repoRoot, card.anchors)
   const coverage = coverageOf(scan)
-  assert.equal(coverage.entries, 197)
-  assert.equal(coverage.unmapped, 61)
+  assert.equal(coverage.entries, 217)
+  assert.equal(coverage.unmapped, 73)
   assert.equal(coverage.unmapped, coverage.unmappedReasons.length)
   for (const reason of coverage.unmappedReasons) assert.ok(reason.length > 0)
   for (const entry of scan.entries) {
@@ -136,8 +136,8 @@ test('B26S01 已落盘报告通过 schema 校验', () => {
   assert.equal(report.status, 'PASSED')
   assert.equal(report.evidence.exitCode, 240)
   assert.equal(report.coverage.builtinDeclaration, 'NoBuiltin')
-  assert.equal(report.coverage.entries, 197)
-  assert.equal(report.coverage.unmapped, 61)
+  assert.equal(report.coverage.entries, 217)
+  assert.equal(report.coverage.unmapped, 73)
   assert.equal(report.coverage.inventoryDomainRoutes, 6)
   assert.equal(report.coverage.networkRequests, 0)
 })

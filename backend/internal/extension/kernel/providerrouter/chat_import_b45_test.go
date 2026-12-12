@@ -37,19 +37,40 @@ func b45ChatImportRouter(t *testing.T, catalog *plugincontract.ServiceCatalog, i
 
 func b45ChatImportCatalog(t *testing.T) *plugincontract.ServiceCatalog {
 	t.Helper()
-	coreCatalog, err := plugincontract.DefaultCoreDescriptorCatalog()
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry, found := coreCatalog.Find(plugincontract.CoreChatImportServiceID)
-	if !found {
-		t.Fatal("core catalog 缺少 chat.import")
-	}
 	catalog := plugincontract.NewServiceCatalog()
-	if err := catalog.Replace(entry.ToCatalogModule()); err != nil {
+	if err := RegisterChatImportCoreService(catalog); err != nil {
 		t.Fatal(err)
 	}
 	return catalog
+}
+
+func TestB45ChatImportOfferRegistration(t *testing.T) {
+	catalog := b45ChatImportCatalog(t)
+	module, found := catalog.Get(plugincontract.ModuleRef{
+		PluginID: plugincontract.CoreProviderPluginID,
+		ModuleID: plugincontract.CoreProviderModuleID,
+	})
+	if !found {
+		t.Fatal("builtin.core/core 模块未登记")
+	}
+	if !module.Enabled || len(module.Services.Provides) != 1 {
+		t.Fatalf("offer 声明异常：%+v", module.Services)
+	}
+	offer := module.Services.Provides[0]
+	if offer.ServiceID != plugincontract.CoreChatImportServiceID ||
+		offer.Version != plugincontract.CoreDescriptorVersion ||
+		offer.ContractHash != plugincontract.CoreChatImportContractHash ||
+		offer.Placement != plugincontract.ServicePlacementDevice ||
+		offer.Priority != plugincontract.CoreServicePriority {
+		t.Fatalf("offer 契约异常：%+v", offer)
+	}
+	if len(offer.Scopes) != 1 || offer.Scopes[0] != plugincontract.ServiceScopeDevice {
+		t.Fatalf("offer scopes 异常：%+v", offer.Scopes)
+	}
+	graph := catalog.GraphRequest()
+	if len(graph.Providers) != 1 || graph.Providers[0].ProviderID != "builtin.core/core/chat.import" {
+		t.Fatalf("服务图未登记 chat.import：%+v", graph.Providers)
+	}
 }
 
 func TestB45ChatImportRoutableAndReceiptChain(t *testing.T) {

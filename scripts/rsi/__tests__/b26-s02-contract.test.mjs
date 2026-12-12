@@ -39,7 +39,7 @@ test('B26S02 证据行与守卫数量固定', () => {
   assert.equal(SOURCE_GUARDS.length, 5)
   assert.equal(ABSENT_GUARDS.length, 3)
   assert.equal(CANDIDATE_SERVICES.length, 5)
-  assert.equal(EXPECTED_CATALOG_ENTRIES, 2)
+  assert.equal(EXPECTED_CATALOG_ENTRIES, 1)
   assert.equal(DISPATCH_SERVICE, 'channel.provider')
 })
 
@@ -128,7 +128,7 @@ test('B26S02 已落盘报告通过 schema 校验', () => {
   assert.equal(report.status, 'PASSED')
   assert.equal(report.evidence.exitCode, 241)
   assert.equal(report.coverage.builtinDeclaration, 'NoBuiltin')
-  assert.equal(report.coverage.catalogEntries, 2)
+  assert.equal(report.coverage.catalogEntries, 1)
   assert.equal(report.coverage.unavailableProbes, 2)
   assert.equal(report.coverage.networkRequests, 0)
 })

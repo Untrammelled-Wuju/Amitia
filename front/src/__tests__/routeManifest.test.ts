@@ -8,8 +8,8 @@ function manifest() {
 }
 
 describe("Web 路由枚举与扩展点清单", () => {
-  it("全部路由声明 91 条", () => {
-    expect(manifest()).toHaveLength(91);
+  it("全部路由声明 92 条", () => {
+    expect(manifest()).toHaveLength(92);
   });
 
   it("路径唯一", () => {

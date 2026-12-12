@@ -155,7 +155,7 @@ test('packageSources 按路径排序且每个源文件都是 64 位摘要', () =
   const paths = sources.map((entry) => entry.path)
   assert.deepEqual(paths, [...paths].sort())
   for (const entry of sources) {
-    assert.match(entry.path, /^backend\/internal\/extension\/kernel\/plugincontract\/([a-z_]+\.go|testdata\/[a-z-]+\.json)$/)
+    assert.match(entry.path, /^backend\/internal\/extension\/kernel\/plugincontract\/([a-z0-9_]+\.go|testdata\/[a-z-]+\.json)$/)
     assert.match(entry.sha256, /^[0-9a-f]{64}$/)
     assert.ok(entry.bytes > 0)
   }

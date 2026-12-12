@@ -47,7 +47,7 @@ export const ABSENT_GUARDS = [
 ]
 
 export const EVIDENCE_ROWS = [
-  '核实 backend/internal/realtime/ 为空目录（0 文件），单独记账不造假入口',
+  '核实 backend/internal/realtime/ 在盘不存在或为空（0 文件），单独记账不造假入口',
   '实时通话业务入口与权威锁收敛在 backend/internal/devicemesh/business/realtime.go',
   'RealtimeWAV 校验 16 kHz 单声道 PCM16 且单轮上限 32 秒，超限原文报错',
   'RealtimeTurn 校验每轮独立 UUID 与音视频附件，违规原文拒绝',
@@ -101,9 +101,9 @@ export function crossCheckInventory(root) {
   const problems = []
   const rows = []
   const emptyDir = resolve(root, EMPTY_ANCHOR_DIR)
-  const emptyEntries = existsSync(emptyDir) ? readdirSync(emptyDir) : []
-  if (!existsSync(emptyDir)) problems.push(`空目录锚点不存在：${EMPTY_ANCHOR_DIR}`)
-  if (emptyEntries.length !== 0) {
+  const emptyExists = existsSync(emptyDir)
+  const emptyEntries = emptyExists ? readdirSync(emptyDir) : []
+  if (emptyExists && emptyEntries.length !== 0) {
     problems.push(`期望空目录 ${EMPTY_ANCHOR_DIR} 出现新增文件：${emptyEntries.join(',')}`)
   }
   const path = resolve(root, INVENTORY_FILE)
@@ -121,7 +121,7 @@ export function crossCheckInventory(root) {
     problems.push(`路由级盘点总数不自洽：routes=${totals.routes} mapped=${totals.mapped} unmapped=${totals.unmapped}`)
   }
   const meshDomain = domains.find((item) => item.domain === 'devicemesh')
-  rows.push(`调用方审计：${EMPTY_ANCHOR_DIR} 为空目录（${emptyEntries.length} 文件），实际逻辑归属 ${REALTIME_BUSINESS_FILE}（盘点 devicemesh=${meshDomain?.routes ?? 0}）`)
+  rows.push(`调用方审计：${EMPTY_ANCHOR_DIR} ${emptyExists ? '为空目录' : '在盘不存在'}（${emptyEntries.length} 文件），实际逻辑归属 ${REALTIME_BUSINESS_FILE}（盘点 devicemesh=${meshDomain?.routes ?? 0}）`)
   rows.push(`路由级盘点摘要 routes=${totals.routes} mapped=${totals.mapped} unmapped=${totals.unmapped} domains=${domains.length}`)
   return { problems, rows, found: true, emptyCount: emptyEntries.length }
 }

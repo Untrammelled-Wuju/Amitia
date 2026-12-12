@@ -25,6 +25,7 @@ export const PROBE_FILE = 'zz_rsi_b27_contract_probe_test.go'
 
 export const DOMAIN_SERVICE_ID = 'chat.gateway'
 export const DOMAIN_PREFIX = 'chat.'
+const DOMAIN_TRACES = ['"chat.gateway"', 'chatGateway', 'CoreChatGateway']
 export const EXISTING_SERVICE_IDS = ['memory.search']
 export const EXPECTED_SPEC_FUNCTIONS = 1
 export const EXPECTED_SPEC_LITERALS = 2
@@ -252,14 +253,18 @@ export function listContractFiles(root) {
 export function scanDomainSpec(root) {
   const files = listContractFiles(root)
   const hits = []
+  const otherDomains = []
   for (const name of files) {
     const text = readFileSync(resolve(root, CONTRACT_DIR, name), 'utf8')
-    if (text.includes('"chat.') || text.includes('CoreChat')) hits.push(name)
+    if (DOMAIN_TRACES.some((trace) => text.includes(trace))) hits.push(name)
+    for (const match of text.matchAll(/"(chat\.[a-z0-9._-]+)"/g)) {
+      if (match[1] !== DOMAIN_SERVICE_ID) otherDomains.push(`${name}:${match[1]}`)
+    }
   }
   const specText = existsSync(resolve(root, SPEC_FILE)) ? readFileSync(resolve(root, SPEC_FILE), 'utf8') : ''
   const specFunctions = (specText.match(/func Core[A-Za-z]*Spec\(\) CoreCapabilitySpec \{/g) ?? []).length
   const specLiterals = (specText.match(/CoreCapabilitySpec\{/g) ?? []).length
-  return { files, hits, specFunctions, specLiterals }
+  return { files, hits, otherDomains: [...new Set(otherDomains)].sort(), specFunctions, specLiterals }
 }
 
 export function parseRows(log, prefix = 'b27-s02 ') {
@@ -360,7 +365,7 @@ export function evaluate({ root }) {
     ...EVIDENCE_ROWS,
     `实时解析 catalog count=${catalog.count} services=${catalog.services} hasDomainSpec=${catalog.hasDomainSpec} hasDomainDescriptor=${catalog.hasDomainDescriptor}`,
     `实时解析 failure reason=${failure.reason} code=${failure.code} category=${failure.category} retryable=${failure.retryable} invokerCalls=${failure.invokerCalls} nextCalls=${failure.nextCalls}`,
-    `contract 目录扫描：文件 ${scan.files.length} 个，chat 痕迹 ${scan.hits.length} 处，spec 构造器 ${scan.specFunctions} 个，CoreCapabilitySpec 字面量 ${scan.specLiterals} 处（构造器返回体 1 处 + 目录切片 1 处）`,
+    `contract 目录扫描：文件 ${scan.files.length} 个，B27(chat.gateway) 痕迹 ${scan.hits.length} 处，其他 chat 域标识 ${scan.otherDomains.join(',') || '无'}，spec 构造器 ${scan.specFunctions} 个，CoreCapabilitySpec 字面量 ${scan.specLiterals} 处（构造器返回体 1 处 + 目录切片 1 处）`,
     `服务图缺提供者 issue=${graph.issue} valid=${graph.valid}`,
     `无网络副作用证明：探针源码网络符号 ${probeTokens.length} 处、脚本源码网络符号 ${scriptTokens.length} 处，invoker 与下层派发器均为内存 fake`
   ]

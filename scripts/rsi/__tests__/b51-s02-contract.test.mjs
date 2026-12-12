@@ -54,9 +54,9 @@ test('B51S02 守卫对缺失锚点必须报错而不是静默通过', () => {
   assert.ok(problems.length >= SOURCE_GUARDS.length)
 })
 
-test('B51S02 目录里确实没有可观测 spec，且仅 memory.search 与 chat.import', () => {
+test('B51S02 目录里确实没有可观测 spec 且只有 memory.search', () => {
   const spec = specSource(repoRoot)
-  assert.equal(spec.specFunctions, 2)
+  assert.equal(spec.specFunctions, 1)
   assert.equal(spec.domainTokens, 0)
   assert.equal(spec.catalogWiring, true)
   const adapters = adapterFiles(repoRoot)

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "approvedBy": "bootstrap:M01-S06 首次冻结前端路由面（与真实 router 98/98 对齐）",
-  "approvedAt": "2026-11-22T12:49:20.374Z",
-  "digest": "4dbfb237cbb9bfdaadb44b11d22cb96180a81a885b226037771805294da06c84",
-  "routeCount": 98,
+  "approvedBy": "artifacts/rsi/m01-s06-frontend-route-approval.json",
+  "approvedAt": "2026-12-12T08:41:58.160Z",
+  "digest": "921b824689c96ebed6877733b9dea7abc55b008b9898bb430407e9467330c5d5",
+  "routeCount": 99,
   "routes": [
     {
       "path": "/:pathMatch(.*)*",
@@ -433,6 +433,14 @@
       "path": "/memory",
       "name": "memoryHub",
       "component": "@/views/SectionLandingView.vue",
+      "redirect": null,
+      "runtimeCapability": null,
+      "requiresAuth": true
+    },
+    {
+      "path": "/my-observability",
+      "name": "myObservability",
+      "component": "@/views/observability/UserObservabilityView.vue",
       "redirect": null,
       "runtimeCapability": null,
       "requiresAuth": true

@@ -22,6 +22,7 @@ export const EXPECTED_DOMAINS = ['agent-access', 'agentplatform', 'agentrun']
 export const EXPECTED_DOMAIN_ROUTES = 23
 export const EXTERNAL_ENTRY = 'RegisterAgentRuntimeRunners'
 export const EXPECTED_SPECS = ['CoreMemorySearchSpec']
+export const EXPECTED_EXTERNAL_CALLER_LINES = [722]
 
 export const SOURCE_GUARDS = [
   {
@@ -208,6 +209,9 @@ export function evaluate({ root }) {
   const callers = externalCallers(root)
   if (callers.length === 0) problems.push(`装配入口在 ${CMD_ROUTER_FILE} 中找不到真实调用点，Agent 路由不可达`)
   if (callers.length > 1) problems.push(`装配入口在 ${CMD_ROUTER_FILE} 中出现 ${callers.length} 次调用，路由装配应唯一`)
+  if (callers.length === 1 && callers[0] !== EXPECTED_EXTERNAL_CALLER_LINES[0]) {
+    problems.push(`装配入口真实调用点已漂移：期望 ${EXPECTED_EXTERNAL_CALLER_LINES[0]}，实际 ${callers[0]}`)
+  }
   const reasons = coverage.unmappedReasons.map((reason, index) => {
     const symbol = coverage.unmappedSymbols[index]
     if (symbol === EXTERNAL_ENTRY && callers.length > 0) {
