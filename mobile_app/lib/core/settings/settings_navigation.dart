@@ -157,6 +157,11 @@ List<SettingsCategory> buildSettingsCategories({
           route: AppRoutes.settingsData,
         ),
         SettingItem(
+          title: '我的运行状态',
+          icon: Icons.monitor_heart_outlined,
+          route: AppRoutes.settingsMyObservability,
+        ),
+        SettingItem(
           title: '长期运行维护',
           icon: Icons.autorenew_outlined,
           route: AppRoutes.settingsLongRunning,

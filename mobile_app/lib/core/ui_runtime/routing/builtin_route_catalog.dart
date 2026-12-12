@@ -58,6 +58,7 @@ import '../../../features/runtime/presentation/pages/runtime_page.dart';
 import '../../../features/settings/presentation/pages/long_running_page.dart';
 import '../../../features/settings/presentation/pages/advanced_system_page.dart';
 import '../../../features/settings/presentation/pages/decision_viz_page.dart';
+import '../../../features/settings/presentation/pages/my_observability_page.dart';
 import '../../../features/permissions/presentation/pages/permissions_page.dart';
 import '../../../features/permissions/presentation/pages/android_automation_page.dart';
 import '../../../features/permissions/presentation/pages/virtual_display_settings_page.dart';
@@ -729,6 +730,14 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
       context: context,
       state: state,
       child: const DecisionVizPage(),
+    ),
+  ),
+  GoRoute(
+    path: AppRoutes.settingsMyObservability,
+    pageBuilder: (context, state) => amitiaSlidePage(
+      context: context,
+      state: state,
+      child: const MyObservabilityPage(),
     ),
   ),
   GoRoute(

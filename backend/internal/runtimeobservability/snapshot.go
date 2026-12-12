@@ -49,7 +49,18 @@ type ReconciliationSource interface {
 }
 
 func Snapshot(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSource) map[string]any {
+	return buildSnapshot(ctx, db, reconciliation, "")
+}
+
+// SnapshotScoped 返回按 space 归属过滤、字段白名单化的用户级运行快照。
+// 与全量 Snapshot 不同，它不包含全局进程指标、熔断器、对账与工具明细。
+func SnapshotScoped(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSource, spaceID string) map[string]any {
+	return buildSnapshot(ctx, db, reconciliation, spaceID)
+}
+
+func buildSnapshot(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSource, spaceID string) map[string]any {
 	now := time.Now().UTC()
+	scoped := strings.TrimSpace(spaceID) != ""
 	runtimeExport := mindruntime.ExportRuntimeSnapshot()
 	metrics := mindruntime.DefaultMetricsCollector.Snapshot()
 	query := db
@@ -59,8 +70,12 @@ func Snapshot(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSou
 
 	interactionRows := make([]interactionRow, 0)
 	if query != nil && query.Migrator().HasTable("interaction_records") {
-		_ = query.Table("interaction_records").
-			Select("id,space_id,character_id,conversation_id,priority,path_type,status,status_version,cancel_reason,deadline_at,created_at,updated_at").
+		stmt := query.Table("interaction_records").
+			Select("id,space_id,character_id,conversation_id,priority,path_type,status,status_version,cancel_reason,deadline_at,created_at,updated_at")
+		if scoped {
+			stmt = stmt.Where("space_id = ?", spaceID)
+		}
+		_ = stmt.
 			Order("updated_at DESC").
 			Limit(100).
 			Scan(&interactionRows).Error
@@ -122,11 +137,21 @@ func Snapshot(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSou
 
 	deliveryRows := make([]deliveryRow, 0)
 	if query != nil && query.Migrator().HasTable("delivery_intents") {
-		_ = query.Table("delivery_intents").
-			Select("channel,status,retry_count,lease_owner,created_at,sent_at,delivered_at").
-			Order("created_at DESC").
-			Limit(100).
-			Scan(&deliveryRows).Error
+		stmt := query.Table("delivery_intents").
+			Select("channel,status,retry_count,lease_owner,created_at,sent_at,delivered_at")
+		if scoped {
+			if !query.Migrator().HasTable("interaction_records") {
+				stmt = nil
+			} else {
+				stmt = stmt.Where("interaction_id IN (?)", query.Table("interaction_records").Select("id").Where("space_id = ?", spaceID))
+			}
+		}
+		if stmt != nil {
+			_ = stmt.
+				Order("created_at DESC").
+				Limit(100).
+				Scan(&deliveryRows).Error
+		}
 	}
 	deliveries := make([]map[string]any, 0, len(deliveryRows))
 	for _, row := range deliveryRows {
@@ -141,7 +166,7 @@ func Snapshot(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSou
 	}
 
 	toolRows := make([]toolRow, 0)
-	if query != nil && query.Migrator().HasTable("extension_runs") {
+	if !scoped && query != nil && query.Migrator().HasTable("extension_runs") {
 		_ = query.Table("extension_runs").
 			Select("extension_id,skill_id,status,idempotency_key,finished_at,created_at").
 			Order("created_at DESC").
@@ -158,22 +183,24 @@ func Snapshot(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSou
 	}
 
 	circuits := make([]map[string]any, 0)
-	for _, report := range mindruntime.DefaultCircuitBreakerRegistry.AllHealthReports() {
-		if report.CircuitBreaker == nil {
-			continue
+	if !scoped {
+		for _, report := range mindruntime.DefaultCircuitBreakerRegistry.AllHealthReports() {
+			if report.CircuitBreaker == nil {
+				continue
+			}
+			item := map[string]any{
+				"dependency": report.Name, "state": string(report.CircuitBreaker.Status()), "failures": report.CircuitBreaker.Failures,
+			}
+			if !report.CircuitBreaker.OpenedAt.IsZero() {
+				item["openedAt"] = report.CircuitBreaker.OpenedAt.UTC().Format(time.RFC3339Nano)
+			}
+			circuits = append(circuits, item)
 		}
-		item := map[string]any{
-			"dependency": report.Name, "state": string(report.CircuitBreaker.Status()), "failures": report.CircuitBreaker.Failures,
-		}
-		if !report.CircuitBreaker.OpenedAt.IsZero() {
-			item["openedAt"] = report.CircuitBreaker.OpenedAt.UTC().Format(time.RFC3339Nano)
-		}
-		circuits = append(circuits, item)
 	}
 
 	reconciliationRows := make([]map[string]any, 0)
 	reconciliationIssues := int64(0)
-	if reconciliation != nil {
+	if !scoped && reconciliation != nil {
 		for _, scan := range reconciliation.AllScans() {
 			open := int64(0)
 			severity := "ok"
@@ -195,32 +222,48 @@ func Snapshot(ctx context.Context, db *gorm.DB, reconciliation ReconciliationSou
 			})
 		}
 	}
-	if metrics.ReconciliationOpenIssues > reconciliationIssues {
-		reconciliationIssues = metrics.ReconciliationOpenIssues
-	}
-	if metrics.ActiveInteractions > int64(activeInteractions) {
-		activeInteractions = int(metrics.ActiveInteractions)
+	if !scoped {
+		if metrics.ReconciliationOpenIssues > reconciliationIssues {
+			reconciliationIssues = metrics.ReconciliationOpenIssues
+		}
+		if metrics.ActiveInteractions > int64(activeInteractions) {
+			activeInteractions = int(metrics.ActiveInteractions)
+		}
 	}
 
-	return map[string]any{
-		"meta": map[string]any{
-			"generatedAt": now.Format(time.RFC3339Nano),
-			"degraded":    !runtimeExport.AllHealthy,
-		},
-		"summary": map[string]any{
-			"activeInteractions":   activeInteractions,
-			"queuedTasks":          queuedTasks,
-			"reconciliationIssues": reconciliationIssues,
-		},
-		"interactions":   interactions,
-		"budgets":        []any{},
-		"queues":         queues,
-		"deliveries":     deliveries,
-		"tools":          tools,
-		"circuits":       circuits,
-		"reconciliation": reconciliationRows,
-		"metrics":        metrics,
+	meta := map[string]any{
+		"generatedAt": now.Format(time.RFC3339Nano),
+		"degraded":    !runtimeExport.AllHealthy,
 	}
+	summary := map[string]any{
+		"activeInteractions":   activeInteractions,
+		"queuedTasks":          queuedTasks,
+		"reconciliationIssues": reconciliationIssues,
+	}
+	result := map[string]any{
+		"meta":         meta,
+		"summary":      summary,
+		"interactions": interactions,
+		"queues":       queues,
+		"deliveries":   deliveries,
+	}
+	if scoped {
+		meta["spaceId"] = strings.TrimSpace(spaceID)
+		summary = map[string]any{
+			"activeInteractions": activeInteractions,
+			"queuedTasks":        queuedTasks,
+			"interactions":       len(interactionRows),
+			"deliveries":         len(deliveryRows),
+		}
+		result["summary"] = summary
+		return result
+	}
+	result["budgets"] = []any{}
+	result["tools"] = tools
+	result["circuits"] = circuits
+	result["reconciliation"] = reconciliationRows
+	result["metrics"] = metrics
+	return result
 }
 
 func activeStatus(status string) bool {

@@ -44,6 +44,7 @@ abstract final class AppRoutes {
   static const settingsRuntime = '/settings/runtime';
   static const settingsLongRunning = '/settings/long-running';
   static const settingsDecisionViz = '/settings/decision-viz';
+  static const settingsMyObservability = '/settings/my-observability';
   static const settingsAdvanced = '/settings/advanced';
   static const settingsPermissions = '/settings/permissions';
   static const settingsAndroidAutomation = '/settings/android-automation';

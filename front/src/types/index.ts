@@ -636,6 +636,87 @@ export interface RuntimeDebugSnapshot {
   };
 }
 
+export interface MyObservabilityInteraction {
+  id: string;
+  status: string;
+  priority: number;
+  path: string;
+  stateVersion: number;
+  cancelReason?: string;
+  deadlineAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MyObservabilityDelivery {
+  channel: string;
+  leaseState: string;
+  deliveryState: string;
+  attempt: number;
+  interactionId?: string;
+  updatedAt?: string | null;
+}
+
+export interface MyObservabilityAuditEvent {
+  id: string;
+  eventType: string;
+  severity: string;
+  outcome: string;
+  principalType?: string;
+  reasonCode?: string;
+  occurredAt: string;
+}
+
+export interface MyObservabilityOverview {
+  meta: {
+    generatedAt: string;
+    degraded: boolean;
+    spaceId?: string;
+  };
+  summary: {
+    activeInteractions: number;
+    queuedTasks: number;
+    interactions?: number;
+    deliveries?: number;
+    reconciliationIssues?: number;
+  };
+  interactions: Array<{
+    scope: string;
+    status: string;
+    priority: string;
+    path: string;
+    stateVersion: number;
+    deadlineAt?: string | null;
+    cancelReason?: string | null;
+  }>;
+  queues: Array<{
+    name: string;
+    priority: string;
+    depth: number;
+    oldestAgeMs: number;
+    status: string;
+  }>;
+  deliveries: Array<{
+    channel: string;
+    leaseState: string;
+    deliveryState: string;
+    attempt: number;
+    updatedAt?: string | null;
+  }>;
+}
+
+export interface MyObservabilityPage<T> {
+  items: T[];
+  page: number;
+  limit: number;
+  total: number;
+  hasMore: boolean;
+}
+
+export interface MyObservabilityInteractionsResponse extends MyObservabilityPage<MyObservabilityInteraction> {
+  deliveries?: MyObservabilityDelivery[];
+}
+
 export interface RuntimeTraceFrame {
   index: number;
   stage: string;

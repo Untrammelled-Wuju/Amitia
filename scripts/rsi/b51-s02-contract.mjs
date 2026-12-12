@@ -25,10 +25,10 @@ export const PROBE_FILE = 'zz_rsi_b51_nobuiltin_probe_test.go'
 
 export const DOMAIN_SERVICE_ID = 'runtime.observability'
 export const SECONDARY_SERVICE_ID = 'observability.query'
-export const EXPECTED_CATALOG_COUNT = '1'
-export const EXPECTED_CATALOG_SERVICES = 'memory.search'
-export const EXPECTED_SPEC_COUNT = 1
-export const EXPECTED_CATALOG_LITERAL = 'BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec()})'
+export const EXPECTED_CATALOG_COUNT = '2'
+export const EXPECTED_CATALOG_SERVICES = 'chat.import,memory.search'
+export const EXPECTED_SPEC_COUNT = 2
+export const EXPECTED_CATALOG_LITERAL = 'BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec(), CoreChatImportSpec()})'
 export const EXPECTED_NOBUILTIN_REASON = 'no_builtin'
 export const EXPECTED_DISPATCH_STATUS = 'failed'
 export const EXPECTED_DISPATCH_CODE = 'not_available'
@@ -43,9 +43,9 @@ export const SOURCE_GUARDS = [
     patterns: [
       'const CoreMemorySearchServiceID = "memory.search"',
       'func DefaultCoreDescriptorCatalog() (CoreDescriptorCatalog, error) {',
-      'return BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec()})'
+      'return BuildCoreDescriptorCatalog([]CoreCapabilitySpec{CoreMemorySearchSpec(), CoreChatImportSpec()})'
     ],
-    why: '全仓唯一 CoreCapabilitySpec 是 memory.search，整体性能与可观测域没有可伪造的 spec 位置'
+    why: '全仓 CoreCapabilitySpec 仅 memory.search 与 chat.import，整体性能与可观测域仍无可伪造的 spec 位置'
   },
   {
     file: DESCRIPTOR_FILE,
@@ -105,8 +105,8 @@ export const ABSENT_GUARDS = [
 ]
 
 export const EVIDENCE_ROWS = [
-  '全仓 CoreCapabilitySpec 实测只有 memory.search 一条，整体性能与可观测域声明为 NoBuiltin',
-  'DefaultCoreDescriptorCatalog 只装载 CoreMemorySearchSpec，目录条目数必须为 1',
+  '全仓 CoreCapabilitySpec 实测为 memory.search 与 chat.import 两条，整体性能与可观测域声明为 NoBuiltin',
+  'DefaultCoreDescriptorCatalog 只装载 CoreMemorySearchSpec 与 CoreChatImportSpec，目录条目数必须为 2',
   '目录按 ServiceID 查 runtime.observability 与 observability.query 均返回不存在',
   'coreadapter 目录只有 memory.search 适配器，没有性能与可观测适配器',
   '空图派发 runtime.observability 与 observability.query 均返回 reason=no_builtin 且命中 ErrNoBuiltin',

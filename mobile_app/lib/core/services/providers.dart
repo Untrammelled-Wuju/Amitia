@@ -22,6 +22,7 @@ import 'worldbook_service.dart';
 import 'continuity_service.dart';
 import 'reminder_service.dart';
 import 'attention_service.dart';
+import 'observability_service.dart';
 import 'model_config_service.dart';
 import 'feedback_service.dart';
 import 'voice_service.dart';
@@ -173,6 +174,10 @@ final reminderServiceProvider = Provider<ReminderService>(
 
 final attentionServiceProvider = Provider<AttentionService>(
   (ref) => AttentionService(_getDynamicServiceApi(ref)),
+);
+
+final observabilityServiceProvider = Provider<ObservabilityService>(
+  (ref) => ObservabilityService(_getDynamicServiceApi(ref)),
 );
 
 final modelConfigServiceProvider = Provider<ModelConfigService>(

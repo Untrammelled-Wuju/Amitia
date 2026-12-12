@@ -5,6 +5,7 @@ export const builtinBusinessRoutes: RouteRecordRaw[] = [
   { path: "/main-panel/:panelId", name: "mainPanelHost", component: () => import("@/views/main-panel/MainPanelHostView.vue"), meta: { requiresAuth: true, fullHeight: true } },
   { path: "/chat", name: "chat", component: () => import("@/views/web-chat/WebChatView.vue"), meta: { requiresAuth: true } },
   { path: "/attention", name: "attentionCenter", component: () => import("@/views/attention/AttentionCenterView.vue"), meta: { requiresAuth: true } },
+  { path: "/my-observability", name: "myObservability", component: () => import("@/views/observability/UserObservabilityView.vue"), meta: { requiresAuth: true } },
   { path: "/developer", redirect: "/runtime-debug" },
   { path: "/call/:conversationId", name: "ownedIncomingCall", component: () => import("@/views/realtime/OwnedIncomingCallView.vue"), meta: { requiresAuth: true } },
   { path: "/kernel", name: "kernelCenter", component: () => import("@/views/kernel/KernelCenterView.vue"), meta: { requiresAuth: true, coreSurface: true } },

@@ -20,6 +20,7 @@ export const settingsGroups = [
   { title: "运行与监控", items: [
     { label: "运行概览", path: "/settings/overview" },
     { label: "运行统计", path: "/settings/data" },
+    { label: "我的运行状态", path: "/my-observability" },
     { label: "长期运行维护", path: "/long-running" },
   ] },
   { title: "诊断与高级", items: [

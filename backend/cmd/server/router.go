@@ -713,6 +713,7 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 		}
 		reminder.RegisterRouter(apiGroup, services.Reminders, reminderDeviceID)
 		registerAttentionControlRoutes(apiGroup, services, spaceID)
+		registerUserObservabilityRoutes(apiGroup, services)
 		if services.AgentPlatform != nil {
 			agentplatform.RegisterRoutes(apiGroup, services.AgentPlatform, spaceID, agentPlatformOwnerID)
 		}
