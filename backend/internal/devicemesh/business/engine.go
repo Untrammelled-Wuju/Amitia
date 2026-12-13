@@ -552,8 +552,6 @@ func validateInboundRequest(request *Request) error {
 }
 
 func (e *Engine) runEventsLocked(ctx context.Context, request Request, emit func(Event) error) (finalResponse Response, finalErr error) {
-	started := time.Now()
-	defer func() { coordination.W7BMark("chat.runTotal", started) }()
 	if e.coordination == nil || e.data == nil || e.model == nil {
 		return Response{}, errors.New("业务服务尚未初始化")
 	}
@@ -692,7 +690,6 @@ func (e *Engine) runEventsLocked(ctx context.Context, request Request, emit func
 	if err != nil {
 		return Response{}, fmt.Errorf("读取对话上下文失败: %w", err)
 	}
-	coordination.W7BMark("chat.snapshot", started)
 	if err := coordination.ValidateSnapshot(scope, snapshot); err != nil {
 		return Response{}, err
 	}
@@ -1091,11 +1088,9 @@ func (e *Engine) runEventsLocked(ctx context.Context, request Request, emit func
 		transcription, userRevision, err = e.transcribeAudio(ctx, &inference, *userMutation)
 	}
 	var generation Generation
-	coordination.W7BMark("chat.beforeModel", started)
 	if err == nil {
 		generation, err = e.model.GenerateOwnedReply(ctx, inference)
 	}
-	coordination.W7BMark("chat.afterModel", started)
 	if err != nil {
 		if ctx.Err() != nil {
 			cause := context.Cause(ctx)

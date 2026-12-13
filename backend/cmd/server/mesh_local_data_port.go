@@ -266,8 +266,6 @@ func (p *meshLocalDataPort) SnapshotWithRole(ctx context.Context, scope coordina
 }
 
 func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordination.ExecutionScope, query coordination.DataQuery, role coordination.Role) (coordination.DataSnapshot, error) {
-	started := time.Now()
-	defer func() { coordination.W7BMark("snapshot.total", started) }()
 	search, searchErr := coordination.NormalizeConversationSearch(query.SearchQuery)
 	if searchErr != nil {
 		return coordination.DataSnapshot{}, fmt.Errorf("校验本机快照搜索条件失败: %w", searchErr)
@@ -310,7 +308,6 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 	if snapshot.Group != nil {
 		snapshot.GroupRoles[snapshot.Group.ConversationID] = snapshot.Group.ConversationRoleID
 	}
-	coordination.W7BMark("snapshot.groupState", started)
 	usableMemories := make(map[string]bool)
 	for _, kind := range []string{"memory", "conversation", "message", "summary", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "checkpoint", "project", "tool-result", "worldbook", "group-round", "group-delivery", "group-invitation", coordination.RuntimeStateKindRelationship, coordination.RuntimeStateKindNeeds} {
 		if deviceOnly && coordination.CoreOwnedKind(kind) {
@@ -473,7 +470,6 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 			snapshot.Resources = append(snapshot.Resources, resource)
 		}
 	}
-	coordination.W7BMark("snapshot.kindLoop", started)
 	if (query.ResourceKind == "" || query.ResourceKind == "worldbook") && scope.WorldbookRoleID != coordination.GlobalWorldbookRole {
 		resources, err := p.listAllWorldbookResources(ctx, coordination.GlobalWorldbookRole, coordination.DataQuery{ResourceKind: "worldbook"})
 		if err != nil {
@@ -499,7 +495,6 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 		if err != nil {
 			return snapshot, err
 		}
-		coordination.W7BMark("snapshot.enrich", started)
 		for index, resourceIndex := range conversationIndexes {
 			resource := &snapshot.Resources[resourceIndex]
 			resource.Body = enriched[index]
@@ -581,7 +576,6 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 			return snapshot, fmt.Errorf("读取本机运行时上下文失败: %w", err)
 		}
 	}
-	coordination.W7BMark("snapshot.runtimeContext", started)
 	if err := coordination.ValidateSnapshot(validationScope, snapshot); err != nil {
 		return snapshot, fmt.Errorf("校验本机数据快照失败: %w", err)
 	}

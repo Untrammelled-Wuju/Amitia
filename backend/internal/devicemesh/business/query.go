@@ -25,8 +25,6 @@ type QueryResult struct {
 }
 
 func (e *Engine) Query(ctx context.Context, request Request, query coordination.DataQuery) (QueryResult, error) {
-	started := time.Now()
-	defer func() { coordination.W7BMark("query.total", started) }()
 	search, err := coordination.NormalizeConversationSearch(query.SearchQuery)
 	if err != nil {
 		return QueryResult{}, err
@@ -43,11 +41,9 @@ func (e *Engine) Query(ctx context.Context, request Request, query coordination.
 	}
 	defer finish()
 	ctx = coordination.WithRequestCache(ctx)
-	coordination.W7BMark("query.beginRequest", started)
 	if err := e.coordination.RequireCapability(ctx, scope.SpaceID, scope.InitiatorDeviceID, scope.TargetDeviceID, "ai.chat"); err != nil {
 		return QueryResult{}, err
 	}
-	coordination.W7BMark("query.requireCapability", started)
 	roles, err := e.data.Roles(ctx, scope)
 	if err != nil {
 		return QueryResult{}, fmt.Errorf("读取查询角色失败: %w", err)
@@ -103,7 +99,6 @@ func (e *Engine) Query(ctx context.Context, request Request, query coordination.
 		return QueryResult{}, err
 	}
 	query.ConversationID = conversationRoute.CurrentID
-	coordination.W7BMark("query.resolveRoute", started)
 	snapshot := coordination.DataSnapshot{OwnerID: scope.ResourceOwnerID, Role: role, Resources: []coordination.Resource{}}
 	if !query.ListConversations || !query.SkipConversationSnapshot {
 		snapshot, err = e.data.Snapshot(ctx, scope, query)
@@ -111,7 +106,6 @@ func (e *Engine) Query(ctx context.Context, request Request, query coordination.
 			return QueryResult{}, fmt.Errorf("读取查询快照失败: %w", err)
 		}
 	}
-	coordination.W7BMark("query.snapshot", started)
 	if err := coordination.ValidateSnapshot(scope, snapshot); err != nil {
 		return QueryResult{}, err
 	}
@@ -148,16 +142,13 @@ func (e *Engine) Query(ctx context.Context, request Request, query coordination.
 	if err := e.coordination.Validate(ctx, scope); err != nil {
 		return QueryResult{}, err
 	}
-	coordination.W7BMark("query.validate", started)
 	if err := coordination.ValidateRoleRevision(ctx, e.data, scope); err != nil {
 		return QueryResult{}, err
 	}
-	coordination.W7BMark("query.roleRevision", started)
 	result.DeliveryFailures, err = e.coordination.DeliveryFailures(ctx, scope, query.ConversationID)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	coordination.W7BMark("query.deliveryFailures", started)
 	if query.Management {
 		for index, resource := range result.Snapshot.Resources {
 			if resource.Kind == "memory" {
