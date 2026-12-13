@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -21,8 +22,8 @@ import (
 )
 
 type w7bLoad struct {
-	port         *meshLocalDataPort
-	scope        coordination.ExecutionScope
+	port          *meshLocalDataPort
+	scope         coordination.ExecutionScope
 	conversations []string
 }
 
@@ -258,5 +259,68 @@ func TestW7BMetricDLoadShape(t *testing.T) {
 	}
 	if conversations != 500 || messages != 1000 || checkpoints != 1000 {
 		t.Fatalf("负载形状不符 conversations=%d messages=%d checkpoints=%d", conversations, messages, checkpoints)
+	}
+}
+
+func w7bConversationBodies(load *w7bLoad) []json.RawMessage {
+	bodies := make([]json.RawMessage, 0, len(load.conversations))
+	for _, id := range load.conversations {
+		body, err := json.Marshal(map[string]any{"id": id, "conversationId": id, "lastReadTurnSequence": 0})
+		if err != nil {
+			panic(err)
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies
+}
+
+func TestW7BMetricDActivityCachePreservesOutputAndSkipsDuplicateWork(t *testing.T) {
+	load := seedW7BMetricDLoad(t, 300, 2)
+	bodies := w7bConversationBodies(load)[:128]
+	baseline, err := load.port.enrichOwnedConversationActivity(context.Background(), bodies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := coordination.WithRequestCache(context.Background())
+	filled, err := load.port.enrichOwnedConversationActivity(ctx, bodies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(baseline, filled) {
+		t.Fatal("请求级活动缓存改变了会话活动装配结果")
+	}
+	started := time.Now()
+	cached, err := load.port.enrichOwnedConversationActivity(ctx, bodies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Since(started)
+	if !reflect.DeepEqual(baseline, cached) {
+		t.Fatal("会话活动缓存二次读取结果不一致")
+	}
+	started = time.Now()
+	if _, err := load.port.enrichOwnedConversationActivity(context.Background(), bodies); err != nil {
+		t.Fatal(err)
+	}
+	uncached := time.Since(started)
+	if elapsed > uncached/3 {
+		t.Fatalf("同请求二次装配未命中缓存：cached=%v uncached=%v", elapsed, uncached)
+	}
+}
+
+func TestW7BMetricDActivityCacheSupportsIncrementalIds(t *testing.T) {
+	load := seedW7BMetricDLoad(t, 300, 2)
+	bodies := w7bConversationBodies(load)
+	ctx := coordination.WithRequestCache(context.Background())
+	subset, err := load.port.enrichOwnedConversationActivity(ctx, bodies[:64])
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := load.port.enrichOwnedConversationActivity(ctx, bodies[:128])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(subset, full[:64]) {
+		t.Fatal("增量会话活动装配与全量结果不一致")
 	}
 }
