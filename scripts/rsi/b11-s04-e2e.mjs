@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,7 +17,13 @@ export const CONTRACT_FILE = 'backend/internal/extension/kernel/providerrouter/c
 export const TRACE_FILE = 'backend/internal/extension/kernel/providerrouter/trace.go'
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
 export const RELATIONSHIP_UPDATE_FILE = 'backend/internal/relationship/engine_update.go'
-export const PSYCHE_RUNTIME_FILE = 'backend/internal/psyche/runtime.go'
+export const PSYCHE_PLUGIN_RUNTIME_FILE = 'plugins-code/psyche/src/runtime/index.mjs'
+export const PERSONALITY_COMPILER_FILE = 'backend/internal/personality/compiler.go'
+export const RETIRED_PSYCHE_ROOT_FILES = [
+  'backend/internal/psyche/compiler.go',
+  'backend/internal/psyche/runtime.go',
+  'backend/internal/psyche/model.go'
+]
 export const PROBE_PACKAGE = 'internal/extension/kernel/providerrouter'
 export const PROBE_TAG = 'rsi_b11'
 export const PROBE_RUN = 'TestB11RouterProbe'
@@ -88,6 +94,16 @@ export const SOURCE_GUARDS = [
     file: SPEC_FILE,
     patterns: ['const CoreMemorySearchServiceID = "memory.search"'],
     why: '情绪与关系状态域没有 CoreCapabilitySpec，S04 只借通用派发面而不伪造内置身份'
+  },
+  {
+    file: PERSONALITY_COMPILER_FILE,
+    patterns: ['func CompilePersonalityTemplate(name, presetID, gender string) string {'],
+    why: 'psyche 根包删除后，人格编译入口保留在 internal/personality/compiler.go'
+  },
+  {
+    file: PSYCHE_PLUGIN_RUNTIME_FILE,
+    patterns: ['function advance(state, appraisal, at) {'],
+    why: '心理状态演化由 plugins-code/psyche 插件运行时提供'
   }
 ]
 
@@ -108,9 +124,9 @@ export const ABSENT_GUARDS = [
     why: '情绪与关系域没有内置声明，任何 ServiceID 出现都意味着内置被伪造'
   },
   {
-    file: PSYCHE_RUNTIME_FILE,
+    file: PERSONALITY_COMPILER_FILE,
     patterns: ['os.WriteFile(', 'os.Remove('],
-    why: '心理运行时不得落盘'
+    why: '人格编译为纯计算，不得落盘'
   }
 ]
 
@@ -190,6 +206,7 @@ func b11Router(t *testing.T, providers []plugincontract.ServiceDescriptor, invok
 		Invoker:    invoker,
 		Receipts:   receipts,
 		Trust:      providerrouter.TrustFunc(b11Trust),
+		TrustedReceiptQuery: func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) { return providerrouter.ReceiptVerdictApplied, nil, nil },
 		NewTraceID: func() string { return "trace-b11" },
 		Now:        func() time.Time { return time.Unix(1764547200, 0).UTC() },
 	})
@@ -227,7 +244,6 @@ func TestB11RouterProbe(t *testing.T) {
 		ScopeKey:       dispatched.Receipt.ScopeKey,
 		IdempotencyKey: dispatched.Receipt.IdempotencyKey,
 		Attempt:        dispatched.Receipt.Attempt,
-		Evidence:       json.RawMessage("{\\"modulated\\":true}"),
 	})
 	if err != nil {
 		t.Fatalf("b11-s04 error=verify 原因=%v", err)
@@ -270,6 +286,14 @@ func TestB11RouterProbe(t *testing.T) {
 
 export function validateSource(root) {
   return [...checkGuards(root, SOURCE_GUARDS), ...checkAbsent(root, ABSENT_GUARDS)]
+}
+
+export function retiredPsycheRootProblems(root) {
+  const problems = []
+  for (const file of RETIRED_PSYCHE_ROOT_FILES) {
+    if (existsSync(resolve(root, file))) problems.push(`${file} 应按 psyche 迁移删除，不得复活`)
+  }
+  return problems
 }
 
 export function parseRows(log, prefix = 'b11-s04 ') {
@@ -341,7 +365,7 @@ export function dispatchOrder(root) {
 }
 
 export function evaluate({ root }) {
-  const problems = [...validateSource(root)]
+  const problems = [...validateSource(root), ...retiredPsycheRootProblems(root)]
   const probe = runGoProbe(root)
   if (probe.status !== 0) problems.push(`端到端探针未通过：\n${probe.log}`)
   const cases = caseRows(probe.rows)
@@ -395,7 +419,7 @@ export function evaluate({ root }) {
 
   return {
     coverage: { cases: Object.keys(cases).length, dispatch: 1, unknownBlocked: 1, noBuiltin: 1, invokerCalls: Number(routed.invokerCalls ?? 0), replayInvokerCalls: Number(routed.replayInvokerCalls ?? 0), builtinDeclaration: 'NoBuiltin' },
-    sourceHash: sourceHash(root, [ROUTER_FILE, RECEIPT_FILE, CONTRACT_FILE, TRACE_FILE, SPEC_FILE, RELATIONSHIP_UPDATE_FILE, PSYCHE_RUNTIME_FILE]),
+    sourceHash: sourceHash(root, [ROUTER_FILE, RECEIPT_FILE, CONTRACT_FILE, TRACE_FILE, SPEC_FILE, RELATIONSHIP_UPDATE_FILE, PERSONALITY_COMPILER_FILE, PSYCHE_PLUGIN_RUNTIME_FILE]),
     command: `node scripts/rsi/b11-s04-e2e.mjs && cd backend && go test -tags ${PROBE_TAG} -run ${PROBE_RUN} ./${PROBE_PACKAGE}（内存 provider 与内存回执存储，不启动 Core）`,
     checks,
     rows: evidenceRows,

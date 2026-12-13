@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 vi.mock("vue-router", () => ({
-  useRoute: () => ({ query: {} }),
+  useRoute: () => mocks.route,
   useRouter: () => ({ replace: vi.fn() }),
 }));
 import ContinuityThreadsView from "../views/continuity/ContinuityThreadsView.vue";
-const mocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), update: vi.fn(), create: vi.fn(), cancel: vi.fn(), confirm: vi.fn(), refresh: vi.fn(), data: vi.fn(), historicalRoles: vi.fn(), owned: null as any }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), update: vi.fn(), create: vi.fn(), cancel: vi.fn(), confirm: vi.fn(), refresh: vi.fn(), data: vi.fn(), historicalRoles: vi.fn(), owned: null as any, route: { params: {} as Record<string, string>, query: {} as Record<string, string> } }));
 vi.mock("../composables/useDeviceOwnedConversation", () => ({ useDeviceOwnedConversation: () => mocks.owned }));
 vi.mock("../views/continuity/api", () => ({ listContinuityThreads: mocks.list, getContinuityThread: mocks.get, updateContinuityThread: mocks.update, createContinuityThread: mocks.create, cancelContinuityWait: mocks.cancel, resolveContinuityWait: vi.fn(), createContinuityWait: vi.fn(), confirmContinuityExecution: vi.fn() }));
 vi.mock("element-plus", () => ({ ElMessage: { error: vi.fn(), warning: vi.fn() }, ElMessageBox: { confirm: mocks.confirm, prompt: vi.fn() } }));
@@ -27,6 +27,8 @@ describe("持续事项页面的原始详情意图", () => {
   const button = (wrapper: ReturnType<typeof mount>, text: string) => wrapper.findAll("button").find((item) => item.text() === text)!;
   beforeEach(() => {
     Object.values(mocks).filter((value) => typeof value === "function").forEach((mock: any) => mock.mockReset());
+    mocks.route.params = {};
+    mocks.route.query = {};
     scope = { coreId: "core", roleId: "role", resourceOwnerId: "source", modeRevision: 1, permissionRevision: 1, providerEpoch: 1 };
     document = { thread: { id: "same-id", characterId: "role", title: "当前事项", status: "paused", revision: 1 }, ownerId: "source", coreId: "core", modeRevision: 1, executionScope: scope, waits: [], events: [] };
     mocks.owned = { enabled: ref(true), coreId: ref("core"), coordinated: ref(true), roles: ref([{ id: "role", name: "当前角色" }]), policy: ref({ providerEpoch: 1, modeRevision: 1, permissionRevision: 1 }), notice: ref(""), selectInitialRole: () => "role", refresh: mocks.refresh, data: mocks.data, historicalRoles: mocks.historicalRoles };
@@ -98,5 +100,17 @@ describe("持续事项页面的原始详情意图", () => {
     expect(wrapper.find(".dialog").exists()).toBe(false);
     expect(wrapper.findAll(".thread-card")).toHaveLength(0);
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("深链 /continuity/:id 自动打开对应事项", async () => {
+    mocks.route.params = { id: "same-id" };
+    const wrapper = open(); await flushPromises();
+    expect(wrapper.find("aside").exists()).toBe(true);
+    expect(mocks.get.mock.calls[0][0]).toBe("same-id");
+  });
+  it("旧 threadId 查询深链同样定位事项", async () => {
+    mocks.route.query = { threadId: "same-id" };
+    const wrapper = open(); await flushPromises();
+    expect(wrapper.find("aside").exists()).toBe(true);
+    expect(mocks.get.mock.calls[0][0]).toBe("same-id");
   });
 });

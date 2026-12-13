@@ -17,7 +17,13 @@ export const ROUTER_FILE = 'backend/internal/extension/kernel/providerrouter/rou
 export const AVAILABILITY_FILE = 'backend/internal/extension/kernel/plugincontract/route_availability.go'
 export const ADAPTER_DIR = 'backend/internal/extension/kernel/coreadapter'
 export const RELATIONSHIP_UPDATE_FILE = 'backend/internal/relationship/engine_update.go'
-export const PSYCHE_RUNTIME_FILE = 'backend/internal/psyche/runtime.go'
+export const PSYCHE_PLUGIN_RUNTIME_FILE = 'plugins-code/psyche/src/runtime/index.mjs'
+export const PERSONALITY_COMPILER_FILE = 'backend/internal/personality/compiler.go'
+export const RETIRED_PSYCHE_ROOT_FILES = [
+  'backend/internal/psyche/compiler.go',
+  'backend/internal/psyche/runtime.go',
+  'backend/internal/psyche/model.go'
+]
 export const PROBE_PACKAGE = 'internal/extension/kernel/plugincontract'
 export const PROBE_TAG = 'rsi_b11'
 export const PROBE_RUN = 'TestB11NoBuiltinProbe'
@@ -80,9 +86,18 @@ export const SOURCE_GUARDS = [
     why: '关系演化保留在 internal/relationship，未伪造 CoreCapabilitySpec'
   },
   {
-    file: PSYCHE_RUNTIME_FILE,
-    patterns: ['func ModulateRuntime(profile CompiledProfile, input RuntimeStateInput) RuntimeModulation {'],
-    why: '心理运行时调节保留在 internal/psyche，未伪造 CoreCapabilitySpec'
+    file: PERSONALITY_COMPILER_FILE,
+    patterns: [
+      'Version:       "personality-compiled-v1"',
+      'SchemaVersion: "v1"',
+      'func CompilePersonalityTemplate(name, presetID, gender string) string {'
+    ],
+    why: 'psyche 根包删除后，人格编译入口保留在 internal/personality/compiler.go，未伪造 CoreCapabilitySpec'
+  },
+  {
+    file: PSYCHE_PLUGIN_RUNTIME_FILE,
+    patterns: ['function advance(state, appraisal, at) {'],
+    why: '心理状态演化由 plugins-code/psyche 插件运行时提供'
   }
 ]
 
@@ -114,7 +129,8 @@ export const EVIDENCE_ROWS = [
   '空图派发下 invoker 调用次数为 0，未修改任何心理或关系状态',
   '服务优先派发器把 emotion.state 无内置翻译为 not_available / availability',
   '路由可用性把情绪与关系无内置标为 NO_BUILTIN 并置 fallbackBlocked',
-  '路由可用性把有实现但探活失败标为 UNAVAILABLE，与无内置分档'
+  '路由可用性把有实现但探活失败标为 UNAVAILABLE，与无内置分档',
+  'psyche 顶层根包已删除，心理状态演化由 plugins-code/psyche 提供、人格编译保留在 internal/personality/compiler.go'
 ]
 
 const PROBE_SOURCE = `//go:build rsi_b11
@@ -271,6 +287,14 @@ export function validateSource(root) {
   return [...checkGuards(root, SOURCE_GUARDS), ...checkAbsent(root, ABSENT_GUARDS)]
 }
 
+export function retiredPsycheRootProblems(root) {
+  const problems = []
+  for (const file of RETIRED_PSYCHE_ROOT_FILES) {
+    if (existsSync(resolve(root, file))) problems.push(`${file} 应按 psyche 迁移删除，不得复活`)
+  }
+  return problems
+}
+
 export function parseRows(log, prefix = 'b11-s02 ') {
   const rows = []
   for (const line of String(log ?? '').split('\n')) {
@@ -332,7 +356,7 @@ export function adapterFiles(root) {
 }
 
 export function evaluate({ root }) {
-  const problems = [...validateSource(root)]
+  const problems = [...validateSource(root), ...retiredPsycheRootProblems(root)]
   const probe = runGoProbe(root)
   if (probe.status !== 0) problems.push(`无内置契约探针未通过：\n${probe.log}`)
   const rows = probe.rows
@@ -410,7 +434,7 @@ export function evaluate({ root }) {
       dispatchCode: dispatchRow.code ?? '',
       routeClasses: 2
     },
-    sourceHash: sourceHash(root, [SPEC_FILE, DESCRIPTOR_FILE, ROUTER_FILE, AVAILABILITY_FILE, RELATIONSHIP_UPDATE_FILE, PSYCHE_RUNTIME_FILE]),
+    sourceHash: sourceHash(root, [SPEC_FILE, DESCRIPTOR_FILE, ROUTER_FILE, AVAILABILITY_FILE, RELATIONSHIP_UPDATE_FILE, PERSONALITY_COMPILER_FILE, PSYCHE_PLUGIN_RUNTIME_FILE]),
     command: `node scripts/rsi/b11-s02-contract.mjs && cd backend && go test -tags ${PROBE_TAG} -run ${PROBE_RUN} ./${PROBE_PACKAGE}（探针经 -overlay 注入，不落盘）`,
     checks,
     rows: evidenceRows,

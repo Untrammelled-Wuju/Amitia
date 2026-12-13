@@ -15,9 +15,15 @@ export const EMOTION_BUSINESS_FILE = 'plugins-code/psyche/amitia-extension.json'
 export const RELATIONSHIP_ENGINE_FILE = 'backend/internal/relationship/engine.go'
 export const RELATIONSHIP_UPDATE_FILE = 'backend/internal/relationship/engine_update.go'
 export const RELATIONSHIP_CONFLICT_FILE = 'backend/internal/relationship/conflict_repair.go'
-export const PSYCHE_RUNTIME_FILE = 'backend/internal/psyche/runtime.go'
 export const PSYCHE_STATE_FILE = 'plugins-code/psyche/src/runtime/index.mjs'
-export const PSYCHE_COMPILER_FILE = 'backend/internal/psyche/compiler.go'
+export const PERSONALITY_COMPILER_FILE = 'backend/internal/personality/compiler.go'
+// R11-15 已将 internal/psyche 顶层根包（compiler/model/runtime）删除，能力迁至 plugins-code/psyche；
+// 保留 appraisal/budget 子包。此处对根包文件做「不得复活」负向断言。
+export const RETIRED_PSYCHE_ROOT_FILES = [
+  'backend/internal/psyche/compiler.go',
+  'backend/internal/psyche/runtime.go',
+  'backend/internal/psyche/model.go'
+]
 export const CHAT_PSYCHE_CALLER_FILE = 'backend/cmd/server/owned_role_state.go'
 export const TEMPORAL_REL_CALLER_FILE = 'backend/internal/temporal/relationship_time_service.go'
 export const INTERACTION_DECISION_FILE = 'backend/internal/interaction/runtime_decision.go'
@@ -48,12 +54,13 @@ export const SOURCE_GUARDS = [
     why: '冲突修复置信度计算契约必须在 conflict_repair.go 中可追踪'
   },
   {
-    file: PSYCHE_RUNTIME_FILE,
+    file: PERSONALITY_COMPILER_FILE,
     patterns: [
-      'DefaultRuntimeVersion = "psyche-runtime-v1"',
-      'func ModulateRuntime(profile CompiledProfile, input RuntimeStateInput) RuntimeModulation {'
+      'Version:       "personality-compiled-v1"',
+      'SchemaVersion: "v1"',
+      'func CompilePersonalityTemplate(name, presetID, gender string) string {'
     ],
-    why: '心理运行时调节入口 ModulateRuntime 与版本常量必须存在'
+    why: 'psyche 根包删除后，人格编译入口保留在 internal/personality/compiler.go'
   },
   {
     file: PSYCHE_STATE_FILE,
@@ -62,14 +69,6 @@ export const SOURCE_GUARDS = [
       'function advance(state, appraisal, at) {'
     ],
     why: '心理状态构建与事件应用入口必须在插件运行时中保持纯函数签名'
-  },
-  {
-    file: PSYCHE_COMPILER_FILE,
-    patterns: [
-      'DefaultSchemaVersion   = "personality-config-v1"',
-      'func CompilePersonality(cfg PersonalityConfig) CompiledProfile {'
-    ],
-    why: '心理画像编译器入口必须在 internal/psyche/compiler.go 中可追踪'
   },
   {
     file: EMOTION_BUSINESS_FILE,
@@ -93,11 +92,6 @@ export const SOURCE_GUARDS = [
 
 export const ABSENT_GUARDS = [
   {
-    file: PSYCHE_COMPILER_FILE,
-    patterns: ['os.WriteFile(', 'exec.Command(', 'database/sql', 'net/http'],
-    why: '心理编译器为纯计算，不得触达磁盘、子进程、数据库或网络'
-  },
-  {
     file: RELATIONSHIP_UPDATE_FILE,
     patterns: ['os.WriteFile(', 'exec.Command(', 'database/sql', 'net/http'],
     why: '关系演化核心计算不得直连持久化或网络'
@@ -113,10 +107,10 @@ export const EVIDENCE_ROWS = [
   '锚点 backend/internal/emotionstate/ 实测为空目录，心理状态由插件独立存储',
   '目录型锚点 internal/relationship/ 与 internal/psyche/ 扫描全部生产 Go 文件，跳过 _test.go 并逐条记录',
   'relationship/ 提供 UpdateRelationship、ComputeRepairConfidence 与 relationship-delta-formula-v1 纯计算链',
-  '插件负责初始状态与事件演化，宿主保留人格编译和调节',
+  'psyche 顶层根包（compiler/model/runtime）已删除，人格编译保留在 internal/personality/compiler.go，状态构建与事件演化由 plugins-code/psyche/src/runtime/index.mjs 提供',
   '内部调用方命中 cmd/server/owned_role_state.go、decision/*、interaction/runtime_decision.go 与 temporal/relationship_time_*',
   'relationship/ 与 psyche/ 本身不直接注册 Gin HTTP 路由，routeRegistrations 为 0',
-  '同名基名审计区分 psyche/compiler.go 与 personality/compiler.go，均按完整包目录收敛',
+  '同名基名审计区分 internal/psyche/compiler.go 与 internal/personality/compiler.go；前者按 R11-15 已删除，B11 只认后者',
   'builtinDeclaration=NoBuiltin：全仓 CoreCapabilitySpec 只有 memory.search，情绪与关系域声明为 NoBuiltin'
 ]
 
@@ -193,14 +187,24 @@ export function sameBasenameAudit(root) {
   const rootLength = resolve(root).length + 1
   const compilerHits = files.map((absolute) => absolute.slice(rootLength)).filter((rel) => basename(rel) === 'compiler.go').sort()
   const problems = []
-  if (!compilerHits.includes(PSYCHE_COMPILER_FILE)) {
-    problems.push(`同名基名审计未命中 ${PSYCHE_COMPILER_FILE}`)
+  if (!compilerHits.includes(PERSONALITY_COMPILER_FILE)) {
+    problems.push(`同名基名审计未命中 ${PERSONALITY_COMPILER_FILE}`)
   }
   const rows = [
-    `同名基名审计 compiler.go：全仓 backend 内 ${compilerHits.length} 处（${compilerHits.join(' , ')}），B11 只认 ${PSYCHE_COMPILER_FILE}`,
+    `同名基名审计 compiler.go：全仓 backend 内 ${compilerHits.length} 处（${compilerHits.join(' , ')}），B11 只认 ${PERSONALITY_COMPILER_FILE}`,
     `目录型锚点 internal/relationship/ 与 internal/psyche/ 按完整目录前缀匹配，空目录 internal/emotionstate/ 单独记账`
   ]
   return { problems, rows, compilerCount: compilerHits.length }
+}
+
+// psyche 根包（顶层 compiler/model/runtime）已随 R11-15 删除，能力迁至 plugins-code/psyche；
+// checkAbsent 对缺席文件静默跳过，因此这里做显式「不得复活」负向断言。
+export function retiredPsycheRootProblems(root) {
+  const problems = []
+  for (const file of RETIRED_PSYCHE_ROOT_FILES) {
+    if (existsSync(resolve(root, file))) problems.push(`${file} 应按 psyche 迁移删除，不得复活`)
+  }
+  return problems
 }
 
 export function enrichUnmappedReasons(root, scan, coverage) {
@@ -250,6 +254,7 @@ export function evaluate({ root }) {
   problems.push(...inventory.problems)
   const basenameAudit = sameBasenameAudit(root)
   problems.push(...basenameAudit.problems)
+  problems.push(...retiredPsycheRootProblems(root))
 
   const fallbackMissing = scan.entries.filter((entry) => !entry.fallback || entry.fallback.length === 0)
   if (fallbackMissing.length > 0) problems.push(`入口缺少保底说明：${fallbackMissing.map((entry) => entry.symbol).join(', ')}`)
@@ -271,6 +276,7 @@ export function evaluate({ root }) {
     { id: 'unmapped-reasons', ok: unmappedReasons.length === coverage.unmapped, detail: `UNMAPPED ${coverage.unmapped} 条，原因 ${unmappedReasons.length} 条` },
     { id: 'empty-anchor-audit', ok: inventory.problems.length === 0 && inventory.emptyCount === 0, detail: `emotionstate 空目录已登记，快照归属 ${EMOTION_BUSINESS_FILE}` },
     { id: 'basename', ok: basenameAudit.problems.length === 0, detail: `compiler.go 全仓 ${basenameAudit.compilerCount} 处，按完整目录前缀锁定` },
+    { id: 'retired-psyche-root', ok: retiredPsycheRootProblems(root).length === 0, detail: `根包文件 ${RETIRED_PSYCHE_ROOT_FILES.join('/')} 均已删除，能力在 plugins-code/psyche` },
     { id: 'classification', ok: fallbackMissing.length === 0 && ownerMissing.length === 0, detail: '每条入口都有 stateOwner 与保底说明' }
   ]
 
@@ -287,9 +293,8 @@ export function evaluate({ root }) {
       RELATIONSHIP_ENGINE_FILE,
       RELATIONSHIP_UPDATE_FILE,
       RELATIONSHIP_CONFLICT_FILE,
-      PSYCHE_RUNTIME_FILE,
       PSYCHE_STATE_FILE,
-      PSYCHE_COMPILER_FILE,
+      PERSONALITY_COMPILER_FILE,
       EMOTION_BUSINESS_FILE,
       SPEC_FILE
     ]),

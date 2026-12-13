@@ -61,7 +61,6 @@ def main():
 
         profile_before = data(request("GET", "/api/temporal/profile"))
         invalid_profiles = [
-            {"timezoneMode": "invalid_mode"},
             {"weekStart": 99},
             {"hemisphere": "sideways"},
             {"daypartConfigJson": "{broken"},
@@ -71,25 +70,18 @@ def main():
             failure = request("PUT", "/api/temporal/profile", invalid, expected=400)
             assert failure["msg"], failure
         profile_after = data(request("GET", "/api/temporal/profile"))
-        for key in ["timezoneMode", "weekStart", "hemisphere", "daypartConfigJson", "quietHoursJson"]:
+        for key in ["weekStart", "hemisphere", "daypartConfigJson", "quietHoursJson"]:
             assert profile_after[key] == profile_before[key], (key, profile_before[key], profile_after[key])
 
-        invalid_anchor = {
-            "scopeType": "space",
-            "anchorType": "invalid",
-            "title": "QA-INVALID",
-            "timeKind": "annual_date",
-            "localDate": "2026-02-31",
-            "localTime": "24:00",
-            "timezone": "Asia/Shanghai",
-            "status": "invalid",
-            "preWindowSeconds": -1,
-        }
-        request("POST", "/api/temporal/anchors", invalid_anchor, expected=400)
-        request("DELETE", "/api/temporal/anchors/qa-missing-anchor", expected=404)
-        limit_failure = request("GET", "/api/temporal/anchors?limit=abc", expected=400)
-        assert "invalid syntax" in limit_failure["msg"], limit_failure
-        request("GET", "/api/temporal/events?limit=0", expected=400)
+        retired_anchor_calls = [
+            ("POST", "/api/temporal/anchors", {}),
+            ("DELETE", "/api/temporal/anchors/qa-missing-anchor", {}),
+            ("GET", "/api/temporal/anchors?limit=abc", None),
+            ("GET", "/api/temporal/events?limit=0", None),
+            ("POST", "/api/temporal/recompute", {}),
+        ]
+        for method, path, body in retired_anchor_calls:
+            request(method, path, body, expected=404)
 
         marker = uuid.uuid4().hex
         server_body = {
@@ -142,7 +134,7 @@ def main():
         print(json.dumps({
             "storage": {"scope": storage["scope"], "conversations": storage["conversationCount"], "messages": storage["messageCount"], "memories": storage["memoryCount"]},
             "export": {"file": exported["file"], "size": exported["size"], "components": len(exported["components"])},
-            "temporalInvalidCases": len(invalid_profiles) + 4,
+            "temporalInvalidCases": len(invalid_profiles) + len(retired_anchor_calls),
             "mcpDuplicate": duplicate["status"],
             "cleanup": {"conversationCount": cleanup["conversationCount"], "messageCount": cleanup["messageCount"], "cleanedFormatted": cleanup["cleanedFormatted"], "backupVerified": True},
         }, ensure_ascii=False))

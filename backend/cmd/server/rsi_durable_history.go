@@ -175,9 +175,17 @@ func (o *rsiOrchestrator) syncDurableHistoryLocked() error {
 func (o *rsiOrchestrator) durableHistoryProtectedRefsLocked(kind string) []string {
 	switch kind {
 	case interaction.EvolutionHistoryKindCycle:
+		protected := make([]string, 0, 4)
 		if n := len(o.cycleHistory); n > 0 {
-			return []string{o.cycleHistory[n-1].CycleID}
+			protected = append(protected, o.cycleHistory[n-1].CycleID)
 		}
+		activeCandidates := o.durableActiveCandidateRefsLocked()
+		for _, rec := range o.cycleHistory {
+			if _, ok := activeCandidates[strings.TrimSpace(rec.CandidateID)]; ok {
+				protected = append(protected, strings.TrimSpace(rec.CycleID))
+			}
+		}
+		return dedupeNonEmpty(protected)
 	case interaction.EvolutionHistoryKindReflection:
 		if n := len(o.reflectionHistory); n > 0 {
 			return []string{reflectionHistoryRefID(o.reflectionHistory[n-1])}
@@ -222,6 +230,25 @@ func capabilityHistoryRefID(rec RSICapabilityRecord) string {
 		return id
 	}
 	return strings.TrimSpace(rec.PluginKey) + "@" + strings.TrimSpace(rec.Version)
+}
+
+func (o *rsiOrchestrator) durableActiveCandidateRefsLocked() map[string]struct{} {
+	refs := make(map[string]struct{})
+	add := func(raw string) {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			refs[trimmed] = struct{}{}
+		}
+	}
+	for _, binding := range o.pluginActiveBindings {
+		add(binding.CandidateID)
+		add(binding.RuntimeCandidateID)
+		add(binding.ChampionVersion)
+	}
+	for _, binding := range o.skillActiveBindings {
+		add(binding.CandidateID)
+		add(binding.ChampionVersion)
+	}
+	return refs
 }
 
 func dedupeNonEmpty(items []string) []string {

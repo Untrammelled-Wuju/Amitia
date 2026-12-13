@@ -9,7 +9,6 @@ import (
 	"time"
 
 	agenttool "github.com/u-ai/backend/internal/agent/tool"
-	"github.com/u-ai/backend/internal/attention"
 	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/internal/conversationstream"
 	"github.com/u-ai/backend/internal/delivery"
@@ -25,6 +24,7 @@ import (
 	"github.com/u-ai/backend/internal/reminder"
 	"github.com/u-ai/backend/internal/runtimeidentity"
 	"github.com/u-ai/backend/internal/runtimeprofile"
+	"github.com/u-ai/backend/internal/temporal"
 	"github.com/u-ai/backend/pkg/sse"
 	"gorm.io/gorm"
 )
@@ -186,7 +186,11 @@ func wireReminderService(services *AppServices) error {
 		if err := json.Unmarshal(item.Binding, &binding); err != nil {
 			return reminder.DeliveryResult{}, err
 		}
-		message, err := services.OwnedBusiness.SendScheduledMessage(ctx, business.Request{SpaceID: item.Caller.SpaceID, DeviceID: item.Caller.DeviceID, CoreID: coreID, TargetDeviceID: item.TargetDeviceID, ResourceOwnerID: binding.ResourceOwnerID, RoleID: item.CharacterID, RequestID: requestID, Message: instruction}, item.Binding, item.Title, source, func(ctx context.Context, commit func(context.Context) error) error {
+		roleID := ""
+		if item.Kind == reminder.ProactiveTask && item.Source == "plugin" {
+			roleID = strings.TrimSpace(item.CharacterID)
+		}
+		message, err := services.OwnedBusiness.SendScheduledMessage(ctx, business.Request{SpaceID: item.Caller.SpaceID, DeviceID: item.Caller.DeviceID, CoreID: coreID, TargetDeviceID: item.TargetDeviceID, ResourceOwnerID: binding.ResourceOwnerID, RoleID: roleID, RequestID: requestID, Message: instruction}, item.Binding, item.Title, source, func(ctx context.Context, commit func(context.Context) error) error {
 			return container.ScheduleService.GuardHostExecution(ctx, item.ID, item.Generation, commit)
 		})
 		if err != nil {
@@ -202,7 +206,7 @@ func wireReminderService(services *AppServices) error {
 				if item.Kind == reminder.ProactiveTask {
 					kind = "proactive.message"
 				}
-				targets, err := services.NotificationRuntime.QueueScheduled(ctx, item.Caller.SpaceID, item.Caller.DeviceID, triggerID, message.ConversationID, item.CharacterID, message.Scope.ResourceOwnerID, message.MessageID, item.Title, message.Content, kind)
+				targets, err := services.NotificationRuntime.QueueScheduled(ctx, item.Caller.SpaceID, item.Caller.DeviceID, triggerID, message.ConversationID, message.Scope.RoleID, message.Scope.ResourceOwnerID, message.MessageID, item.Title, message.Content, kind)
 				if err != nil {
 					return result, err
 				}
@@ -215,7 +219,7 @@ func wireReminderService(services *AppServices) error {
 			if services.DeliveryStore == nil {
 				return result, errors.New("渠道投递服务未接通")
 			}
-			payload, _ := json.Marshal(map[string]any{"messageId": message.MessageID, "conversationId": message.ConversationID, "characterId": item.CharacterID, "content": message.Content, "deliveryGroupId": triggerID, "deliverySequence": 1})
+			payload, _ := json.Marshal(map[string]any{"messageId": message.MessageID, "conversationId": message.ConversationID, "characterId": message.Scope.RoleID, "content": message.Content, "deliveryGroupId": triggerID, "deliverySequence": 1})
 			id := delivery.GenerateDeliveryID(triggerID, target.ChannelID, target.PeerID, "reminder-message")
 			_, err := services.DeliveryStore.SubmitIntent(delivery.DeliveryIntent{ID: id, InteractionID: triggerID, DeliveryGroupID: triggerID, DeliverySequence: 1, Channel: target.ChannelID, PeerID: target.PeerID, ContentType: "text", Payload: payload, Status: delivery.DeliveryStatusPending, CreatedAt: time.Now().UTC(), MaxRetries: 5})
 			if err != nil {
@@ -230,7 +234,7 @@ func wireReminderService(services *AppServices) error {
 			}
 			result.Targets = append(result.Targets, reminder.TargetResult{Kind: "channel", ID: id, State: string(intent.Status), Error: intent.LastError})
 		}
-		_, err = conversationstream.DefaultManager().Publish(ctx, conversationstream.AgentUIEvent{ConversationID: message.ConversationID, MessageID: message.MessageID, RequestID: requestID, Type: "message_created", Status: "completed", Payload: map[string]any{"source": source, "content": message.Content, "characterId": item.CharacterID, "spaceId": item.Caller.SpaceID, "ownerId": message.Scope.ResourceOwnerID, "reminderId": item.ID, "executionScope": message.Scope}}, true)
+		_, err = conversationstream.DefaultManager().Publish(ctx, conversationstream.AgentUIEvent{ConversationID: message.ConversationID, MessageID: message.MessageID, RequestID: requestID, Type: "message_created", Status: "completed", Payload: map[string]any{"source": source, "content": message.Content, "characterId": message.Scope.RoleID, "spaceId": item.Caller.SpaceID, "ownerId": message.Scope.ResourceOwnerID, "reminderId": item.ID, "executionScope": message.Scope}}, true)
 		return result, err
 	}
 	services.Reminders = reminder.NewService(reminder.Dependencies{Scheduler: container.ScheduleService, OwnerID: coreID, Mode: services.RuntimeProfile.String(), Authorize: authorize, Deliver: deliver, PluginActive: pluginActive, Settings: reminderSettings{services.DB}, Channels: func(_ context.Context, _ reminder.Caller) ([]string, error) {
@@ -256,8 +260,8 @@ func wireReminderService(services *AppServices) error {
 			target.State, target.Error = current.State, current.Error
 		}
 		return target, nil
-	}, CheckPolicy: func(ctx context.Context, item *reminder.Reminder, history []reminder.TriggerHistory) (string, error) {
-		return checkProactivePolicy(ctx, services, item, history)
+	}, CheckPolicy: func(ctx context.Context, item *reminder.Reminder) (string, error) {
+		return checkProactivePolicy(ctx, services, item)
 	}})
 	container.ScheduleService.SetMaintenance(services.Reminders.CleanupAllHistory)
 	resolve := func(ctx context.Context, request host_api.CallRequest) (reminder.Caller, string, string, error) {
@@ -349,156 +353,20 @@ func wireReminderService(services *AppServices) error {
 	return nil
 }
 
-func checkProactivePolicy(ctx context.Context, services *AppServices, item *reminder.Reminder, history []reminder.TriggerHistory) (string, error) {
+func checkProactivePolicy(ctx context.Context, services *AppServices, item *reminder.Reminder) (string, error) {
 	policy := item.Policy
-	if policy == nil || !policy.Enabled || policy.ActiveLevel <= 0 {
+	if policy == nil || !policy.Enabled {
 		return "主动任务策略已关闭", nil
 	}
-	loc, err := time.LoadLocation(item.Timezone)
+	if services.Temporal == nil {
+		return "", nil
+	}
+	snapshot, err := services.Temporal.ResolveSnapshot(ctx, temporal.SnapshotInput{SpaceID: item.Caller.SpaceID})
 	if err != nil {
 		return "", err
 	}
-	now := time.Now().In(loc)
-	minute := func(value string) (int, error) {
-		parts := strings.Split(value, ":")
-		if len(parts) != 2 {
-			return 0, errors.New("免打扰时间无效")
-		}
-		var hour, min int
-		if _, err := fmt.Sscanf(value, "%d:%d", &hour, &min); err != nil || hour < 0 || hour > 23 || min < 0 || min > 59 {
-			return 0, errors.New("免打扰时间无效")
-		}
-		return hour*60 + min, nil
-	}
-	quietStart, quietEnd := policy.QuietStart, policy.QuietEnd
-	if policy.RuleQuietStart != "" {
-		quietStart = policy.RuleQuietStart
-	}
-	if policy.RuleQuietEnd != "" {
-		quietEnd = policy.RuleQuietEnd
-	}
-	if quietStart != "" && quietEnd != "" {
-		start, err := minute(quietStart)
-		if err != nil {
-			return "", err
-		}
-		end, err := minute(quietEnd)
-		if err != nil {
-			return "", err
-		}
-		current := now.Hour()*60 + now.Minute()
-		if start < end && current >= start && current < end || start > end && (current >= start || current < end) {
-			return "免打扰时段", nil
-		}
-	}
-	sent := 0
-	for _, entry := range history {
-		if entry.CreatedAt.In(loc).Format("2006-01-02") != now.Format("2006-01-02") {
-			continue
-		}
-		if entry.State == "completed" || entry.State == "partial" {
-			sent++
-		}
-	}
-	if policy.RuleMaxPerDay > 0 && sent >= policy.RuleMaxPerDay {
-		return "规则今日发送上限", nil
-	}
-	caller := item.Caller
-	caller.RoleScope = item.CharacterID
-	all, err := services.Reminders.PolicyHistory(ctx, caller)
-	if err != nil {
-		return "", err
-	}
-	globalSent, calls := 0, 0
-	var lastSent time.Time
-	for _, entry := range all {
-		if entry.CreatedAt.In(loc).Format("2006-01-02") == now.Format("2006-01-02") && entry.State != "skipped" {
-			calls += entry.AttemptCount
-		}
-		if entry.State == "completed" || entry.State == "partial" {
-			if entry.UpdatedAt.After(lastSent) {
-				lastSent = entry.UpdatedAt
-			}
-			if entry.CreatedAt.In(loc).Format("2006-01-02") == now.Format("2006-01-02") {
-				globalSent++
-			}
-		}
-	}
-	if policy.MaxPerDay > 0 && globalSent >= policy.MaxPerDay {
-		return "今日主动任务发送上限", nil
-	}
-	if policy.MaxDailyCalls > 0 && calls >= policy.MaxDailyCalls {
-		return "今日调用上限", nil
-	}
-	gap := proactiveMinimumInterval(policy)
-	followup := false
-	if services.OwnedBusiness != nil && (services.Attention != nil || policy.UnrepliedSlowdownEnabled && policy.UnrepliedSlowdownAfter > 0) {
-		unreplied := globalSent
-		if policy.UnrepliedRecoveryOnReply {
-			unreplied = 0
-			for _, entry := range history {
-				if entry.State != "completed" && entry.State != "partial" || len(entry.Result) == 0 {
-					continue
-				}
-				var previous reminder.DeliveryResult
-				if err := json.Unmarshal(entry.Result, &previous); err != nil {
-					return "", err
-				}
-				if !previous.MessageSaved || previous.ConversationID == "" {
-					continue
-				}
-				var binding coordination.ExecutionScope
-				if err := json.Unmarshal(item.Binding, &binding); err != nil {
-					return "", err
-				}
-				activity, err := services.OwnedBusiness.ScheduledConversationActivity(ctx, business.Request{SpaceID: item.Caller.SpaceID, DeviceID: item.Caller.DeviceID, CoreID: item.OwnerID, TargetDeviceID: item.TargetDeviceID, ResourceOwnerID: binding.ResourceOwnerID, RoleID: item.CharacterID, ConversationID: previous.ConversationID, RequestID: item.ID + "/activity"}, item.Binding)
-				if err != nil {
-					return "", err
-				}
-				unreplied += activity.Unreplied
-				if !activity.LastUserAt.IsZero() || unreplied >= max(1, policy.UnrepliedSlowdownAfter) {
-					break
-				}
-			}
-		}
-		followup = unreplied > 0
-		if policy.UnrepliedSlowdownEnabled && unreplied >= policy.UnrepliedSlowdownAfter && policy.UnrepliedCooldownMultiplier > 1 {
-			gap = reminder.ScaleCooldown(gap, policy.UnrepliedCooldownMultiplier)
-		}
-	}
-	if !lastSent.IsZero() && time.Since(lastSent) < gap {
-		return "尚在主动任务冷却时段", nil
-	}
-	if services.Attention != nil {
-		eventKind := "proactive"
-		if followup {
-			eventKind = "followup"
-		}
-		payload, _ := json.Marshal(map[string]any{"reminderId": item.ID, "title": item.Title, "channel": item.Channel, "conversationId": item.ConversationID})
-		result, err := services.Attention.Check(ctx, attention.CheckInput{
-			SpaceID: item.Caller.SpaceID, RoleID: item.CharacterID, ConversationID: item.ConversationID,
-			SourceKind: "proactive", SourceID: item.ID, EventKind: eventKind,
-			IdempotencyKey: item.ID + ":" + now.UTC().Format("2006-01-02T15:04"), PayloadJSON: string(payload),
-		})
-		if err != nil {
-			return "", err
-		}
-		if !result.Allowed {
-			return firstNonEmptyAttentionReason(result.Reason, "注意力预算暂缓主动任务"), nil
-		}
+	if snapshot.Signals.QuietHours {
+		return "免打扰时段", nil
 	}
 	return "", nil
-}
-
-func proactiveMinimumInterval(policy *reminder.ProactivePolicy) time.Duration {
-	return reminder.ProactiveMinimumInterval(policy)
-}
-
-func firstNonEmptyAttentionReason(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
 }

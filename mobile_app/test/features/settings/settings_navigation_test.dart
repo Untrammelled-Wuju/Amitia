@@ -54,7 +54,6 @@ void main() {
       [
         AppRoutes.settingsBackup,
         AppRoutes.settingsStorage,
-        AppRoutes.chatImport,
         AppRoutes.chatLogs,
         AppRoutes.settingsPrivacyScan,
         AppRoutes.settingsPrivacyPolicy,

@@ -65,7 +65,7 @@ test('B13S01 入口清单非空且 UNMAPPED 逐条给原因', () => {
 })
 
 test('B13S01 跨根装配调用命中与同名基名唯一性稳定', () => {
-  assert.ok(crossRootCallers(repoRoot, 'NewMultiAgentCoordinator').some((hit) => hit.file === 'backend/cmd/server/services.go'))
+  assert.ok(crossRootCallers(repoRoot, 'NewMultiAgentCoordinator').some((hit) => hit.file === 'backend/cmd/server/services_domain_interaction_rsi.go'))
   const audit = sameBasenameAudit(repoRoot)
   assert.deepEqual(audit.problems, [])
   const first = scanEntries(repoRoot, card.anchors)

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { repoRoot } from '../toolchain-preflight.mjs'
 import {
   GATES,
@@ -703,16 +703,14 @@ test('解冻名单与冻结名单不重叠且每个符号只登记在一处', ()
   }
 })
 
-test('真实仓库里绑定/选择 API 只在 routecache、routee2e 与 routeconformance 内被引用', () => {
+test('真实仓库里绑定/选择 API 只在路由包内被引用且 routecache 已退役', () => {
   const hits = scanWiredSymbols(repoRoot)
-  assert.ok(hits.length >= WIRED_BY_ROUTE_CACHE.length, `expected references for every symbol, got ${hits.length}`)
+  assert.ok(hits.length > 0, 'routee2e/routeconformance 仍应引用绑定 API')
   for (const hit of hits) {
     assert.ok(hit.inRouteCache || hit.inRouteE2E || hit.inRouteConformance, `${hit.path} -> ${hit.symbol} escaped the routing packages`)
   }
   assert.deepEqual(routeCacheWiringProblems(repoRoot), [])
-  for (const symbol of ROUTE_CACHE_PRODUCTION_SYMBOLS) {
-    assert.ok(hits.some((hit) => hit.path === ROUTE_CACHE_ENTRY_FILE && hit.symbol === symbol), `${symbol} not wired by route_cache.go`)
-  }
+  assert.equal(existsSync(resolve(repoRoot, ROUTE_CACHE_ENTRY_FILE)), false, 'routecache 实现应按 R11-08 删除')
 })
 
 test('绑定 API 逃出路由包会被定向断言点名', () => {

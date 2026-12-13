@@ -22,7 +22,7 @@ export const EXPECTED_DOMAINS = ['agent-access', 'agentplatform', 'agentrun']
 export const EXPECTED_DOMAIN_ROUTES = 23
 export const EXTERNAL_ENTRY = 'RegisterAgentRuntimeRunners'
 export const EXPECTED_SPECS = ['CoreMemorySearchSpec']
-export const EXPECTED_EXTERNAL_CALLER_LINES = [722]
+export const EXPECTED_EXTERNAL_CALLER_LINES = [715]
 
 export const SOURCE_GUARDS = [
   {
@@ -76,7 +76,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: INVENTORY_FILE,
-    patterns: ['"domains"', '"routes": 1199'],
+    patterns: ['"domains"', '"routes": 1180'],
     why: '路由级盘点必须存在且可对齐，agent 三域对账才有依据'
   }
 ]

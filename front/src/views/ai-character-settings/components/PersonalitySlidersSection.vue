@@ -104,7 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-only
           :max="100"
         />
         <div class="slider-hint">
-          数值越高，AI 越可能主动延续话题或提醒你。 系统会自动管理主动任务频率。
+          数值越高，AI 越可能在对话中主动延续话题。后台主动推送由可选的「主动性扩展」按授权决定。
         </div>
         <SliderRow
           :model-value="modelValue.teasing"

@@ -6,30 +6,16 @@ import (
 )
 
 type MetricsSnapshot struct {
-	SnapshotCount             uint64  `json:"snapshotCount"`
-	SnapshotErrors            uint64  `json:"snapshotErrors"`
-	SnapshotLatencyTotalMs    uint64  `json:"snapshotLatencyTotalMs"`
-	SnapshotLatencyAverageMs  float64 `json:"snapshotLatencyAverageMs"`
-	AnchorEvents              uint64  `json:"anchorEvents"`
-	AnchorDeduplicated        uint64  `json:"anchorDeduplicated"`
-	AnchorRecoveryExpired     uint64  `json:"anchorRecoveryExpired"`
-	ProactiveCandidates       uint64  `json:"proactiveCandidates"`
-	ProactiveCandidateErrors  uint64  `json:"proactiveCandidateErrors"`
-	MemoryRerankCandidates    uint64  `json:"memoryRerankCandidates"`
-	MemoryTemporalBoostMicros uint64  `json:"memoryTemporalBoostMicros"`
+	SnapshotCount            uint64  `json:"snapshotCount"`
+	SnapshotErrors           uint64  `json:"snapshotErrors"`
+	SnapshotLatencyTotalMs   uint64  `json:"snapshotLatencyTotalMs"`
+	SnapshotLatencyAverageMs float64 `json:"snapshotLatencyAverageMs"`
 }
 
 type temporalMetrics struct {
-	snapshotCount             atomic.Uint64
-	snapshotErrors            atomic.Uint64
-	snapshotLatencyTotalMs    atomic.Uint64
-	anchorEvents              atomic.Uint64
-	anchorDeduplicated        atomic.Uint64
-	anchorRecoveryExpired     atomic.Uint64
-	proactiveCandidates       atomic.Uint64
-	proactiveCandidateErrors  atomic.Uint64
-	memoryRerankCandidates    atomic.Uint64
-	memoryTemporalBoostMicros atomic.Uint64
+	snapshotCount          atomic.Uint64
+	snapshotErrors         atomic.Uint64
+	snapshotLatencyTotalMs atomic.Uint64
 }
 
 func (m *temporalMetrics) recordSnapshot(duration time.Duration, err error) {
@@ -49,13 +35,7 @@ func (m *temporalMetrics) snapshot() MetricsSnapshot {
 	if count > 0 {
 		average = float64(total) / float64(count)
 	}
-	return MetricsSnapshot{
-		SnapshotCount: count, SnapshotErrors: m.snapshotErrors.Load(), SnapshotLatencyTotalMs: total,
-		SnapshotLatencyAverageMs: average, AnchorEvents: m.anchorEvents.Load(), AnchorDeduplicated: m.anchorDeduplicated.Load(),
-		AnchorRecoveryExpired: m.anchorRecoveryExpired.Load(), ProactiveCandidates: m.proactiveCandidates.Load(),
-		ProactiveCandidateErrors: m.proactiveCandidateErrors.Load(), MemoryRerankCandidates: m.memoryRerankCandidates.Load(),
-		MemoryTemporalBoostMicros: m.memoryTemporalBoostMicros.Load(),
-	}
+	return MetricsSnapshot{SnapshotCount: count, SnapshotErrors: m.snapshotErrors.Load(), SnapshotLatencyTotalMs: total, SnapshotLatencyAverageMs: average}
 }
 
 func (s *Service) Metrics() MetricsSnapshot { return s.metrics.snapshot() }

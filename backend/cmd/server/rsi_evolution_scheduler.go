@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -128,7 +129,15 @@ func (s *RSIEvolutionScheduler) tickWork(ctx context.Context, foregroundBusy fun
 	} else if reconciled > 0 {
 		amitialog.Printf("[rsi] orphan goal reconciliation queued=%d", reconciled)
 	}
-	if !s.orch.IsAutoEvolveEnabled() || s.foregroundBlocked(foregroundBusy) {
+	blocked := s.foregroundBlocked(foregroundBusy)
+	if !blocked {
+		if resumed, err := runner.ResumeForegroundYielded(ctx); err != nil {
+			workErr = errors.Join(workErr, fmt.Errorf("rsi: resume foreground-yielded campaigns: %w", err))
+		} else if resumed > 0 {
+			amitialog.Printf("[rsi] foreground-yielded campaigns resumed=%d", resumed)
+		}
+	}
+	if !s.orch.IsAutoEvolveEnabled() || blocked {
 		return workErr
 	}
 	campaigns, err := runner.ListQueuedCampaigns(ctx, limit)
@@ -154,8 +163,14 @@ func (s *RSIEvolutionScheduler) tickWork(ctx context.Context, foregroundBusy fun
 	if s.orch.IsAutoEvolveEnabled() && !s.foregroundBlocked(foregroundBusy) && s.withinTickBudget(startedAt) {
 		if plan, err := runner.AutonomousResearchTick(ctx, 1); err != nil {
 			workErr = errors.Join(workErr, fmt.Errorf("rsi: autonomous research: %w", err))
-		} else if plan.Created > 0 {
+		} else if plan.Created > 0 || plan.Skipped > 0 {
 			amitialog.Printf("[rsi] autonomous research created=%d skipped=%d", plan.Created, plan.Skipped)
+			for _, decision := range plan.Decisions {
+				if decision.Eligible || strings.TrimSpace(decision.Reason) == "" {
+					continue
+				}
+				amitialog.Printf("[rsi] autonomous research skip space=%s theme=%s reason=%s", plan.SpaceID, decision.Theme.Key, decision.Reason)
+			}
 		}
 	}
 	if s.orch.IsAutoEvolveEnabled() && !s.foregroundBlocked(foregroundBusy) && s.withinTickBudget(startedAt) {

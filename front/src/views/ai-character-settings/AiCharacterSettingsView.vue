@@ -67,8 +67,6 @@ SPDX-License-Identifier: AGPL-3.0-only
       />
 
       <RelationshipTimeSection :character-id="charId" />
-
-      <TemporalAwarenessSection :character-id="charId" />
     </div>
 
     <PromptEditorDialog
@@ -92,7 +90,6 @@ import { roleAuthorityConfig } from "../../runtime/role-authority";
 import PersonalitySlidersSection from "./components/PersonalitySlidersSection.vue";
 import RoleGenderSection from "./components/RoleGenderSection.vue";
 import RelationshipTimeSection from "./components/RelationshipTimeSection.vue";
-import TemporalAwarenessSection from "./components/TemporalAwarenessSection.vue";
 import PromptEditorDialog from "./components/PromptEditorDialog.vue";
 
 const { get, post, put } = useApi();

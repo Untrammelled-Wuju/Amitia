@@ -69,23 +69,6 @@ func (s *Service) historyCutoff(ctx context.Context, caller Caller) (*time.Time,
 		return nil, nil
 	}
 	cutoff := time.Now().AddDate(0, 0, -days)
-	items, err := s.list(ctx, caller, ProactiveTask, true)
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range items {
-		if item.Policy == nil {
-			continue
-		}
-		gap := ProactiveMinimumInterval(item.Policy)
-		if item.Policy.UnrepliedSlowdownEnabled && item.Policy.UnrepliedCooldownMultiplier > 1 {
-			gap = ScaleCooldown(gap, item.Policy.UnrepliedCooldownMultiplier)
-		}
-		policyCutoff := time.Now().Add(-gap)
-		if policyCutoff.Before(cutoff) {
-			cutoff = policyCutoff
-		}
-	}
 	return &cutoff, nil
 }
 

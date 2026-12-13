@@ -106,7 +106,6 @@ function scopeLabel(s: string) {
     messages: "消息",
     memories: "记忆",
     import_items: "导入内容",
-    import_batches: "导入批次",
     logs: "日志",
   };
   return map[s] || s;

@@ -400,3 +400,111 @@ func TestRSIPluginEvolutionEntryUsesSameCandidateTransaction(t *testing.T) {
 		t.Fatal("plugin evolution did not execute the started candidate host")
 	}
 }
+
+const rsiPluginMultiModuleManifest = `{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "com.example/rsi-multimodule-test",
+    "name": {"default": "RSI multimodule test"},
+    "description": {"default": "RSI multimodule candidate tx test"},
+    "version": "1.0.0",
+    "publisher": {"id": "com.example", "displayName": "Example", "trustLevel": "verified"},
+    "metadata": {
+      "rsiEvaluation": {
+        "capabilities": ["text.wordcount"],
+        "contract": {
+          "capability": "text.wordcount",
+          "cases": [
+            {"name": "count", "kind": "functional", "input": {"text": "a b"}, "wantOutput": {"words": 2}}
+          ]
+        }
+      }
+    }
+  },
+  "compatibility": {"minHostVersion": "1.0.0", "platforms": ["darwin"]},
+  "modules": [
+    {"id": "main", "name": {"default": "Main"}, "runtime": {"adapter": "amitia.javascript", "entry": "index.js"}, "contributions": [{"id": "text.wordcount", "kind": "tool", "adapter": "tool", "contractVersion": 1, "name": {"default": "Wordcount"}, "spec": {"toolId": "text.wordcount", "handlerName": "wordcount_handler", "inputSchema": {"type": "object"}}}]},
+    {"id": "extra", "name": {"default": "Extra"}, "runtime": {"adapter": "amitia.javascript", "entry": "index.js"}, "contributions": [{"id": "text.charcount", "kind": "tool", "adapter": "tool", "contractVersion": 1, "name": {"default": "Charcount"}, "spec": {"toolId": "text.charcount", "handlerName": "charcount_handler", "inputSchema": {"type": "object"}}}]}
+  ],
+  "integrity": {"algorithm": "sha256", "contentTreeHash": "test"}
+}`
+
+func TestRSIPluginCandidateMultiModuleBindsCapabilityInstance(t *testing.T) {
+	ctx := context.Background()
+	container, factory, _ := newRSIPluginCandidateTestKernel(t)
+	handle, err := startRSIPluginCandidate(ctx, container, rsiPluginCandidateSpec{
+		WorkspaceID: "ws-multimodule",
+		ExtensionID: "com.example/rsi-multimodule-test",
+		Capability:  capability.ParseCapabilityID("text.wordcount"),
+		Manifest:    []byte(rsiPluginMultiModuleManifest),
+		EntryRef:    "index.js",
+		EntryCode:   []byte(rsiPluginCandidateTestEntry),
+	})
+	if err != nil {
+		t.Fatalf("start multimodule candidate: %v", err)
+	}
+	defer func() { _ = handle.Discard(context.Background()) }()
+	receipt, err := handle.Verify(ctx, []acquisition.CandidateContractCase{
+		{Name: "count", Kind: acquisition.HarnessFunctional, Input: []byte(`{"text":"hello amitia"}`), WantOutput: []byte(`{"words":2}`)},
+	})
+	if err != nil {
+		t.Fatalf("verify multimodule candidate: %v", err)
+	}
+	if len(handle.instanceIDs) != 2 || len(factory.hosts) != 2 {
+		t.Fatalf("expected two runtime instances, got instances=%d hosts=%d", len(handle.instanceIDs), len(factory.hosts))
+	}
+	if handle.instanceIDs[0] == handle.instanceIDs[1] {
+		t.Fatalf("module instances must be distinct: %#v", handle.instanceIDs)
+	}
+	if receipt.InstanceID != handle.instanceIDs[0] {
+		t.Fatalf("capability receipt instance=%s want module main instance=%s", receipt.InstanceID, handle.instanceIDs[0])
+	}
+	if handle.RuntimeInstanceID() != receipt.InstanceID {
+		t.Fatalf("RuntimeInstanceID=%s must resolve to verified capability instance=%s", handle.RuntimeInstanceID(), receipt.InstanceID)
+	}
+	snapshot, err := container.RuntimeSupervisor.GetInstance(ctx, handle.RuntimeInstanceID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Identity.ModuleID != "main" {
+		t.Fatalf("bound instance module=%s want main", snapshot.Identity.ModuleID)
+	}
+}
+
+func TestRSIPluginCandidateDiscardAfterPromotedStopsHost(t *testing.T) {
+	ctx := context.Background()
+	container, _, _ := newRSIPluginCandidateTestKernel(t)
+	seedPluginCandidateInstallation(t, container, "com.example/rsi-plugin-test")
+	handle, err := startRSIPluginCandidate(ctx, container, rsiPluginCandidateSpec{
+		WorkspaceID: "ws-discard-promoted",
+		ExtensionID: "com.example/rsi-plugin-test",
+		Capability:  capability.ParseCapabilityID("text.wordcount"),
+		Manifest:    []byte(rsiPluginCandidateTestManifest),
+		EntryRef:    "index.js",
+		EntryCode:   []byte(rsiPluginCandidateTestEntry),
+	})
+	if err != nil {
+		t.Fatalf("start candidate: %v", err)
+	}
+	if err := handle.Promote(ctx); err != nil {
+		t.Fatalf("promote candidate: %v", err)
+	}
+	record, ok := container.CandidateMgr.GetCandidate(handle.CandidateID())
+	if !ok || record.Status != extensionkernel.CandidateStatusPromoted {
+		t.Fatalf("candidate not promoted: %+v ok=%t", record, ok)
+	}
+	instanceID := handle.RuntimeInstanceID()
+	if err := handle.Discard(ctx); err != nil {
+		t.Fatalf("discard promoted candidate: %v", err)
+	}
+	if _, ok := container.CandidateMgr.GetCandidate(handle.CandidateID()); ok {
+		t.Fatal("promoted candidate record survived discard")
+	}
+	snapshot, err := container.RuntimeSupervisor.GetInstance(ctx, instanceID)
+	if err == nil && snapshot.Desired == runtime_supervisor.DesiredRunning && snapshot.Actual == runtime_supervisor.ActualReady {
+		t.Fatalf("promoted candidate instance still running: %+v", snapshot)
+	}
+	if _, err := container.DevModeRegistry.Get("ws-discard-promoted"); err == nil {
+		t.Fatal("promoted candidate workspace survived discard")
+	}
+}

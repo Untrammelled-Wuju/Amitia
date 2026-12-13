@@ -79,20 +79,6 @@ func (s *PauseResumeService) Resume(ctx context.Context, interactionID string) e
 	return nil
 }
 
-func (s *PauseResumeService) ListControllable(ctx context.Context, scope InteractionScope) ([]*InteractionRecord, error) {
-	records, err := s.tracker.ListActive(ctx, scope)
-	if err != nil {
-		return nil, err
-	}
-	result := make([]*InteractionRecord, 0, len(records))
-	for _, r := range records {
-		if !isPausedStatus(r.Status) && !r.IsTerminal() {
-			result = append(result, r)
-		}
-	}
-	return result, nil
-}
-
 func isProcessingStatus(status InteractionStatus) bool {
 	switch status {
 	case InteractionStatusProcessing,

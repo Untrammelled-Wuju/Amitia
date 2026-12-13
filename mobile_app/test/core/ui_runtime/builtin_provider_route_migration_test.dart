@@ -38,7 +38,6 @@ void main() {
         AppRoutes.workshopWorkflows,
         '/workshop/workflows/:id',
         AppRoutes.gameCenter,
-        AppRoutes.chatImport,
       ]),
     );
   });

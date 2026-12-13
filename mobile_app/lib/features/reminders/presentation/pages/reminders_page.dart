@@ -12,8 +12,6 @@ import '../../../../app/app_routes.dart';
 import '../../../../core/backend_transport/role_management_target.dart';
 import '../../../../core/models/reminder.dart';
 import '../../../../core/models/attention.dart';
-import '../../../../core/models/character.dart';
-import '../../../../core/models/conversation.dart';
 import '../../../../core/device_mesh/device_display_name.dart';
 import '../../../../core/device_mesh/ownership_label.dart';
 import '../../../../core/services/owned_conversation_reference.dart';
@@ -25,9 +23,7 @@ import '../../../../core/runtime/backend/mobile_backend_providers.dart';
 import '../../../../core/runtime/backend/mobile_deployment_mode.dart';
 
 class RemindersPage extends ConsumerStatefulWidget {
-  const RemindersPage({super.key, this.initialCharacterId = ''});
-
-  final String initialCharacterId;
+  const RemindersPage({super.key});
 
   @override
   ConsumerState<RemindersPage> createState() => _RemindersPageState();
@@ -42,12 +38,11 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
   String? _sourcePolicyError;
   Map<String, dynamic> _status = const {};
   int _selectedSegment = 0;
-  String _taskKind = 'user_reminder';
   bool _loading = true;
   String? _error;
   Timer? _refreshTimer;
   bool _refreshing = false;
-  bool get _isProactiveTask => _taskKind == 'proactive_task';
+  final List<TextEditingController> _editorControllers = <TextEditingController>[];
 
   RoleManagementTarget get _target =>
       ref.watch(taskManagementTargetProvider) ?? RoleManagementTarget.local;
@@ -85,6 +80,9 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    for (final controller in _editorControllers) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -99,8 +97,8 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
     try {
       final service = ref.read(reminderServiceProvider);
       final values = await Future.wait<dynamic>([
-        service.list(kind: _taskKind),
-        service.status(kind: _taskKind),
+        service.list(),
+        service.status(),
       ]);
       final attentionService = ref.read(attentionServiceProvider);
       List<AttentionItem> attentionItems = const [];
@@ -150,32 +148,16 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
   }
 
   List<ReminderDto> get _visible {
-    final filtered = widget.initialCharacterId.isEmpty
-        ? _reminders
-        : _reminders
-              .where((item) => item.characterId == widget.initialCharacterId)
-              .toList(growable: false);
     switch (_selectedSegment) {
       case 1:
-        return filtered.where((item) => item.isEnabled).toList(growable: false);
+        return _reminders.where((item) => item.isEnabled).toList(growable: false);
       case 2:
-        return filtered
+        return _reminders
             .where((item) => !item.isEnabled)
             .toList(growable: false);
       default:
-        return filtered;
+        return _reminders;
     }
-  }
-
-  Future<void> _setTaskKind(String kind) async {
-    if (_taskKind == kind) return;
-    setState(() {
-      _taskKind = kind;
-      _selectedSegment = 0;
-      _reminders = const [];
-      _loading = true;
-    });
-    await _load();
   }
 
   @override
@@ -213,21 +195,6 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
               )
             else if (_attentionItems.isNotEmpty)
               _buildAttentionSection(),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.pagePadding,
-                0,
-                AppSpacing.pagePadding,
-                AppSpacing.sm,
-              ),
-              child: AmitiaSegmentedControl(
-                segments: const ['定时任务', '主动消息'],
-                selectedIndex: _taskKind == 'user_reminder' ? 0 : 1,
-                onChanged: (index) => _setTaskKind(
-                  index == 0 ? 'user_reminder' : 'proactive_task',
-                ),
-              ),
-            ),
             Padding(
               padding: EdgeInsets.fromLTRB(
                 AppSpacing.pagePadding,
@@ -1363,6 +1330,12 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
               ),
               AmitiaStatusBadge(label: repeatLabel, type: BadgeType.info),
               AmitiaStatusBadge(
+                label: reminder.kind == 'proactive_task' ? '主动消息' : '定时提醒',
+                type: reminder.kind == 'proactive_task'
+                    ? BadgeType.warning
+                    : BadgeType.neutral,
+              ),
+              AmitiaStatusBadge(
                 label: reminder.channel,
                 type: BadgeType.neutral,
               ),
@@ -1476,33 +1449,6 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
     final cronController = TextEditingController(
       text: (existing?.recurrence['cron'] ?? '0 9 * * *').toString(),
     );
-    final minIntervalController = TextEditingController(
-      text: (existing?.policy['minInterval'] ?? 60).toString(),
-    );
-    final maxPerDayController = TextEditingController(
-      text: (existing?.policy['maxPerDay'] ?? 6).toString(),
-    );
-    final maxDailyCallsController = TextEditingController(
-      text: (existing?.policy['maxDailyCalls'] ?? 10).toString(),
-    );
-    final ruleMaxPerDayController = TextEditingController(
-      text: (existing?.policy['ruleMaxPerDay'] ?? 1).toString(),
-    );
-    final randomMinutesController = TextEditingController(
-      text: (existing?.policy['randomMinutes'] ?? 0).toString(),
-    );
-    final activeLevelController = TextEditingController(
-      text: (existing?.policy['activeLevel'] ?? 40).toString(),
-    );
-    final quietStartController = TextEditingController(
-      text: (existing?.policy['quietStart'] ?? '23:00').toString(),
-    );
-    final quietEndController = TextEditingController(
-      text: (existing?.policy['quietEnd'] ?? '07:00').toString(),
-    );
-    final ruleTypeController = TextEditingController(
-      text: (existing?.policy['ruleType'] ?? 'custom').toString(),
-    );
     final endController = TextEditingController(text: existing?.endAt ?? '');
     final countController = TextEditingController(
       text: (existing?.maxOccurrences ?? 0).toString(),
@@ -1511,8 +1457,6 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
       ...(existing?.recurrence['weekdays'] as List? ?? []).cast<int>(),
     };
     var systemNotification = existing?.systemNotification ?? true;
-    var selectedConversationId = existing?.conversationId ?? '';
-    var selectedCharacterId = existing?.characterId ?? '';
     const channel = 'web';
     final service = ref.read(reminderServiceProvider);
     final availableChannels = await service.channels();
@@ -1524,61 +1468,29 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
         );
     }
     final selectedChannels = peers.keys.toSet();
-    var repeatRule =
-        existing?.repeatRule ?? (_isProactiveTask ? 'cron' : 'none');
+    var taskKind = existing?.kind == 'proactive_task'
+        ? 'proactive_task'
+        : 'user_reminder';
+    var repeatRule = existing?.repeatRule ?? 'none';
     var remindAt =
         DateTime.tryParse(existing?.localAnchorAt ?? '') ??
         DateTime.now().add(const Duration(minutes: 10));
-
-    final owned = ref.read(chatServiceProvider).owned;
-    await owned.refresh();
-    final editorCore = owned.coreId;
-    final characters = owned.roles
-        .map(
-          (item) => CharacterDto(
-            id: item['id'].toString(),
-            name: (item['name'] ?? item['id']).toString(),
-          ),
-        )
-        .toList();
-    if (selectedCharacterId.isEmpty && characters.length == 1)
-      selectedCharacterId = characters.single.id;
-    if (!characters.any((item) => item.id == selectedCharacterId)) {
-      selectedCharacterId = '';
-    }
-    List<ConversationDto> conversations = selectedCharacterId.isEmpty
-        ? []
-        : (await owned.conversations(
-            characterId: selectedCharacterId,
-          )).where((item) => item.sourceOwnerId == editorCore).toList();
-    if (!mounted) return;
-    for (final item in conversations) {
-      if (item.sourceResourceId == selectedConversationId)
-        selectedConversationId = item.id;
-    }
-    final knownCharacterIds = characters.map((item) => item.id).toSet();
-    if (selectedCharacterId.isNotEmpty &&
-        !knownCharacterIds.contains(selectedCharacterId)) {
-      selectedCharacterId = '';
-    }
-    final knownConversationIds = conversations.map((item) => item.id).toSet();
-    if (selectedConversationId.isNotEmpty &&
-        !knownConversationIds.contains(selectedConversationId)) {
-      selectedConversationId = '';
-    }
+    _editorControllers.addAll(<TextEditingController>[
+      titleController,
+      contentController,
+      timezoneController,
+      intervalController,
+      cronController,
+      endController,
+      countController,
+      ...peers.values,
+    ]);
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, setSheetState) {
-          final visibleConversations = conversations;
-          if (selectedConversationId.isNotEmpty &&
-              !visibleConversations.any(
-                (item) => item.id == selectedConversationId,
-              )) {
-            selectedConversationId = '';
-          }
           return Padding(
             padding: EdgeInsets.fromLTRB(
               AppSpacing.xl,
@@ -1643,9 +1555,31 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
                   ),
                   SizedBox(height: AppSpacing.md),
                   DropdownButtonFormField<String>(
+                    value: taskKind,
+                    decoration: const InputDecoration(
+                      labelText: '执行内容',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'user_reminder',
+                        child: Text('提醒'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'proactive_task',
+                        child: Text('主动消息'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null)
+                        setSheetState(() => taskKind = value);
+                    },
+                  ),
+                  SizedBox(height: AppSpacing.md),
+                  DropdownButtonFormField<String>(
                     value: repeatRule,
                     decoration: const InputDecoration(
-                      labelText: '重复规则',
+                      labelText: '触发规则',
                       border: OutlineInputBorder(),
                     ),
                     items: _repeatLabels.entries
@@ -1661,62 +1595,11 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
                         setSheetState(() => repeatRule = value);
                     },
                   ),
-                  if (_isProactiveTask) ...[
+                  if (repeatRule == 'cron') ...[
                     SizedBox(height: AppSpacing.md),
                     AmitiaTextField(
                       controller: cronController,
                       hintText: 'Cron 表达式，例如 0 9 * * *',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: ruleTypeController,
-                      hintText: '规则类型，例如 custom / daily_greeting',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: activeLevelController,
-                      keyboardType: TextInputType.number,
-                      hintText: '主动频率 0-100',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: quietStartController,
-                      hintText: '安静时段开始，例如 23:00',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: quietEndController,
-                      hintText: '安静时段结束，例如 07:00',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: minIntervalController,
-                      keyboardType: TextInputType.number,
-                      hintText: '最小间隔（分钟）',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: maxPerDayController,
-                      keyboardType: TextInputType.number,
-                      hintText: '每日总上限',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: maxDailyCallsController,
-                      keyboardType: TextInputType.number,
-                      hintText: '每日模型调用上限',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: ruleMaxPerDayController,
-                      keyboardType: TextInputType.number,
-                      hintText: '单条规则每日上限',
-                    ),
-                    SizedBox(height: AppSpacing.md),
-                    AmitiaTextField(
-                      controller: randomMinutesController,
-                      keyboardType: TextInputType.number,
-                      hintText: '随机延迟（分钟）',
                     ),
                   ],
                   SizedBox(height: AppSpacing.md),
@@ -1751,73 +1634,6 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
                           ),
                       ],
                     ),
-                  ),
-                  SizedBox(height: AppSpacing.md),
-                  DropdownButtonFormField<String>(
-                    value: selectedCharacterId,
-                    decoration: const InputDecoration(
-                      labelText: '所属角色（必选）',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem(value: '', child: Text('不指定角色')),
-                      ...characters.map(
-                        (item) => DropdownMenuItem(
-                          value: item.id,
-                          child: Text(item.name.isEmpty ? item.id : item.name),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) async {
-                      final role = value ?? '';
-                      setSheetState(() {
-                        selectedCharacterId = role;
-                        selectedConversationId = '';
-                        conversations = [];
-                      });
-                      try {
-                        final next = role.isEmpty
-                            ? <ConversationDto>[]
-                            : await owned.conversations(characterId: role);
-                        if (sheetContext.mounted && selectedCharacterId == role)
-                          setSheetState(
-                            () => conversations = next
-                                .where(
-                                  (item) => item.sourceOwnerId == owned.coreId,
-                                )
-                                .toList(),
-                          );
-                      } catch (error) {
-                        if (sheetContext.mounted)
-                          ScaffoldMessenger.of(sheetContext).showSnackBar(
-                            SnackBar(content: Text('加载会话失败：$error')),
-                          );
-                      }
-                    },
-                  ),
-                  SizedBox(height: AppSpacing.md),
-                  DropdownButtonFormField<String>(
-                    value: selectedConversationId,
-                    decoration: const InputDecoration(
-                      labelText: '来源会话（可选）',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem(value: '', child: Text('不指定会话')),
-                      ...visibleConversations.map((item) {
-                        final title = item.title.trim().isEmpty
-                            ? item.id
-                            : item.title.trim();
-                        return DropdownMenuItem(
-                          value: item.id,
-                          child: Text(title),
-                        );
-                      }),
-                    ],
-                    onChanged: (value) => setSheetState(() {
-                      selectedConversationId = value ?? '';
-                      if (selectedConversationId.isNotEmpty) {}
-                    }),
                   ),
                   SizedBox(height: AppSpacing.lg),
                   AmitiaTextField(
@@ -1872,32 +1688,10 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
                         ).showSnackBar(const SnackBar(content: Text('标题不能为空')));
                         return;
                       }
-                      if (selectedCharacterId.isEmpty) {
-                        ScaffoldMessenger.of(sheetContext).showSnackBar(
-                          const SnackBar(content: Text('请选择所属角色')),
-                        );
-                        return;
-                      }
-                      if (_isProactiveTask &&
+                      if (repeatRule == 'cron' &&
                           cronController.text.trim().isEmpty) {
                         ScaffoldMessenger.of(sheetContext).showSnackBar(
                           const SnackBar(content: Text('请输入 Cron 表达式')),
-                        );
-                        return;
-                      }
-                      try {
-                        await owned.refresh();
-                      } catch (error) {
-                        if (sheetContext.mounted)
-                          ScaffoldMessenger.of(sheetContext).showSnackBar(
-                            SnackBar(content: Text('执行核心校验失败：$error')),
-                          );
-                        return;
-                      }
-                      if (!sheetContext.mounted) return;
-                      if (owned.coreId != editorCore) {
-                        ScaffoldMessenger.of(sheetContext).showSnackBar(
-                          const SnackBar(content: Text('执行核心已变化，请重新打开编辑页面')),
                         );
                         return;
                       }
@@ -1913,18 +1707,10 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
                         return;
                       }
                       final data = <String, dynamic>{
-                        'kind': _taskKind,
+                        'kind': taskKind,
                         'title': titleController.text.trim(),
                         'content': contentController.text.trim(),
                         'channel': channel,
-                        'conversationId': selectedConversationId.isEmpty
-                            ? ''
-                            : conversations
-                                  .firstWhere(
-                                    (item) => item.id == selectedConversationId,
-                                  )
-                                  .sourceResourceId,
-                        'characterId': selectedCharacterId,
                         'remindAt': _formatBackendTime(remindAt),
                         'repeatRule': repeatRule,
                         'requestId': requestId,
@@ -1952,34 +1738,6 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
                               },
                             )
                             .toList(),
-                        if (_isProactiveTask)
-                          'policy': {
-                            'enabled': true,
-                            'activeLevel':
-                                int.tryParse(activeLevelController.text) ?? 40,
-                            'quietStart': quietStartController.text.trim(),
-                            'quietEnd': quietEndController.text.trim(),
-                            'minInterval':
-                                int.tryParse(minIntervalController.text) ?? 60,
-                            'maxPerDay':
-                                int.tryParse(maxPerDayController.text) ?? 6,
-                            'maxDailyCalls':
-                                int.tryParse(maxDailyCallsController.text) ??
-                                10,
-                            'unrepliedSlowdownEnabled': true,
-                            'unrepliedSlowdownAfter': 2,
-                            'unrepliedCooldownMultiplier': 2,
-                            'unrepliedRecoveryOnReply': true,
-                            'ruleMaxPerDay':
-                                int.tryParse(ruleMaxPerDayController.text) ?? 1,
-                            'ruleType': ruleTypeController.text.trim().isEmpty
-                                ? 'custom'
-                                : ruleTypeController.text.trim(),
-                            'randomMinutes':
-                                int.tryParse(randomMinutesController.text) ?? 0,
-                            'ruleQuietStart': '',
-                            'ruleQuietEnd': '',
-                          },
                       };
                       try {
                         final service = ref.read(reminderServiceProvider);
@@ -2006,25 +1764,6 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
         },
       ),
     );
-    titleController.dispose();
-    contentController.dispose();
-    timezoneController.dispose();
-    intervalController.dispose();
-    cronController.dispose();
-    minIntervalController.dispose();
-    maxPerDayController.dispose();
-    maxDailyCallsController.dispose();
-    ruleMaxPerDayController.dispose();
-    randomMinutesController.dispose();
-    activeLevelController.dispose();
-    quietStartController.dispose();
-    quietEndController.dispose();
-    ruleTypeController.dispose();
-    endController.dispose();
-    countController.dispose();
-    for (final peer in peers.values) {
-      peer.dispose();
-    }
   }
 
   Future<void> _pause(ReminderDto reminder) async {
@@ -2162,11 +1901,11 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
     Map<String, dynamic> history = const {};
     try {
       final values = await Future.wait<dynamic>([
-        service.status(kind: _taskKind),
-        service.queueSummary(kind: _taskKind),
+        service.status(),
+        service.queueSummary(),
         service.cleanupConfig(),
-        service.prospective(kind: _taskKind),
-        service.triggerHistory(pageSize: 10, kind: _taskKind),
+        service.prospective(),
+        service.triggerHistory(pageSize: 10),
       ]);
       status = values[0] as Map<String, dynamic>;
       queue = values[1] as Map<String, dynamic>;
@@ -2238,7 +1977,7 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
                 isSecondary: true,
                 onPressed: () async {
                   try {
-                    await service.clearBackpressure(kind: _taskKind);
+                    await service.clearBackpressure();
                     if (sheetContext.mounted)
                       ScaffoldMessenger.of(sheetContext).showSnackBar(
                         const SnackBar(content: Text('已重置熔断，请检查阻断及结果未知的任务')),
@@ -2344,7 +2083,6 @@ class _RemindersPageState extends ConsumerState<RemindersPage> {
               final result = await service.triggerHistory(
                 page: page,
                 state: state,
-                kind: _taskKind,
               );
               if (!sheetContext.mounted) return;
               update(() {

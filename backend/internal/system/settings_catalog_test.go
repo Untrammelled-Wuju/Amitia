@@ -56,3 +56,74 @@ func TestSettingsCatalogAndConsumers(t *testing.T) {
 		t.Fatalf("expected raw consumer error preserved, got %v", err)
 	}
 }
+
+func TestSettingsCatalogClassifiesInternalMetadataAndManagedKeys(t *testing.T) {
+	catalog := NewSettingsCatalog()
+	if got := catalog.Classify("language"); got != SettingClassManaged {
+		t.Fatalf("language class=%q", got)
+	}
+	if got := catalog.Classify("last_release_check"); got != SettingClassInternal {
+		t.Fatalf("last_release_check class=%q", got)
+	}
+	if got := catalog.Classify("audit_enabled"); got != SettingClassGeneric {
+		t.Fatalf("audit_enabled class=%q", got)
+	}
+	if got := catalog.Classify("rsi.package.snapshots.v1"); got != SettingClassInternal {
+		t.Fatalf("package snapshot class=%q", got)
+	}
+}
+
+func TestSettingsCatalogPruneInvalidConsumers(t *testing.T) {
+	catalog := NewSettingsCatalog()
+	if err := catalog.RegisterConsumer("stale.key", SettingConsumerFuncs{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.RegisterConsumer("features.route-inventory", SettingConsumerFuncs{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.RegisterConsumer("rsi.auto_reflect", SettingConsumerFuncs{
+		ReadFn: func(context.Context, string) (string, bool, error) { return "true", true, nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pruned := catalog.PruneInvalidConsumers()
+	if len(pruned) != 2 || pruned[0] != "features.route-inventory" || pruned[1] != "stale.key" {
+		t.Fatalf("pruned=%v", pruned)
+	}
+	if catalog.HasConsumer("stale.key") || catalog.HasConsumer("features.route-inventory") {
+		t.Fatal("invalid consumers still report wired")
+	}
+	if !catalog.HasConsumer("rsi.auto_reflect") {
+		t.Fatal("valid consumer pruned")
+	}
+}
+
+func TestSettingsCatalogDoesNotClaimTimezoneAsTimeSource(t *testing.T) {
+	catalog := NewSettingsCatalog()
+	desc, ok := catalog.Describe("timezone")
+	if !ok {
+		t.Fatal("timezone descriptor missing")
+	}
+	if desc.Consumer != "" || desc.RuntimeConsumed {
+		t.Fatalf("timezone must not claim a runtime time consumer: %+v", desc)
+	}
+	if catalog.HasConsumer("timezone") {
+		t.Fatal("timezone must not report a verified consumer")
+	}
+	if err := catalog.NotifyApplied(context.Background(), "timezone", "Asia/Tokyo"); err != nil {
+		t.Fatalf("notify timezone: %v", err)
+	}
+}
+
+func TestSettingsCatalogRuntimeConsumedKeysRequireLiveConsumer(t *testing.T) {
+	catalog := NewSettingsCatalog()
+	for _, key := range []string{"rsi.auto_reflect", "rsi.auto_evolve", "task_runtime_max_concurrent", "features.runtime-canary"} {
+		desc, ok := catalog.Describe(key)
+		if !ok || !desc.RuntimeConsumed {
+			t.Fatalf("%s must be marked runtime consumed", key)
+		}
+		if catalog.HasConsumer(key) {
+			t.Fatalf("%s unexpectedly wired in a fresh catalog", key)
+		}
+	}
+}

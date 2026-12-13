@@ -41,8 +41,8 @@ describe("editable_table", () => {
         formState,
         context: { formState },
         sessionId: "session",
-        extensionId: "com.amitia/chat-import",
-        contributionId: "chat-import-page",
+        extensionId: "com.amitia/sample-extension",
+        contributionId: "sample-page",
       },
       global: { plugins: [createPinia(), ElementPlus] },
     });

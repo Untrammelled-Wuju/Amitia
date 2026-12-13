@@ -24,7 +24,6 @@ abstract final class AppRoutes {
   static const emotes = '/emotes';
   static const chatLogs = '/chat-logs';
   static const channelMessages = '/channel-messages';
-  static const chatImport = '/chat-import';
   static const extensions = '/extensions';
   static const extensionsPackages = '/extensions/packages';
   static const extensionsMcp = '/extensions/mcp';

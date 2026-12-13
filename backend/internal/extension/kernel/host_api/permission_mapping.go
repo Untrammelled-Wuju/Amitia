@@ -101,7 +101,6 @@ func DefaultPermissionMapping() map[Method][]PermissionMappingEntry {
 		MethodRuntimeCheckDBIntegrity:      {{PermissionID: "runtime.maintenance.write", Resource: "runtime"}},
 		MethodWorkspaceRead:                {{PermissionID: "workspace.read", Resource: "workspace"}},
 		MethodWorkspaceWrite:               {{PermissionID: "workspace.write", Resource: "workspace"}},
-		MethodImportExecute:                {{PermissionID: "conversation.import", Resource: "import"}},
 		MethodStorageCleanup:               {{PermissionID: "storage.cleanup", Resource: "storage"}},
 		MethodStorageBackup:                {{PermissionID: "storage.backup", Resource: "storage"}},
 		MethodStorageRestore:               {{PermissionID: "storage.restore", Resource: "storage"}},
@@ -192,8 +191,6 @@ func RouteScopeForMethod(method Method) ScopePolicy {
 		return ScopePolicy{Namespaced: true}
 	case MethodWorkspaceRead, MethodWorkspaceWrite:
 		return ScopePolicy{Namespaced: true}
-	case MethodImportExecute:
-		return ScopePolicy{Namespaced: true}
 	case MethodStorageCleanup, MethodStorageBackup, MethodStorageRestore:
 		return ScopePolicy{Namespaced: true}
 	case MethodConversationLogsRead, MethodConversationLogsManage, MethodConversationLogsExport:
@@ -214,7 +211,7 @@ func IsDataRouteMethod(method Method) bool {
 	switch method {
 	case MethodStateGet, MethodStateCAS, MethodStateDelete, MethodStateList,
 		MethodResourceOpen, MethodResourceRead, MethodResourceWrite, MethodResourceClose, MethodResourceStat, MethodResourceLink, MethodResourceDelete,
-		MethodCharacterRead, MethodCharacterList, MethodConversationList, MethodConversationRead, MethodConversationSearch, MethodConversationTurns, MethodConversationCreate, MethodConversationDelete, MethodConversationScope, MethodMemoryQuery, MethodRuntimeHealth, MethodRuntimeResourcePolicy, MethodWorkspaceRead, MethodWorkspaceWrite, MethodImportExecute, MethodStorageCleanup, MethodStorageBackup, MethodStorageRestore, MethodConversationLogsRead, MethodConversationLogsManage, MethodConversationLogsExport, MethodExtensionDataRead,
+		MethodCharacterRead, MethodCharacterList, MethodConversationList, MethodConversationRead, MethodConversationSearch, MethodConversationTurns, MethodConversationCreate, MethodConversationDelete, MethodConversationScope, MethodMemoryQuery, MethodRuntimeHealth, MethodRuntimeResourcePolicy, MethodWorkspaceRead, MethodWorkspaceWrite, MethodStorageCleanup, MethodStorageBackup, MethodStorageRestore, MethodConversationLogsRead, MethodConversationLogsManage, MethodConversationLogsExport, MethodExtensionDataRead,
 		MethodConversationArchive, MethodConversationPin, MethodConversationFork, MethodConversationReorder, MethodConversationUpdate, MethodConversationTurnSteer, MethodProjectList, MethodProjectCreate, MethodProjectUpdate, MethodProjectDelete, MethodProjectReorder,
 		MethodVectorUpsert, MethodVectorSearch, MethodVectorDelete:
 		return true
@@ -236,8 +233,6 @@ func RouteRiskForMethod(method Method) RiskLevel {
 	case MethodRuntimeMaintenanceUpdate, MethodRuntimeCleanupTemp, MethodRuntimeRotateLogs, MethodRuntimeCheckDBIntegrity:
 		return RiskHigh
 	case MethodWorkspaceWrite:
-		return RiskHigh
-	case MethodImportExecute:
 		return RiskHigh
 	case MethodStorageCleanup, MethodStorageBackup, MethodStorageRestore:
 		return RiskHigh
@@ -301,8 +296,6 @@ func RouteSideEffectForMethod(method Method) SideEffectLevel {
 	case MethodWorkspaceRead, MethodDirectoryList, MethodDirectoryPick:
 		return SideEffectReadOnly
 	case MethodWorkspaceWrite, MethodDirectoryCreate:
-		return SideEffectWrite
-	case MethodImportExecute:
 		return SideEffectWrite
 	case MethodStorageCleanup, MethodStorageBackup, MethodStorageRestore:
 		return SideEffectWrite

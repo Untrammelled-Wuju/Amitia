@@ -39,11 +39,6 @@ func (a *EventDeliveryAdapter) HandleDelivery(ctx context.Context, delivery even
 		return fmt.Errorf("javascript_main: subscription entry is empty")
 	}
 
-	handler, err := targetHost.Handlers().Get(HandlerTypeEvent, entryName)
-	if err != nil {
-		return fmt.Errorf("javascript_main: event handler not found for entry %s: %w", entryName, err)
-	}
-
 	input := EventDeliveryInput{
 		EventID:        string(envelope.EventID),
 		EventTypeID:    string(envelope.EventTypeID),
@@ -61,6 +56,20 @@ func (a *EventDeliveryAdapter) HandleDelivery(ctx context.Context, delivery even
 	}
 	if envelope.ParentEventID != nil {
 		input.ParentEventID = *envelope.ParentEventID
+	}
+
+	handler, err := targetHost.Handlers().Get(HandlerTypeEvent, entryName)
+	if err != nil {
+		timeout := sub.Definition.Timeout
+		if timeout <= 0 {
+			timeout = 5 * time.Second
+		}
+		deliveryCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if _, invokeErr := targetHost.Invoke(deliveryCtx, entryName, input); invokeErr != nil {
+			return fmt.Errorf("javascript_main: event handler not found for entry %s and runtime invoke failed: %w", entryName, invokeErr)
+		}
+		return nil
 	}
 
 	timeout := sub.Definition.Timeout

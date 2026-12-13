@@ -1,0 +1,30 @@
+{
+  "db": "/tmp/w6c-backup-20261213-202259/sqlite/app.db",
+  "mode": "dry-run",
+  "counters": {
+    "anchorsRead": 0,
+    "eventsRead": 0,
+    "filteredInactive": 0,
+    "filteredCandidate": 0,
+    "filteredMissingOwner": 0,
+    "duplicateInBatch": 0,
+    "conflictExistingDerivationKey": 0,
+    "conflictExistingKeyValue": 0,
+    "sensitiveDowngraded": 0,
+    "writable": 0,
+    "existingMemories": 0
+  },
+  "conflictCount": 0,
+  "conflicts": [],
+  "targetShape": {
+    "memories": "mem_<sha256(derivationKey)[:32]> + fact/temporal_anchor + unverified + 原敏感度/权限",
+    "memoryTemporalMetadata": "occurred_at_utc/ended_at_utc/timezone/local_date/daypart/temporal_precision",
+    "eventHandling": "events 只统计与锚点关联，不单独建记忆"
+  },
+  "plannedMemoryCount": 0,
+  "plannedTemporalMetadataCount": 0,
+  "memorySamples": [],
+  "temporalMetadataSamples": [],
+  "distinctEventAnchorIds": 0,
+  "applied": false
+}

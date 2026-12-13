@@ -1,0 +1,458 @@
+{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "com.amitia/proactive-initiative",
+    "name": {
+      "default": "主动性扩展"
+    },
+    "description": {
+      "default": "可选的自主主动消息决策：在明确授权范围内依据真实事件产生候选，并交由宿主统一发送链执行。"
+    },
+    "version": "1.1.0",
+    "license": "AGPL-3.0-only",
+    "homepage": "https://amitia.untrammelled.top",
+    "categories": [
+      "companion",
+      "proactive"
+    ],
+    "keywords": [
+      "proactive",
+      "initiative",
+      "autonomy"
+    ],
+    "publisher": {
+      "id": "com.amitia",
+      "displayName": "Amitia",
+      "trustLevel": "official"
+    }
+  },
+  "compatibility": {
+    "minHostVersion": "0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos",
+      "android",
+      "ios"
+    ]
+  },
+  "modules": [
+    {
+      "id": "proactive-initiative-runtime",
+      "name": {
+        "default": "主动性运行时"
+      },
+      "description": {
+        "default": "按授权事件评估主动消息候选，并交由宿主统一发送链执行。"
+      },
+      "runtime": {
+        "adapter": "javascript",
+        "entry": "dist/index.js",
+        "timeout": "60s",
+        "memoryBytes": 67108864,
+        "capabilities": {
+          "network": false,
+          "filesystem": false
+        },
+        "hostAccess": {
+          "filesystem": {
+            "mode": "none"
+          },
+          "network": {
+            "mode": "none"
+          },
+          "process": {
+            "mode": "none"
+          }
+        }
+      },
+      "dynamic": {
+        "allowedAdapters": [
+          "tool"
+        ],
+        "maxContributions": 3,
+        "maxTools": 2,
+        "maxRoutes": 0,
+        "maxServices": 0,
+        "allowUnregister": true
+      },
+      "contributions": [
+        {
+          "id": "proactive-evaluate",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "评估主动消息候选"
+          },
+          "description": {
+            "default": "依据当前配置与角色目录，对给定真实事件评估是否产生一个主动消息候选。"
+          },
+          "spec": {
+            "toolId": "com.amitia/proactive-initiative/evaluate",
+            "modelName": "proactive_evaluate",
+            "handlerName": "evaluate",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "eventType",
+                "at"
+              ],
+              "properties": {
+                "eventType": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "at": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "payload": {
+                  "type": "object"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "low",
+            "sideEffect": "read_only",
+            "internal": true,
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "evaluate"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "character.read"
+          ]
+        },
+        {
+          "id": "proactive-config",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "配置主动性扩展"
+          },
+          "description": {
+            "default": "读取或更新主动性扩展的启用、授权与发送范围配置。"
+          },
+          "spec": {
+            "toolId": "com.amitia/proactive-initiative/config",
+            "modelName": "proactive_config",
+            "handlerName": "config",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "get",
+                    "set"
+                  ]
+                },
+                "config": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "medium",
+            "sideEffect": "write",
+            "internal": true,
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "config"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write"
+          ]
+        },
+        {
+          "id": "proactive-settings-desktop",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "主动性扩展"
+          },
+          "description": {
+            "default": "主动性扩展的启用、授权与发送范围设置。"
+          },
+          "spec": {
+            "contract_version": 1,
+            "extension_id": "com.amitia/proactive-initiative",
+            "module_id": "proactive-initiative-runtime",
+            "contribution_id": "proactive-settings-desktop",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "extension.detail.tab",
+              "contract_version": 1
+            },
+            "display": {
+              "title": {
+                "default": "主动性扩展"
+              },
+              "description": {
+                "default": "主动性扩展的启用、授权与发送范围设置。"
+              },
+              "icon": "sparkles"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/proactive-initiative-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 220
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia.proactive-initiative",
+              "cell_id": "proactive-settings-desktop"
+            },
+            "actions": [
+              {
+                "action_id": "config",
+                "title": {
+                  "default": "配置主动性扩展"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia.proactive-initiative/config"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "proactive-settings-desktop-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "proactive-settings-mobile",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "主动性扩展"
+          },
+          "description": {
+            "default": "主动性扩展的启用、授权与发送范围设置。"
+          },
+          "spec": {
+            "contract_version": 1,
+            "extension_id": "com.amitia/proactive-initiative",
+            "module_id": "proactive-initiative-runtime",
+            "contribution_id": "proactive-settings-mobile",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "extension.detail.tab",
+              "contract_version": 1
+            },
+            "display": {
+              "title": {
+                "default": "主动性扩展"
+              },
+              "description": {
+                "default": "主动性扩展的启用、授权与发送范围设置。"
+              },
+              "icon": "sparkles"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/proactive-initiative-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 220
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia.proactive-initiative",
+              "cell_id": "proactive-settings-mobile"
+            },
+            "actions": [
+              {
+                "action_id": "config",
+                "title": {
+                  "default": "配置主动性扩展"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia.proactive-initiative/config"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "proactive-settings-mobile-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "proactive-events-conversation-created",
+          "kind": "event_subscription",
+          "adapter": "event",
+          "contractVersion": 1,
+          "name": {
+            "default": "订阅 conversation.created"
+          },
+          "description": {
+            "default": "依据真实事件产生主动消息候选。"
+          },
+          "spec": {
+            "eventTypeId": "conversation.created",
+            "entry": "evaluate"
+          },
+          "requiredPermissions": [
+            "event.subscribe",
+            "conversation.read"
+          ]
+        },
+        {
+          "id": "proactive-events-character-updated",
+          "kind": "event_subscription",
+          "adapter": "event",
+          "contractVersion": 1,
+          "name": {
+            "default": "订阅 character.updated"
+          },
+          "description": {
+            "default": "依据真实事件产生主动消息候选。"
+          },
+          "spec": {
+            "eventTypeId": "character.updated",
+            "entry": "evaluate"
+          },
+          "requiredPermissions": [
+            "event.subscribe",
+            "character.read"
+          ]
+        },
+        {
+          "id": "proactive-events-workflow-completed",
+          "kind": "event_subscription",
+          "adapter": "event",
+          "contractVersion": 1,
+          "name": {
+            "default": "订阅 workflow.completed"
+          },
+          "description": {
+            "default": "依据真实事件产生主动消息候选。"
+          },
+          "spec": {
+            "eventTypeId": "workflow.completed",
+            "entry": "evaluate"
+          },
+          "requiredPermissions": [
+            "event.subscribe"
+          ]
+        }
+      ],
+      "placement": "device"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "storage.state.read",
+      "reason": "读取扩展自有配置与候选去重状态。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "storage.state.write",
+      "reason": "保存扩展自有配置与候选去重状态。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "event.subscribe",
+      "reason": "订阅真实消息、会话与角色事件以产生候选。",
+      "required": false,
+      "scope": "extension"
+    },
+    {
+      "name": "character.read",
+      "reason": "读取启用角色目录以确定发送范围。",
+      "required": false,
+      "scope": "extension"
+    },
+    {
+      "name": "proactive_task.create",
+      "reason": "把自主候选交给宿主统一主动任务链执行。",
+      "required": false,
+      "scope": "extension"
+    },
+    {
+      "name": "tool.invoke",
+      "reason": "通过声明的评估工具供界面与宿主调用。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "conversation.read",
+      "reason": "读取会话创建事件以产生主动消息候选。",
+      "required": false,
+      "scope": "extension"
+    },
+    {
+      "name": "message.send",
+      "reason": "由宿主统一发送链向用户发送主动消息。",
+      "required": false,
+      "scope": "extension"
+    }
+  ],
+  "data": {
+    "schemaVersion": 1,
+    "backup": true,
+    "export": true,
+    "uninstall": "retain"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "contentTreeHash": ""
+  }
+}

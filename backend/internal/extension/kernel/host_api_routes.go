@@ -577,7 +577,6 @@ type HostAPIRouteDeps struct {
 	RuntimeObservability        *RuntimeObservabilityBridge
 	RuntimeMaintenance          *RuntimeMaintenanceBridge
 	Workspace                   *WorkspaceBridge
-	ChatImport                  *ChatImportBridge
 	Storage                     *StorageBridge
 	ChatLogs                    *ChatLogsBridge
 }
@@ -4984,45 +4983,6 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 				return workspaceHostResult(deps.Workspace.Write(ctx, req.Input))
 			},
 		},
-		{
-			method:          host_api.MethodImportExecute,
-			riskLevel:       host_api.RiskHigh,
-			sideEffectLevel: host_api.SideEffectWrite,
-			timeout:         2 * time.Minute,
-			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
-				if deps.ChatImport == nil {
-					return workspaceHostResult(nil, errors.New("chat import service is unavailable"))
-				}
-				var input struct {
-					Operation string          `json:"operation"`
-					Input     json.RawMessage `json:"input,omitempty"`
-				}
-				if err := json.Unmarshal(req.Input, &input); err != nil {
-					return host_api.CallResult{
-						Status: host_api.StatusFailed,
-						Error:  &host_api.Error{Code: host_api.ErrorCodeInputInvalid, Message: err.Error()},
-					}, nil
-				}
-				if input.Operation == "" {
-					return host_api.CallResult{
-						Status: host_api.StatusFailed,
-						Error:  &host_api.Error{Code: host_api.ErrorCodeInputInvalid, Message: "operation is required"},
-					}, nil
-				}
-				if len(input.Input) == 0 {
-					input.Input = json.RawMessage(`{}`)
-				}
-			routed, err := deps.ChatImport.ExecuteRouted(ctx, req, input.Operation, input.Input)
-			if err != nil {
-				return workspaceHostResult(nil, err)
-			}
-			output, err := json.Marshal(routed.Output)
-			if err != nil {
-				return workspaceHostResult(nil, err)
-			}
-			return host_api.CallResult{Status: host_api.StatusSuccess, Output: output, Metadata: routed.Metadata}, nil
-		},
-	},
 		storageHostRoute(host_api.MethodStorageCleanup, deps.Storage),
 		storageHostRoute(host_api.MethodStorageBackup, deps.Storage),
 		storageHostRoute(host_api.MethodStorageRestore, deps.Storage),

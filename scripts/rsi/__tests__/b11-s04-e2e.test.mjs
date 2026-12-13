@@ -31,7 +31,7 @@ test('B11S04 退出码等于失败面 E2E 登记值', () => {
 
 test('B11S04 证据行与守卫数量固定', () => {
   assert.equal(EVIDENCE_ROWS.length, 10)
-  assert.equal(SOURCE_GUARDS.length, 8)
+  assert.equal(SOURCE_GUARDS.length, 10)
   assert.equal(ABSENT_GUARDS.length, 4)
 })
 

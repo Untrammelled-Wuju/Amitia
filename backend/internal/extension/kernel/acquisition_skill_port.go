@@ -87,6 +87,57 @@ func (b *canonicalSkillInstallBridge) ImportSkillForSpace(ctx context.Context, s
 	return result.ExtensionID, nil
 }
 
+func (b *canonicalSkillInstallBridge) UpdateSkillForSpace(ctx context.Context, spaceID, expectedExtensionID, sourceURI string) (string, error) {
+	if b == nil || b.runtime == nil {
+		return "", fmt.Errorf("canonical skill installer unavailable")
+	}
+	if strings.TrimSpace(spaceID) == "" {
+		return "", fmt.Errorf("workspace skill install space is required")
+	}
+	if strings.TrimSpace(expectedExtensionID) == "" {
+		return "", fmt.Errorf("workspace skill update requires the installed extension id")
+	}
+	files, rootName, err := readAgentSkillSource(ctx, sourceURI)
+	if err != nil {
+		return "", err
+	}
+	built, err := BuildLocalAgentSkillPackage(ctx, spaceID, rootName, files)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(built.Definition.ExtensionID) != strings.TrimSpace(expectedExtensionID) {
+		return "", fmt.Errorf("agent skill extension mismatch: expected=%s actual=%s", expectedExtensionID, built.Definition.ExtensionID)
+	}
+	preview, err := b.runtime.PreviewPackage(ctx, PackagePreviewRequest{
+		SpaceID: spaceID, ScopeType: "global", FileName: built.FileName, AllowUnsignedLocal: true,
+	}, bytes.NewReader(built.Archive))
+	if err != nil {
+		return "", err
+	}
+	if preview.ExtensionID != expectedExtensionID {
+		return "", fmt.Errorf("agent skill preview extension mismatch: expected=%s actual=%s", expectedExtensionID, preview.ExtensionID)
+	}
+	confirmations := map[string]bool{}
+	for _, item := range preview.RequiredConfirmations {
+		confirmations[item] = true
+	}
+	confirmation, err := b.runtime.ConfirmPackagePreview(ctx, PackagePreviewConfirmationRequest{
+		SessionID: preview.SessionID, SpaceID: spaceID, ScopeType: "global", Confirmations: confirmations,
+	})
+	if err != nil {
+		return "", err
+	}
+	result, err := b.runtime.ExecutePackageUpdate(ctx, PackageInstallRequest{
+		SessionID: preview.SessionID, SpaceID: spaceID, ScopeType: "global",
+		ConfirmationToken: confirmation.ConfirmationToken, ExpectedExtensionID: expectedExtensionID,
+		IdempotencyKey: "acquisition-skill-update-" + preview.SessionID,
+	})
+	if err != nil {
+		return "", err
+	}
+	return result.ExtensionID, nil
+}
+
 func (b *canonicalSkillInstallBridge) RemoveSkill(ctx context.Context, skillID string) error {
 	return b.RemoveSkillForSpace(ctx, "", skillID)
 }

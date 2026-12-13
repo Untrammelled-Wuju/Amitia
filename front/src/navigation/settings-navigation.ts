@@ -12,7 +12,6 @@ export const settingsGroups = [
   { title: "数据与隐私", items: [
     { label: "数据管理", path: "/settings/data-management" },
     { label: "存储维护", path: "/storage" },
-    { label: "聊天导入", path: "/import" },
     { label: "隐私扫描", path: "/settings/privacy-scan" },
     { label: "隐私说明", path: "/settings/privacy" },
     { label: "使用边界", path: "/settings/usage-boundary" },

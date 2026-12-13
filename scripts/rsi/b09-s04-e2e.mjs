@@ -247,6 +247,7 @@ func b09Router(t *testing.T, providers []plugincontract.ServiceDescriptor, invok
 		Invoker:    invoker,
 		Receipts:   receipts,
 		Trust:      providerrouter.TrustFunc(func(providerID string) plugincontract.TrustLevel { return plugincontract.TrustOfficial }),
+		TrustedReceiptQuery: func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) { return providerrouter.ReceiptVerdictApplied, nil, nil },
 		NewTraceID: func() string { return "trace-b09" },
 		Now:        func() time.Time { return b09Now },
 	})
@@ -290,7 +291,6 @@ func TestB09RouterProbe(t *testing.T) {
 		ScopeKey:       dispatched.Receipt.ScopeKey,
 		IdempotencyKey: dispatched.Receipt.IdempotencyKey,
 		Attempt:        dispatched.Receipt.Attempt,
-		Evidence:       json.RawMessage("{\\"checked\\":true}"),
 	})
 	if err != nil {
 		t.Fatalf("b09-s04 error=verify 原因=%v", err)

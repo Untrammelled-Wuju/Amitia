@@ -40,9 +40,10 @@ export const SOURCE_GUARDS = [
     why: 'UI Executor 源码事务编辑、Schema 投影验证与 Preview Observe→Refine 闭环必须稳定存在于 executor.go'
   },
   {
-    file: CONTAINER_BUILDER_FILE,
+    // C01-02 装配拆分后，UIExecutor 装配迁入 container_build_dispatchers.go。
+    file: 'backend/internal/extension/kernel/container_build_dispatchers.go',
     patterns: ['uiAgentExecutor := uiagent.NewUIExecutor('],
-    why: '内核容器构建层必须经 extension/kernel/container_builder.go 装配 UIExecutor'
+    why: '内核容器构建层必须经 extension/kernel/container_build_dispatchers.go 装配 UIExecutor'
   },
   {
     file: BUILTIN_UIAGENT_TOOLS_FILE,
@@ -73,7 +74,7 @@ export const EVIDENCE_ROWS = [
   '文件级锚点 uiagent/intent.go（原 orchestrator.go 已删）与 uiagent/executor.go 精确扫描，skipped=0',
   'intent.go 提供 UIIntent/UITarget/UIConstraints 与 IsPathAllowed；Execute/PlanIntent 按无调用者规范删除（见 B37 复核）',
   'executor.go 通过 sourceEditorAdapter 实现 beginTx/applyPatchesTx/previewDiff/commitTx/rollbackTx 与 Schema/Preview 闭环',
-  '跨包装配链命中 extension/kernel/container_builder.go 与 builtin/uiagent_tools.go',
+  '跨包装配链命中 extension/kernel/container_builder.go、container_build_dispatchers.go 与 builtin/uiagent_tools.go',
   'uiagent/{intent,executor}.go 未注册 Gin HTTP 路由，routeRegistrations 实测为 0',
   '同名基名审计区分 uiagent/{intent,executor}.go 与其余域同名文件（4/10 处）',
   'builtinDeclaration=NoBuiltin：全仓 CoreCapabilitySpec 只有 memory.search，UI Agent 域声明为 NoBuiltin'
@@ -232,7 +233,7 @@ export function evaluate({ root }) {
       skipped: scan.skipped.length
     },
     entries: scan.entries,
-    sourceHash: sourceHash(root, [ORCHESTRATOR_FILE, EXECUTOR_FILE, CONTAINER_BUILDER_FILE, BUILTIN_UIAGENT_TOOLS_FILE, SPEC_FILE]),
+    sourceHash: sourceHash(root, [ORCHESTRATOR_FILE, EXECUTOR_FILE, CONTAINER_BUILDER_FILE, 'backend/internal/extension/kernel/container_build_dispatchers.go', BUILTIN_UIAGENT_TOOLS_FILE, SPEC_FILE]),
     command: `node scripts/rsi/b37-s01-matrix.mjs && node --test scripts/rsi/__tests__/b37-s01-matrix.test.mjs（调用方扫描根 ${SCAN_ROOT}）`,
     checks,
     rows,

@@ -1001,28 +1001,6 @@ func allInteractionStatusesForTest() []InteractionStatus {
 	}
 }
 
-func TestSupersedeResolverExcludesCurrentRecord(t *testing.T) {
-	tracker := newTestSQLiteInteractionTracker(t)
-	ctx := context.Background()
-	scope := InteractionScope{SpaceID: "user-1", CharacterID: "char-1", ConversationID: "conv-1", Channel: "web"}.Normalize()
-	oldRecord := NewInteractionRecord(scope)
-	if err := tracker.Create(ctx, oldRecord); err != nil {
-		t.Fatal(err)
-	}
-	newRecord := NewInteractionRecord(scope)
-	if err := tracker.Create(ctx, newRecord); err != nil {
-		t.Fatal(err)
-	}
-	resolver := NewSupersedeResolver(SupersedePolicyLatest, tracker)
-	resolution, err := resolver.ResolveExcluding(ctx, scope, newRecord.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolution.SupersedeTargetID != oldRecord.ID {
-		t.Fatalf("expected old record to be superseded, got %q want %q", resolution.SupersedeTargetID, oldRecord.ID)
-	}
-}
-
 func TestUnifiedEntryBackpressureRejectsInvalidConfig(t *testing.T) {
 	orch := NewRuntimeContextService(NewInMemoryTracker(), 16)
 	orch.SetReady(true)

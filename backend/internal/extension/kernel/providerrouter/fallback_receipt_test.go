@@ -96,6 +96,9 @@ func runFallbackReceiptAssertion(t *testing.T, tc fallbackReceiptStoreCase) {
 		Trust:      fallbackTrust(),
 		ReadOnlyOf: fallbackReadOnlyOf(),
 		Receipts:   store,
+		TrustedReceiptQuery: func(context.Context, Receipt) (ReceiptVerdict, json.RawMessage, error) {
+			return ReceiptVerdictApplied, nil, nil
+		},
 		HealthCheck: func(providerID string) bool {
 			if tc.skipAlternate && providerID == "plugin.b" {
 				return false
@@ -178,7 +181,6 @@ func runFallbackReceiptAssertion(t *testing.T, tc fallbackReceiptStoreCase) {
 		ScopeKey:       "s1",
 		IdempotencyKey: req.IdempotencyKey,
 		Attempt:        res.Receipt.Attempt,
-		Evidence:       json.RawMessage(`{"verified":true}`),
 	}); err != nil {
 		t.Fatalf("按返回回执的 attempt 核验失败：%v", err)
 	}

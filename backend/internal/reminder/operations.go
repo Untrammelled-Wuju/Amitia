@@ -302,22 +302,6 @@ func (s *Service) Status(ctx context.Context, caller Caller, kind string) (map[s
 	return map[string]any{"schedulerRunning": s.Running(), "total": len(items), "enabled": enabled, "enabledRuleCount": enabled, "totalRuleCount": len(items), "dueNow": due, "queue": queue, "sentToday": sentToday, "failedToday": failedToday, "ownerId": s.deps.OwnerID, "executionMode": s.deps.Mode}, nil
 }
 
-func (s *Service) PolicyHistory(ctx context.Context, caller Caller) ([]TriggerHistory, error) {
-	items, err := s.list(ctx, caller, ProactiveTask, true)
-	if err != nil {
-		return nil, err
-	}
-	history := []TriggerHistory{}
-	for index := range items {
-		entries, err := s.historyFor(ctx, &items[index], -1)
-		if err != nil {
-			return nil, err
-		}
-		history = append(history, entries...)
-	}
-	return history, nil
-}
-
 func (s *Service) QueueSummary(ctx context.Context, caller Caller, kind string) (map[string]any, error) {
 	items, err := s.List(ctx, caller, kind)
 	if err != nil {
@@ -382,14 +366,10 @@ func (s *Service) Execute(ctx context.Context, def *schedule.ScheduleContributio
 		return &schedule.TargetExecutionResult{ErrorCode: schedule.ErrCodeScopeDenied, ErrorMessage: err.Error()}, nil
 	}
 	if item.Kind == ProactiveTask {
-		history, err := s.historyFor(ctx, item, 10000)
-		if err != nil {
-			return nil, err
-		}
 		if s.deps.CheckPolicy == nil {
 			return &schedule.TargetExecutionResult{ErrorCode: schedule.ErrCodeScopeDenied, ErrorMessage: "主动任务策略未接通"}, nil
 		}
-		reason, err := s.deps.CheckPolicy(ctx, item, history)
+		reason, err := s.deps.CheckPolicy(ctx, item)
 		if err != nil {
 			return nil, err
 		}

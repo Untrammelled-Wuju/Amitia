@@ -28,14 +28,17 @@ export const ACQUISITION_MODEL_NAMES = ['find_capability', 'acquire_capability']
 export const EXPECTED_TAGGED_FILES = 0
 export const EXPECTED_TEST_FILE_SKIPS = 24
 
-export const WIRING_POINTS = [
-  'acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{',
-  'acquisition.NewAgentCapabilityBridge(acquisitionService)',
-  'acquisition.RegisterAcquisitionTools(initCtx, toolRegistry)',
-  'toolFacade.SetAcquisitionBridge(acquisitionBridge)',
-  'NewCapabilityAcquisitionResumeHandler(acquisitionService)',
-  'acquisitionService.SetExecution(acquisition.NewExecutionPort(execService))'
-]
+// C01-02 容器装配拆分后，能力获取接线分散到三个装配阶段文件。
+export const WIRING_NEEDLE_FILES = {
+  'acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{': 'backend/internal/extension/kernel/container_build_acquisition.go',
+  'acquisition.NewAgentCapabilityBridge(acquisitionService)': 'backend/internal/extension/kernel/container_build_acquisition.go',
+  'acquisition.RegisterAcquisitionTools(initCtx, toolRegistry)': 'backend/internal/extension/kernel/container_build_acquisition.go',
+  'toolFacade.SetAcquisitionBridge(acquisitionBridge)': 'backend/internal/extension/kernel/container_build_wiring.go',
+  'NewCapabilityAcquisitionResumeHandler(acquisitionService)': 'backend/internal/extension/kernel/container_build_dispatchers.go',
+  'acquisitionService.SetExecution(acquisition.NewExecutionPort(execService))': 'backend/internal/extension/kernel/container_build_dispatchers.go'
+}
+
+export const WIRING_POINTS = Object.keys(WIRING_NEEDLE_FILES)
 
 export const TEST_ONLY_SYMBOLS = [
   'AssignArtifactIdentity',
@@ -98,9 +101,26 @@ export const SOURCE_GUARDS = [
     why: '能力获取的失败哨兵文案是逐字断言对象，不得包装或改写'
   },
   {
-    file: CONTAINER_FILE,
-    patterns: WIRING_POINTS,
-    why: '能力获取域必须由容器构造并接线，缺一条即该域只是已实现未接线的孤岛'
+    file: 'backend/internal/extension/kernel/container_build_acquisition.go',
+    patterns: [
+      'acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{',
+      'acquisition.NewAgentCapabilityBridge(acquisitionService)',
+      'acquisition.RegisterAcquisitionTools(initCtx, toolRegistry)'
+    ],
+    why: '能力获取域必须由容器构造并接线（acquisition 阶段），缺一条即该域只是已实现未接线的孤岛'
+  },
+  {
+    file: 'backend/internal/extension/kernel/container_build_wiring.go',
+    patterns: ['toolFacade.SetAcquisitionBridge(acquisitionBridge)'],
+    why: '工具面必须桥接能力获取服务，否则工具无法触达能力目录'
+  },
+  {
+    file: 'backend/internal/extension/kernel/container_build_dispatchers.go',
+    patterns: [
+      'NewCapabilityAcquisitionResumeHandler(acquisitionService)',
+      'acquisitionService.SetExecution(acquisition.NewExecutionPort(execService))'
+    ],
+    why: '能力获取的恢复处理与执行端口必须挂在调度器装配上'
   },
   {
     file: SPEC_FILE,
@@ -109,7 +129,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: INVENTORY_FILE,
-    patterns: ['"routes": 1199', '"routes": 468'],
+    patterns: ['"routes": 1180', '"routes": 468'],
     why: '路由级盘点必须存在且可对齐，能力获取面是否经 HTTP 路由暴露才有依据'
   }
 ]
@@ -126,7 +146,7 @@ export const ABSENT_GUARDS = [
     why: '策略引擎只做判定，不得落盘或起外部进程'
   },
   {
-    file: CONTAINER_FILE,
+    file: 'backend/internal/extension/kernel/container_build_acquisition.go',
     patterns: ['acquisition.NewAcquisitionServiceWithRegistry('],
     why: '容器必须走显式依赖注入构造，不得退回只带源注册表的简化构造'
   }
@@ -330,7 +350,10 @@ export function evaluate({ root }) {
   if (routeAudit.fromAnchors.length > 0) {
     problems.push(`能力获取入口出现 ${routeAudit.fromAnchors.length} 条 Host API 路由注册：${routeAudit.fromAnchors.map((item) => item.symbol).join(', ')}`)
   }
-  const wiring = WIRING_POINTS.map((needle) => ({ needle, present: readFileSync(resolve(root, CONTAINER_FILE), 'utf8').includes(needle) }))
+  const wiring = WIRING_POINTS.map((needle) => ({
+    needle,
+    present: readFileSync(resolve(root, WIRING_NEEDLE_FILES[needle]), 'utf8').includes(needle)
+  }))
   const wiringMissing = wiring.filter((item) => !item.present)
   if (wiringMissing.length > 0) problems.push(`能力获取域接线点缺失：${wiringMissing.map((item) => item.needle).join(' | ')}`)
   const network = scanNetworkSideEffects(root)
@@ -415,7 +438,7 @@ export function evaluate({ root }) {
       inventoryRoutes: inventory.totals.routes
     },
     entries: scan.entries,
-    sourceHash: sourceHash(root, [SERVICE_FILE, AGENT_FILE, WIRING_FILE, POLICY_FILE, ERRORS_FILE, CONTAINER_FILE, ROUTER_DISPATCH_FILE, SPEC_FILE, INVENTORY_FILE]),
+    sourceHash: sourceHash(root, [SERVICE_FILE, AGENT_FILE, WIRING_FILE, POLICY_FILE, ERRORS_FILE, CONTAINER_FILE, 'backend/internal/extension/kernel/container_build_acquisition.go', 'backend/internal/extension/kernel/container_build_wiring.go', 'backend/internal/extension/kernel/container_build_dispatchers.go', ROUTER_DISPATCH_FILE, SPEC_FILE, INVENTORY_FILE]),
     command: `node scripts/rsi/b19-s01-matrix.mjs && node --test scripts/rsi/__tests__/b19-s01-matrix.test.mjs（目录型锚点递归扫描，调用方扫描根 ${SCAN_ROOT}）`,
     checks,
     rows,

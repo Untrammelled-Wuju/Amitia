@@ -7,23 +7,24 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
-	"strings"
-	"time"
-	"unicode/utf8"
-
 	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/internal/chat"
+	_ "github.com/u-ai/backend/internal/chat/localmodel/mnn"
 	"github.com/u-ai/backend/internal/conversationstream"
+	"github.com/u-ai/backend/internal/desktoppet/readiness"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/extension/kernel"
 	"github.com/u-ai/backend/internal/interaction"
 	"github.com/u-ai/backend/internal/system"
 	"github.com/u-ai/backend/internal/workspace"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -112,7 +113,30 @@ func (r *kernelCharacterReader) ListCharacters(ctx context.Context, spaceID stri
 func characterCatalogItems(roles []coordination.Role) ([]json.RawMessage, error) {
 	items := make([]json.RawMessage, 0, len(roles))
 	for _, role := range roles {
-		raw, err := json.Marshal(map[string]any{"id": role.ID, "displayName": role.Name, "avatarRef": role.Avatar, "enabled": !role.Disabled})
+		initiative := 0.5
+		if len(role.Profile) > 0 {
+			var profile struct {
+				PersonalityConfig map[string]any `json:"personalityConfig"`
+			}
+			if json.Unmarshal(role.Profile, &profile) == nil {
+				switch value := profile.PersonalityConfig["initiative"].(type) {
+				case float64:
+					initiative = value
+				case int:
+					initiative = float64(value)
+				}
+			}
+		}
+		if initiative > 1 && initiative <= 100 {
+			initiative = initiative / 100
+		}
+		if initiative < 0 {
+			initiative = 0
+		}
+		if initiative > 1 {
+			initiative = 1
+		}
+		raw, err := json.Marshal(map[string]any{"id": role.ID, "displayName": role.Name, "avatarRef": role.Avatar, "enabled": !role.Disabled, "isDefault": role.IsDefault, "initiative": initiative})
 		if err != nil {
 			return nil, err
 		}
@@ -1897,4 +1921,13 @@ func (a *conversationCreatorAdapter) countConversationMessages(ctx context.Conte
 		return 0, err
 	}
 	return batch.Total, nil
+}
+
+func registerKernelRecoveryReadiness(svc *readiness.ReadinessService, recoveryErr error) error {
+	return svc.Register(readiness.NewComponentChecker("kernel_recovery", false, func() (readiness.SystemStatus, string) {
+		if recoveryErr != nil {
+			return readiness.StatusDegraded, recoveryErr.Error()
+		}
+		return readiness.StatusReady, "kernel recovery completed"
+	}))
 }

@@ -221,6 +221,3 @@ func ProactivePersonalityInstructionHeader() string {
 	return textlib.ProactivePersonalityInstructionHeader
 }
 
-func ProactivePersonalityHarassHeader() string {
-	return textlib.ProactivePersonalityHarassHeader
-}

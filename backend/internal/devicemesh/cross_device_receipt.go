@@ -26,7 +26,7 @@ type sqlDeviceIdentityKeys struct {
 
 func (s sqlDeviceIdentityKeys) DevicePublicKey(ctx context.Context, device string) (string, error) {
 	var key string
-	err := s.db.QueryRowContext(ctx, `SELECT public_key FROM kernel_device_pairing_approvals WHERE device_id=? AND state='approved' ORDER BY created_at DESC LIMIT 1`, device).Scan(&key)
+	err := s.db.QueryRowContext(ctx, `SELECT public_key FROM kernel_device_pairing_approvals WHERE device_id=? AND state IN ('approved','completed') ORDER BY created_at DESC LIMIT 1`, device).Scan(&key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("%w: device=%s 没有已批准的设备身份", ErrCrossDeviceIdentityUnavailable, device)
 	}

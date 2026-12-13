@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "/Users/untrammelled/Desktop/Project/U-AI/scripts/backend/internal/extension/kernel/capability/zz_e01_01_perf_test.go": "/Users/untrammelled/Desktop/Project/U-AI/scripts/scripts/rsi/e01-01-perf/e01_01_perf_test.go"
+  }
+}

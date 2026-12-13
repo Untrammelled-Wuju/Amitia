@@ -19,7 +19,7 @@ export const PROVIDER_HOST_FILE = 'mobile_app/lib/core/ui_runtime/ui_provider_ho
 
 export const PAGE_REGISTRY_FILE = 'mobile_app/lib/core/ui_runtime/ui_page_provider_registry.dart'
 
-export const EXPECTED_REGISTRATIONS = 107
+export const EXPECTED_REGISTRATIONS = 105
 
 export const SOURCE_GUARDS = [
   {

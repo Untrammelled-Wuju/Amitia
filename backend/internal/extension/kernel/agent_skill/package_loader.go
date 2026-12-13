@@ -391,7 +391,6 @@ func activationRule(frontmatter map[string]interface{}) ActivationRule {
 		rule.Keywords = append(rule.Keywords, item)
 	}
 	rule.Priority = intValue(raw["priority"])
-	rule.MaxPerRound = intValue(raw["maxPerRound"])
 	return rule
 }
 

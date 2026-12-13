@@ -247,7 +247,7 @@ func collectAttentionItems(ctx context.Context, services *AppServices, spaceID, 
 						items = append(items, attention.Item{
 							ID: "continuity:" + document.Thread.ID, Kind: "continuity", Decision: string(document.Thread.Status), Priority: 85, RequiresAction: true,
 							Title: firstNonEmptyText(document.Thread.Title, "持续事项需要处理"), Summary: summary, Reason: "持续事项当前处于" + string(document.Thread.Status),
-							SpaceID: spaceID, RoleID: document.Thread.CharacterID, ConversationID: ownedConversationReference(targetDevice, conversationID), ThreadID: document.Thread.ID, Route: "/continuity?threadId=" + document.Thread.ID,
+							SpaceID: spaceID, RoleID: document.Thread.CharacterID, ConversationID: ownedConversationReference(targetDevice, conversationID), ThreadID: document.Thread.ID, Route: "/continuity/" + document.Thread.ID,
 							CreatedAt: document.Thread.CreatedAt, Payload: map[string]any{"waits": document.Waits},
 						})
 					}

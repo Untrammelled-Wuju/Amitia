@@ -34,7 +34,7 @@ test('T06S01 源码守卫在真实仓库全部命中', () => {
 
 test('T06S01 已注册方法必然有权限映射', () => {
   const audit = mappingAudit(repoRoot)
-  assert.equal(audit.registered, 97)
+  assert.equal(audit.registered, 96)
   assert.deepEqual(audit.missing, [])
   assert.deepEqual(audit.empty, [...EXPECTED_EMPTY_MAPPINGS].sort())
   assert.equal(audit.mappingOnly.length, 13)

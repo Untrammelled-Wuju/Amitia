@@ -159,19 +159,3 @@ class ChatLogMessage {
     this.context,
   });
 }
-
-class ImportBatch {
-  final String id;
-  final String source;
-  final int messageCount;
-  final DateTime importTime;
-  final String status;
-
-  ImportBatch({
-    required this.id,
-    required this.source,
-    required this.messageCount,
-    required this.importTime,
-    this.status = '已完成',
-  });
-}

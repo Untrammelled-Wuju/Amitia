@@ -34,7 +34,6 @@ const _protectedRouteNamespaces = <String>{
   '/logs',
   '/my-space',
   '/channel-center',
-  AppRoutes.chatImport,
   AppRoutes.workshop,
   '/creative-workshop',
   AppRoutes.gameCenter,

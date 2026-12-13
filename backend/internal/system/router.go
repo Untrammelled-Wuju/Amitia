@@ -16,7 +16,6 @@ import (
 	"github.com/u-ai/backend/internal/interaction"
 	"github.com/u-ai/backend/internal/mindruntime"
 	"github.com/u-ai/backend/internal/runtimeorchestrator"
-	"github.com/u-ai/backend/internal/runtimeprofile"
 	"github.com/u-ai/backend/internal/system/dataportability"
 	"github.com/u-ai/backend/internal/temporal"
 	"github.com/u-ai/backend/pkg/app"
@@ -147,10 +146,6 @@ func RegisterSystemRouter(r *gin.RouterGroup, ctx *app.AppContext, svc Service, 
 	if config.AppCfg != nil && config.AppCfg.Security.Mode == "local_single_user" {
 		registerStorageStatusRoutes(r, handler)
 		registerDataPortabilityBackupRoutes(r, handler)
-	}
-
-	if runtimeprofile.CurrentProcessProfile() != runtimeprofile.ProfileCloudCore {
-		registerChatImportRoutes(r, handler)
 	}
 
 	r.GET("/usage/overview", usageAccess, handler.UsageOverview)

@@ -8,10 +8,12 @@ import {
   CARD_ID,
   EVIDENCE_ROWS,
   EXIT_MATRIX,
-  PSYCHE_COMPILER_FILE,
+  PERSONALITY_COMPILER_FILE,
+  RETIRED_PSYCHE_ROOT_FILES,
   SOURCE_GUARDS,
   crossCheckInventory,
   enrichUnmappedReasons,
+  retiredPsycheRootProblems,
   sameBasenameAudit,
   validateSource
 } from '../b11-s01-matrix.mjs'
@@ -29,8 +31,8 @@ test('B11S01 退出码等于失败面 MATRIX 登记值', () => {
 
 test('B11S01 证据行与守卫数量固定', () => {
   assert.equal(EVIDENCE_ROWS.length, 8)
-  assert.equal(SOURCE_GUARDS.length, 9)
-  assert.equal(ABSENT_GUARDS.length, 3)
+  assert.equal(SOURCE_GUARDS.length, 8)
+  assert.equal(ABSENT_GUARDS.length, 2)
 })
 
 test('B11S01 源码守卫在真实仓库全部命中', () => {
@@ -59,7 +61,9 @@ test('B11S01 空目录审计与入口扫描非空且 UNMAPPED 逐条给原因', 
   const scan = scanEntries(repoRoot, card.anchors)
   const coverage = coverageOf(scan)
   const reasons = enrichUnmappedReasons(repoRoot, scan, coverage)
-  assert.ok(coverage.entries >= 180)
+  // R11-15 删除 internal/psyche 顶层根包后，本锚点扫描的入口数由 ~183 降至 133（能力迁至 plugins-code/psyche）；
+  // 阈值按迁移后真实供给重锚，新增关系/评估入口须显式复核。
+  assert.ok(coverage.entries >= 130)
   assert.ok(scan.scannedFiles.includes(resolve(repoRoot, 'backend/internal/interaction/runtime_appraisal.go')))
   assert.equal(reasons.length, coverage.unmapped)
   for (const reason of reasons) assert.ok(reason.length > 0)
@@ -69,8 +73,10 @@ test('B11S01 空目录审计与入口扫描非空且 UNMAPPED 逐条给原因', 
 test('B11S01 同名基名审计与重复扫描稳定', () => {
   const audit = sameBasenameAudit(repoRoot)
   assert.deepEqual(audit.problems, [])
-  assert.ok(audit.compilerCount >= 2)
-  assert.ok(audit.rows[0].includes(PSYCHE_COMPILER_FILE))
+  assert.ok(audit.compilerCount >= 1)
+  assert.ok(audit.rows[0].includes(PERSONALITY_COMPILER_FILE))
+  assert.deepEqual(retiredPsycheRootProblems(repoRoot), [])
+  for (const file of RETIRED_PSYCHE_ROOT_FILES) assert.equal(existsSync(resolve(repoRoot, file)), false)
   const first = scanEntries(repoRoot, card.anchors)
   const second = scanEntries(repoRoot, [...card.anchors].reverse())
   assert.equal(JSON.stringify(first.entries), JSON.stringify(second.entries))

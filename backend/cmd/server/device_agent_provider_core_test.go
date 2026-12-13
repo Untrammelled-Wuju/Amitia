@@ -1,9 +1,9 @@
 package main
 
 import (
+	"github.com/u-ai/backend/internal/devicemesh/agent"
 	"testing"
 
-	"github.com/u-ai/backend/internal/devicemesh/agent"
 	"github.com/u-ai/backend/internal/runtimeprofile"
 )
 

@@ -71,7 +71,28 @@ abstract class RsiStatusService {
   Future<Map<String, dynamic>> reflect({String utterance = ''});
 }
 
-class HttpRsiStatusService implements RsiStatusService {
+abstract class RsiBudgetService {
+  Future<Map<String, dynamic>> fetchBudget();
+
+  Future<Map<String, dynamic>> updateGlobalBudgetLimit(int limit);
+}
+
+abstract class RsiHistoryService {
+  Future<RsiHistoryPage> fetchHistory({
+    required String kind,
+    int limit = 40,
+    int offset = 0,
+  });
+
+  Future<Map<String, dynamic>> rollbackTarget({
+    required String targetId,
+    String reason = '',
+    int? expectedRevision,
+  });
+}
+
+class HttpRsiStatusService
+    implements RsiStatusService, RsiBudgetService, RsiHistoryService {
   HttpRsiStatusService(this._api);
 
   final BackendServiceApi _api;
@@ -146,6 +167,60 @@ class HttpRsiStatusService implements RsiStatusService {
       data: <String, dynamic>{
         if (utterance.trim().isNotEmpty) 'utterance': utterance.trim(),
       },
+    );
+    return Map<String, dynamic>.from(response ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchBudget() async {
+    final response = await _api.get<Map<String, dynamic>>('/api/rsi/budget');
+    return Map<String, dynamic>.from(response ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateGlobalBudgetLimit(int limit) async {
+    final response = await _api.put<Map<String, dynamic>>(
+      '/api/rsi/budget',
+      data: <String, dynamic>{'limit': limit},
+    );
+    return Map<String, dynamic>.from(response ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<RsiHistoryPage> fetchHistory({
+    required String kind,
+    int limit = 40,
+    int offset = 0,
+  }) async {
+    final response = await _api.get<Map<String, dynamic>>(
+      '/api/rsi/history',
+      queryParameters: <String, dynamic>{
+        'kind': kind,
+        'limit': limit,
+        'offset': offset,
+      },
+    );
+    return RsiHistoryPage.fromJson(response ?? <String, dynamic>{});
+  }
+
+  @override
+  Future<Map<String, dynamic>> rollbackTarget({
+    required String targetId,
+    String reason = '',
+    int? expectedRevision,
+  }) async {
+    final data = <String, dynamic>{'targetId': targetId};
+    final trimmedReason = reason.trim();
+    if (trimmedReason.isNotEmpty) {
+      data['reason'] = trimmedReason;
+    }
+    final revision = expectedRevision;
+    if (revision != null) {
+      data['expectedRevision'] = revision;
+    }
+    final response = await _api.post<Map<String, dynamic>>(
+      '/api/rsi/rollback',
+      data: data,
     );
     return Map<String, dynamic>.from(response ?? <String, dynamic>{});
   }

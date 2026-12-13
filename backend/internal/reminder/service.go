@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -30,7 +32,7 @@ type Dependencies struct {
 	Authorize     func(context.Context, Caller, *Reminder) (json.RawMessage, error)
 	Deliver       func(context.Context, *Reminder, string) (DeliveryResult, error)
 	PluginActive  func(context.Context, string, string) error
-	CheckPolicy   func(context.Context, *Reminder, []TriggerHistory) (string, error)
+	CheckPolicy   func(context.Context, *Reminder) (string, error)
 	Settings      SettingStore
 	ResolveTarget func(context.Context, TargetResult) (TargetResult, error)
 	Channels      func(context.Context, Caller) ([]string, error)
@@ -205,12 +207,32 @@ func requestHash(caller Caller, request CreateReminderRequest) (string, error) {
 	return hex.EncodeToString(hash[:]), nil
 }
 
+func systemTimezoneName() string {
+	if value := strings.TrimSpace(os.Getenv("TZ")); value != "" {
+		if _, err := time.LoadLocation(value); err == nil {
+			return value
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks("/etc/localtime"); err == nil {
+		const marker = "/zoneinfo/"
+		if index := strings.Index(resolved, marker); index >= 0 {
+			name := strings.TrimPrefix(resolved[index+len(marker):], "/")
+			if name != "" {
+				if _, err := time.LoadLocation(name); err == nil {
+					return name
+				}
+			}
+		}
+	}
+	return "Local"
+}
+
 func normalizeCreateRequest(request CreateReminderRequest) CreateReminderRequest {
 	if request.Kind == "" {
 		request.Kind = UserReminder
 	}
 	if request.Timezone == "" {
-		request.Timezone = "Asia/Shanghai"
+		request.Timezone = systemTimezoneName()
 	}
 	return request
 }
@@ -341,9 +363,6 @@ func (s *Service) build(ctx context.Context, caller Caller, request CreateRemind
 	if len(request.Content) > 128<<10 {
 		return nil, nil, fmt.Errorf("任务内容过长（最多 %d 字符，实际 %d 字符）", 128<<10, len(request.Content))
 	}
-	if strings.TrimSpace(request.CharacterID) == "" {
-		return nil, nil, errors.New("所属角色不能为空")
-	}
 	if request.Kind == "" {
 		request.Kind = UserReminder
 	}
@@ -351,7 +370,7 @@ func (s *Service) build(ctx context.Context, caller Caller, request CreateRemind
 		return nil, nil, errors.New("任务类型无效")
 	}
 	if request.Timezone == "" {
-		request.Timezone = "Asia/Shanghai"
+		request.Timezone = systemTimezoneName()
 	}
 	loc, err := time.LoadLocation(request.Timezone)
 	if err != nil {
@@ -417,20 +436,6 @@ func (s *Service) build(ctx context.Context, caller Caller, request CreateRemind
 	}
 	if item.Kind == ProactiveTask && item.Policy == nil {
 		return nil, nil, errors.New("主动任务必须提供执行策略")
-	}
-	if item.Policy != nil {
-		policy := item.Policy
-		if policy.ActiveLevel < 0 || policy.ActiveLevel > 100 || policy.MinInterval < 0 || policy.MinInterval > 525600 || policy.MaxPerDay < 0 || policy.MaxPerDay > 100000 || policy.MaxDailyCalls < 0 || policy.MaxDailyCalls > 100000 || policy.RuleMaxPerDay < 0 || policy.RuleMaxPerDay > 100000 || policy.UnrepliedSlowdownAfter < 0 || policy.UnrepliedSlowdownAfter > 100000 || policy.UnrepliedCooldownMultiplier < 0 || policy.UnrepliedCooldownMultiplier > 100 {
-			return nil, nil, errors.New("主动任务频率策略超出允许范围")
-		}
-		for _, value := range []string{policy.QuietStart, policy.QuietEnd, policy.RuleQuietStart, policy.RuleQuietEnd} {
-			if value == "" {
-				continue
-			}
-			if _, err := time.Parse("15:04", value); err != nil {
-				return nil, nil, errors.New("安静时段须使用 HH:mm 格式")
-			}
-		}
 	}
 	if caller.PluginID != "" && s.deps.PluginActive != nil {
 		if err := s.deps.PluginActive(ctx, caller.PluginID, caller.ModuleID); err != nil {

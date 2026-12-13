@@ -50,14 +50,6 @@ export const ERR = {
   AGENT_SAFETY_BLOCKED: 60004,
   AGENT_CHANNEL_UNSUPPORTED: 60005,
   AGENT_EMPTY_MESSAGE: 60006,
-  IMPORT_ERROR: 70000,
-  IMPORT_PARSE_FAILED: 70001,
-  IMPORT_BATCH_NOT_FOUND: 70002,
-  IMPORT_FILE_TOO_LARGE: 70003,
-  IMPORT_FORMAT_UNSUPPORTED: 70004,
-  IMPORT_SENSITIVE_CONTENT: 70005,
-  IMPORT_MEMORY_FAILED: 70006,
-  IMPORT_SUMMARY_FAILED: 70007,
   STORAGE_ERROR: 80000,
   BACKUP_FAILED: 80001,
   BACKUP_NOT_FOUND: 80002,
@@ -88,7 +80,6 @@ export interface Message {
   sequence?: number;
   tokens?: number;
   source: string;
-  importedItemId?: string | null;
   replyToMessageId?: string;
   replyToRole?: string;
   replyToExcerpt?: string;
@@ -103,7 +94,6 @@ export interface Conversation {
   channel: string;
   source: string;
   peerId: string;
-  importBatchId?: string | null;
   messageCount: number;
   createdAt: string;
   updatedAt: string;
@@ -171,14 +161,6 @@ export interface Character {
   voicePitch?: number;
   voiceVolume?: number;
   customVoiceId?: string;
-}
-
-// Import
-export interface ImportResult {
-  batchId: string;
-  conversationId: string;
-  messageCount: number;
-  title: string;
 }
 
 // Memory

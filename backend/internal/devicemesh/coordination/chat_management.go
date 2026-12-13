@@ -23,7 +23,6 @@ type ChatManagementRequest struct {
 	Limit                int                     `json:"limit,omitempty"`
 	RequestID            string                  `json:"requestId,omitempty"`
 	Operation            string                  `json:"operation"`
-	ImportBatchID        string                  `json:"importBatchId,omitempty"`
 	ConversationID       string                  `json:"conversationId,omitempty"`
 	ConversationIDs      []string                `json:"conversationIds,omitempty"`
 	BeforeConversationID string                  `json:"beforeConversationId,omitempty"`

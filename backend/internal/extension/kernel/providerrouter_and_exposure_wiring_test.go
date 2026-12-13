@@ -129,6 +129,9 @@ func TestKernelProviderRouterDurableReceiptsAndTrust(t *testing.T) {
 		Invoker:  invoker,
 		Receipts: receipts,
 		Trust:    trust,
+		TrustedReceiptQuery: providerrouter.TrustedReceiptQuery(func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) {
+			return providerrouter.ReceiptVerdictApplied, nil, nil
+		}),
 	})
 	if err != nil {
 		t.Fatalf("new router: %v", err)
@@ -147,7 +150,6 @@ func TestKernelProviderRouterDurableReceiptsAndTrust(t *testing.T) {
 		ScopeKey:       first.Receipt.ScopeKey,
 		IdempotencyKey: first.Receipt.IdempotencyKey,
 		Attempt:        first.Receipt.Attempt,
-		Evidence:       json.RawMessage(`{"verified":true}`),
 	}); err != nil {
 		t.Fatalf("verify receipt failed: %v", err)
 	}
@@ -173,6 +175,9 @@ func TestKernelProviderRouterDurableReceiptsAndTrust(t *testing.T) {
 		Invoker:  invoker,
 		Receipts: reopenedReceipts,
 		Trust:    trust,
+		TrustedReceiptQuery: providerrouter.TrustedReceiptQuery(func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) {
+			return providerrouter.ReceiptVerdictApplied, nil, nil
+		}),
 	})
 	if err != nil {
 		t.Fatalf("new reopened router: %v", err)

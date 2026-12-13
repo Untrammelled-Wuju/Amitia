@@ -87,8 +87,11 @@ type RouterConfig struct {
 	// 方法级只读字段，因此不允许调用方仅凭 DispatchRequest.ReadOnly 自行声明；
 	// ReadOnlyOf 为 nil 时一律 fail-closed，按有副作用处理。
 	ReadOnlyOf func(ctx context.Context, serviceID string) bool
-	NewTraceID func() string
-	Now        func() time.Time
+	// TrustedReceiptQuery 是可信装配注入的回执核实接口，用于对未知回执做三态
+	// 对账。未提供时 Reconcile/Verify 一律 fail-closed，绝不凭调用方证据放行。
+	TrustedReceiptQuery TrustedReceiptQuery
+	NewTraceID          func() string
+	Now                 func() time.Time
 }
 
 type RouterCacheStats struct {
@@ -118,6 +121,7 @@ type Router struct {
 	hostHealth    func(providerID string, module plugincontract.ModuleRef) bool
 	preferredFn   func(ctx context.Context, serviceID, scopeKey string) string
 	readOnlyOf    func(ctx context.Context, serviceID string) bool
+	trustedQuery  TrustedReceiptQuery
 	generation    atomic.Uint64
 	cacheMu       sync.RWMutex
 	cachedGraph   *routerGraphSnapshot
@@ -145,6 +149,7 @@ func NewRouter(cfg RouterConfig) (*Router, error) {
 		hostHealth:    cfg.HostHealth,
 		preferredFn:   cfg.PreferredProviderFn,
 		readOnlyOf:    cfg.ReadOnlyOf,
+		trustedQuery:  cfg.TrustedReceiptQuery,
 		newTraceID:    cfg.NewTraceID,
 		now:           cfg.Now,
 	}
@@ -383,7 +388,6 @@ type VerifyRequest struct {
 	ScopeKey       string
 	IdempotencyKey string
 	Attempt        int
-	Evidence       json.RawMessage
 }
 
 func (r *Router) Verify(ctx context.Context, req VerifyRequest) (Receipt, error) {
@@ -393,10 +397,22 @@ func (r *Router) Verify(ctx context.Context, req VerifyRequest) (Receipt, error)
 	if err := ctxErr(ctx); err != nil {
 		return Receipt{}, err
 	}
-	if len(req.Evidence) == 0 {
-		return Receipt{}, fmt.Errorf("%w: 核验证据不能为空", ErrReceiptInvalid)
+	result, err := r.Reconcile(ctx, ReconcileRequest{
+		ScopeKey:       req.ScopeKey,
+		IdempotencyKey: req.IdempotencyKey,
+		Attempt:        req.Attempt,
+	})
+	if err != nil {
+		return Receipt{}, err
 	}
-	return r.receipts.Advance(ctx, req.ScopeKey, req.IdempotencyKey, req.Attempt, ReceiptVerified, nil, contract.CloneRaw(req.Evidence))
+	if result.Verdict != ReceiptVerdictApplied {
+		return Receipt{}, &DispatchError{
+			Reason:    ReasonUnknown,
+			ServiceID: result.Receipt.ServiceID,
+			Cause:     fmt.Errorf("核验只接受已生效结论，实际 verdict=%q", result.Verdict),
+		}
+	}
+	return result.Receipt, nil
 }
 
 func (r *Router) Receipt(ctx context.Context, scopeKey, idempotencyKey string, attempt int) (Receipt, bool, error) {
@@ -621,6 +637,11 @@ func (r *Router) guardReplay(ctx context.Context, req DispatchRequest, serviceID
 			Trace:      traceWithProvider(trace, latest.ProviderID),
 			Receipt:    latest.Clone(),
 		}, true, nil
+	}
+	if latest.State == ReceiptReceipted {
+		if verdict, ok := decodeReceiptVerdictEvidence(latest.Receipt); ok && verdict == ReceiptVerdictNotApplied {
+			return DispatchResult{Trace: trace}, false, nil
+		}
 	}
 	return DispatchResult{Trace: trace}, false, &DispatchError{
 		Reason:     ReasonUnknown,

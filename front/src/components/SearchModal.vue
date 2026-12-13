@@ -63,7 +63,6 @@ import {
   ChatDotSquare,
   Clock,
   Setting,
-  Upload,
   DataAnalysis,
   Histogram,
   Collection,
@@ -118,7 +117,6 @@ const pageItems = [
   { label: "聊天记录", desc: "历史对话", to: "/logs", icon: ChatDotRound },
   { label: "系统运行日志", desc: "Core 运行日志文件", to: "/settings/system-logs", icon: Document },
   { label: "Prompt Trace", desc: "提示词调用追踪", to: "/settings/prompt-trace", icon: Operation },
-  { label: "导入记录", desc: "导入批次", to: "/import", icon: Upload },
   { label: "设置", desc: "系统配置", to: "/settings", icon: Setting },
 ];
 

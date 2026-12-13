@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "approvedBy": "artifacts/rsi/m01-s06-frontend-route-approval.json",
-  "approvedAt": "2026-12-12T08:41:58.160Z",
-  "digest": "921b824689c96ebed6877733b9dea7abc55b008b9898bb430407e9467330c5d5",
-  "routeCount": 99,
+  "approvedBy": "artifacts/rsi/m01-s06-frontend-route-approval-psyche-20261213.json",
+  "approvedAt": "2026-12-13T07:18:35.575Z",
+  "digest": "2006330c0f557476209a645acb4306a55a5218ecf23dbba7bc9626d4be590ec9",
+  "routeCount": 98,
   "routes": [
     {
       "path": "/:pathMatch(.*)*",
@@ -54,8 +54,16 @@
       "requiresAuth": true
     },
     {
-      "path": "/character/:id/:tab(life-rules|voice|psyche)",
+      "path": "/character/:id/:tab(life-rules|voice)",
       "name": "characterTab",
+      "component": "@/views/character/CharacterView.vue",
+      "redirect": null,
+      "runtimeCapability": null,
+      "requiresAuth": true
+    },
+    {
+      "path": "/character/:id/extension/:extensionTab",
+      "name": "characterExtensionTab",
       "component": "@/views/character/CharacterView.vue",
       "redirect": null,
       "runtimeCapability": null,
@@ -100,14 +108,6 @@
       "redirect": null,
       "runtimeCapability": null,
       "requiresAuth": true
-    },
-    {
-      "path": "/chat-import",
-      "name": null,
-      "component": null,
-      "redirect": "/import",
-      "runtimeCapability": null,
-      "requiresAuth": false
     },
     {
       "path": "/chat",
@@ -217,14 +217,6 @@
       "path": "/graph",
       "name": "graph",
       "component": "@/views/graph/GraphView.vue",
-      "redirect": null,
-      "runtimeCapability": null,
-      "requiresAuth": true
-    },
-    {
-      "path": "/import",
-      "name": "chatImport",
-      "component": "@/views/chat-import/ChatImportView.vue",
       "redirect": null,
       "runtimeCapability": null,
       "requiresAuth": true

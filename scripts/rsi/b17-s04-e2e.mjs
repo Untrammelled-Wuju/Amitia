@@ -190,6 +190,7 @@ func b17Router(t *testing.T, providers []plugincontract.ServiceDescriptor, invok
 		Invoker:    invoker,
 		Receipts:   receipts,
 		Trust:      providerrouter.TrustFunc(b17Trust),
+		TrustedReceiptQuery: func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) { return providerrouter.ReceiptVerdictApplied, nil, nil },
 		NewTraceID: func() string { return "trace-b17" },
 		Now:        func() time.Time { return time.Unix(1764547200, 0).UTC() },
 	})
@@ -227,7 +228,6 @@ func TestB17RouterProbe(t *testing.T) {
 		ScopeKey:       dispatched.Receipt.ScopeKey,
 		IdempotencyKey: dispatched.Receipt.IdempotencyKey,
 		Attempt:        dispatched.Receipt.Attempt,
-		Evidence:       json.RawMessage("{\\"activated\\":true}"),
 	})
 	if err != nil {
 		t.Fatalf("b17-s04 error=verify 原因=%v", err)

@@ -77,7 +77,6 @@ export const appSections: AppSectionDefinition[] = [
 
 const settingsSectionRoutes = new Set([
   "/storage",
-  "/import",
   "/runtime-debug",
   "/decision-viz",
   "/long-running",

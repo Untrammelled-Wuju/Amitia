@@ -224,7 +224,7 @@ func TestRSISkillEffectivenessFailureRestoresPreviousVersion(t *testing.T) {
 	targetID := candV2.TargetID
 
 	f.orch.mu.Lock()
-	state, err := f.orch.installVerifiedSkillLocked(ctx, candV2, f.spaceID)
+	state, err := f.orch.installVerifiedSkillLocked(ctx, candV2, f.spaceID, nil)
 	if err != nil {
 		f.orch.mu.Unlock()
 		t.Fatal(err)
@@ -355,11 +355,8 @@ func TestRSIPromotedSkillRepeatedPromotionDoesNotDuplicateInstall(t *testing.T) 
 	f.orch.mu.Lock()
 	repeatErr := f.orch.applyPromotedBindingLocked(ctx, cand, cand.TargetID, &rec)
 	f.orch.mu.Unlock()
-	if repeatErr == nil {
-		t.Fatal("repeated promotion must not report success")
-	}
-	if !strings.Contains(repeatErr.Error(), "already has promoted binding") {
-		t.Fatalf("repeated promotion error=%v", repeatErr)
+	if repeatErr != nil {
+		t.Fatalf("repeated promotion must be an idempotent no-op: %v", repeatErr)
 	}
 	_, totalAfter, err := service.Installed(ctx, f.spaceID, "", "", "", "", 1, 20)
 	if err != nil {

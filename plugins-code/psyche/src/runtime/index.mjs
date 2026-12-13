@@ -9,8 +9,30 @@ const date = at => new Date(at).toLocaleString('zh-CN', { hour12: false })
 const needNames = { connection: '连接', reassurance: '安心', autonomy: '自主', clarity: '清晰', novelty: '新鲜', expression: '表达', rest: '休息' }
 const relations = { trust: '信任', familiarity: '熟悉', security: '安全感', tension: '张力', repairConfidence: '修复信心', boundary: '边界' }
 
+function coreClock(value) {
+  const raw = typeof value === 'string' ? value : ''
+  const instant = value instanceof Date ? value : new Date(raw || Date.now())
+  if (Number.isNaN(instant.getTime())) return null
+  const match = raw.match(/([+-])(\d{2}):?(\d{2})$/)
+  let offsetMinutes = -instant.getTimezoneOffset()
+  if (match) offsetMinutes = (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]))
+  const local = new Date(instant.getTime() + offsetMinutes * 60000)
+  return {
+    instant,
+    offsetMinutes,
+    year: local.getUTCFullYear(),
+    month: local.getUTCMonth() + 1,
+    day: local.getUTCDate(),
+    hour: local.getUTCHours(),
+    minute: local.getUTCMinutes(),
+    weekday: local.getUTCDay(),
+    dateKey: `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, '0')}-${String(local.getUTCDate()).padStart(2, '0')}`,
+  }
+}
+
 function advance(state, appraisal, at) {
-  const hour = new Date(at).getUTCHours()
+  const clock = coreClock(at)
+  const hour = clock ? clock.hour : new Date(at).getHours()
   const cost = .03 * (hour >= 22 || hour < 6 ? 1.5 : hour >= 14 && hour < 16 ? 1.2 : 1) * (1 + state.stress * 1.5)
   const delta = appraisal?.psycheDelta ?? 0
   const pressure = Math.max(0, (appraisal?.severity ?? 0) - .6)

@@ -222,6 +222,7 @@ func b31Router(t *testing.T, providers []plugincontract.ServiceDescriptor, invok
 		Invoker:    invoker,
 		Receipts:   receipts,
 		Trust:      providerrouter.TrustFunc(b31Trust),
+		TrustedReceiptQuery: func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) { return providerrouter.ReceiptVerdictApplied, nil, nil },
 		NewTraceID: func() string { return "trace-b31" },
 		Now:        func() time.Time { return time.Unix(1764547200, 0).UTC() },
 	})
@@ -261,7 +262,6 @@ func TestB31RouterProbe(t *testing.T) {
 		ScopeKey:       dispatched.Receipt.ScopeKey,
 		IdempotencyKey: dispatched.Receipt.IdempotencyKey,
 		Attempt:        dispatched.Receipt.Attempt,
-		Evidence:       json.RawMessage("{\\"checked\\":true}"),
 	})
 	if err != nil {
 		t.Fatalf("b31-s04 error=verify 原因=%v", err)

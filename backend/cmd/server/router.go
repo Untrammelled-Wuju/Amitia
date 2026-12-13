@@ -233,13 +233,6 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 		}
 	}
 	spaceID := spaceStore.SpaceID()
-	if services.KernelContainer != nil && services.KernelContainer.ChatImport != nil {
-		services.KernelContainer.ChatImport.SetProvider(chatImportHostAdapter{
-			handler:  systemHandler,
-			services: services,
-			coreID:   spaceID,
-		})
-	}
 	if services.KernelContainer != nil && services.KernelContainer.Storage != nil {
 		services.KernelContainer.Storage.SetProvider(storageHostAdapter{
 			service:  systemSvc,

@@ -223,17 +223,6 @@ void main() {
       expect(deviceLocalApi.calls.last.headers?['Idempotency-Key'], isNotNull);
     });
 
-    test('chat import staging routes to device agent', () async {
-      await proxy.post(
-        '/api/imports/confirm',
-        data: <String, dynamic>{'characterId': 'role'},
-      );
-      expect(deviceLocalApi.calls.length, 1);
-      expect(businessApi.calls.length, 0);
-      expect(deviceLocalApi.calls.first.path, '/api/imports/confirm');
-      expect(deviceLocalApi.calls.first.headers?['Idempotency-Key'], isNotNull);
-    });
-
     test(
       'data portability migration routes to active data authority',
       () async {

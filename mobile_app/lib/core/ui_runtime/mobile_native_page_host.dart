@@ -34,7 +34,6 @@ import '../../features/extensions/presentation/pages/agent_skills_page.dart';
 import '../../features/workshop/presentation/pages/workflow_editor_page.dart';
 import '../../features/workshop/presentation/pages/workflow_list_page.dart';
 import '../../features/chat_logs/presentation/pages/chat_logs_page.dart';
-import '../../features/chat_import/presentation/pages/chat_import_page.dart';
 import '../../features/developer/presentation/pages/developer_home_page.dart';
 import '../../features/developer/presentation/pages/kernel_home_page.dart';
 import '../../features/developer/presentation/pages/wasm_page.dart';
@@ -183,9 +182,6 @@ class MobileNativePageHost extends StatelessWidget {
     }
     if (path == '/chat-logs') {
       return const ChatLogsPage();
-    }
-    if (path == '/chat-import') {
-      return const ChatImportPage();
     }
     if (path == '/developer') {
       return const DeveloperHomePage();

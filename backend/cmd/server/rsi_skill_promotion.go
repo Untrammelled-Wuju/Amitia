@@ -17,9 +17,66 @@ import (
 
 const rsiSkillBindingHistoryLimit = 20
 
-// promoteVerifiedSkillLocked 把已验证工作区中的 Skill 产物经现有安装事务
-// （PreviewPackage → ConfirmPackagePreview → ExecutePackageInstall → Enable）
-// 安装为现有 Agent Skill 扩展，并核对安装仓库与动态目录，而不是只核对摘要。
+func agentSkillInstalledContains(ctx context.Context, service *extensionkernel.AgentSkillRuntime, spaceID, extensionID string) (bool, error) {
+	if service == nil {
+		return false, errors.New("rsi: agent skill runtime unavailable")
+	}
+	for page := 1; ; page++ {
+		items, total, err := service.Installed(ctx, spaceID, "", "", "", "", page, 100)
+		if err != nil {
+			return false, err
+		}
+		for _, item := range items {
+			if item.ExtensionID == extensionID {
+				return true, nil
+			}
+		}
+		if len(items) == 0 || page*100 >= total {
+			return false, nil
+		}
+	}
+}
+
+func (o *rsiOrchestrator) promotedSkillBindingLive(binding RSISkillBindingState, spaceID string) (bool, error) {
+	if o.kernelContainer == nil || o.kernelContainer.InstallationRepository == nil || o.kernelContainer.AgentSkillRuntime == nil {
+		return false, errors.New("rsi: installation repository or agent skill runtime unavailable")
+	}
+	extensionID := strings.TrimSpace(binding.ExtensionID)
+	installation, err := o.kernelContainer.InstallationRepository.GetInstallation(context.Background(), domain.ExtensionID(extensionID))
+	if err != nil {
+		return false, err
+	}
+	if installation.InstallationState != domain.InstallationStateInstalled || installation.EnablementState != domain.EnablementEnabled {
+		return false, fmt.Errorf("rsi: promoted skill %s installation state=%s enablement=%s", extensionID, installation.InstallationState, installation.EnablementState)
+	}
+	definition, err := o.kernelContainer.AgentSkillRuntime.GetInstalled(context.Background(), spaceID, extensionID)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(definition.ExtensionID) != extensionID {
+		return false, fmt.Errorf("rsi: promoted skill identity drift binding=%s installed=%s", extensionID, definition.ExtensionID)
+	}
+	expectedVersion := strings.TrimSpace(binding.PackageVersion)
+	if expectedVersion == "" {
+		expectedVersion = strings.TrimSpace(binding.Version)
+	}
+	if expectedVersion != "" && definition.Version != expectedVersion {
+		return false, fmt.Errorf("rsi: promoted skill version=%s does not match binding version=%s", definition.Version, expectedVersion)
+	}
+	discovered, listErr := agentSkillInstalledContains(context.Background(), o.kernelContainer.AgentSkillRuntime, spaceID, extensionID)
+	if listErr != nil {
+		return false, listErr
+	}
+	if !discovered {
+		return false, fmt.Errorf("rsi: promoted skill %s is not present in the dynamic directory", extensionID)
+	}
+	return true, nil
+}
+
+// promoteVerifiedSkillLocked 把已验证工作区中的 Skill 产物经现有安装/更新事务
+// 落地为 Agent Skill 扩展：首次晋升走 InstallWorkspaceSkill，已有真实绑定时走
+// ExecutePackageUpdate 连续升版；两种路径都核对 InstallationRepository 与
+// AgentSkillRuntime，失败时恢复上一个稳定版本或卸载本次安装。
 func (o *rsiOrchestrator) promoteVerifiedSkillLocked(ctx context.Context, cand interaction.EvolutionCandidate, targetID string, rec *RSICycleRecord) error {
 	if o == nil {
 		return errors.New("rsi: orchestrator unavailable")
@@ -35,10 +92,23 @@ func (o *rsiOrchestrator) promoteVerifiedSkillLocked(ctx context.Context, cand i
 		return errors.New("rsi: evolution workspace unavailable for skill promotion")
 	}
 	prev, hasPrev := o.skillActiveBindings[targetID]
-	if hasPrev && strings.TrimSpace(prev.ExtensionID) != "" {
-		return fmt.Errorf("rsi: skill target %s already has promoted binding %s; version update path is not connected", targetID, prev.ExtensionID)
+	if hasPrev && strings.EqualFold(strings.TrimSpace(prev.CandidateID), strings.TrimSpace(cand.ID)) &&
+		strings.TrimSpace(prev.ExtensionID) != "" &&
+		(strings.TrimSpace(prev.SnapshotHash) == "" || strings.TrimSpace(prev.SnapshotHash) == strings.TrimSpace(cand.SnapshotHash)) {
+		if live, _ := o.promotedSkillBindingLive(prev, spaceID); live {
+			if rec != nil {
+				rec.SkillBound = true
+				rec.SkillVersion = prev.Version
+			}
+			return nil
+		}
 	}
-	state, err := o.installVerifiedSkillLocked(ctx, cand, spaceID)
+	var upgrade *RSISkillBindingState
+	if hasPrev && strings.TrimSpace(prev.ExtensionID) != "" {
+		copied := prev
+		upgrade = &copied
+	}
+	state, err := o.installVerifiedSkillLocked(ctx, cand, spaceID, upgrade)
 	if err != nil {
 		return err
 	}
@@ -65,83 +135,164 @@ func (o *rsiOrchestrator) promoteVerifiedSkillLocked(ctx context.Context, cand i
 	return nil
 }
 
-// installVerifiedSkillLocked 物化候选产物、调用既有 ScopedSkillInstallPort，
-// 随后核对 InstallationRepository 状态与 AgentSkillRuntime 可发现性；任一核对
-// 失败都会补偿卸载本次刚安装的扩展，避免留下不可用绑定。
-func (o *rsiOrchestrator) installVerifiedSkillLocked(ctx context.Context, cand interaction.EvolutionCandidate, spaceID string) (RSISkillBindingState, error) {
+// installVerifiedSkillLocked 物化候选产物并经既有 Skill 安装事务落地，随后核对
+// InstallationRepository 状态与 AgentSkillRuntime 可发现性。upgrade 非空表示
+// 目标是同一 Skill 的连续升版，必须复用 ExecutePackageUpdate，不得另起新扩展。
+func (o *rsiOrchestrator) installVerifiedSkillLocked(ctx context.Context, cand interaction.EvolutionCandidate, spaceID string, upgrade *RSISkillBindingState) (state RSISkillBindingState, err error) {
 	if o.kernelContainer == nil || o.kernelContainer.AcquisitionSkillPort == nil {
 		return RSISkillBindingState{}, errors.New("rsi: agent skill installer unavailable")
 	}
+	files, parsed, err := o.promotedSkillArtifact(cand)
+	if err != nil {
+		return RSISkillBindingState{}, err
+	}
+	extensionID := ""
+	updated := false
+	var userLocks map[string]bool
+	locksLoaded := false
+	defer func() {
+		if !locksLoaded {
+			return
+		}
+		restoreExtensionID := extensionID
+		if restoreExtensionID == "" && upgrade != nil {
+			restoreExtensionID = upgrade.ExtensionID
+		}
+		restoreErr := o.restoreSkillUserLocks(context.Background(), spaceID, restoreExtensionID, userLocks)
+		if restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("rsi: restore promoted skill user lock for %s: %w", restoreExtensionID, restoreErr))
+		}
+	}()
+	if upgrade != nil && strings.TrimSpace(upgrade.ExtensionID) != "" {
+		installation, installErr := o.kernelContainer.InstallationRepository.GetInstallation(ctx, domain.ExtensionID(upgrade.ExtensionID))
+		if installErr == nil {
+			if installation.InstallationState != domain.InstallationStateInstalled {
+				return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill installation %s state=%s cannot be updated", upgrade.ExtensionID, installation.InstallationState)
+			}
+			service := o.kernelContainer.AgentSkillRuntime
+			if service == nil {
+				return RSISkillBindingState{}, errors.New("rsi: agent skill runtime unavailable for version update")
+			}
+			definition, defErr := service.GetInstalled(ctx, spaceID, upgrade.ExtensionID)
+			if defErr != nil {
+				return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill %s is not discoverable before update: %w", upgrade.ExtensionID, defErr)
+			}
+			if !strings.EqualFold(strings.TrimSpace(definition.Name), strings.TrimSpace(fmt.Sprint(parsed.Fields["name"]))) {
+				return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill identity mismatch: installed=%s candidate=%s", definition.Name, fmt.Sprint(parsed.Fields["name"]))
+			}
+			userLocks, installErr = o.captureSkillUserLocks(ctx, spaceID, upgrade.ExtensionID)
+			if installErr != nil {
+				return RSISkillBindingState{}, fmt.Errorf("rsi: capture promoted skill user lock for %s: %w", upgrade.ExtensionID, installErr)
+			}
+			locksLoaded = true
+			materialized, matErr := acquisition.MaterializeWorkspaceSkill(files)
+			if matErr != nil {
+				return RSISkillBindingState{}, matErr
+			}
+			defer materialized.Cleanup()
+			if _, updateErr := o.kernelContainer.AcquisitionSkillPort.UpdateSkillForSpace(ctx, spaceID, upgrade.ExtensionID, materialized.Dir); updateErr != nil {
+				return RSISkillBindingState{}, o.compensateFailedSkillUpgrade(*upgrade, updateErr)
+			}
+			extensionID = upgrade.ExtensionID
+			updated = true
+		} else if !errors.Is(installErr, domain.ErrInvalidExtensionID) {
+			return RSISkillBindingState{}, fmt.Errorf("rsi: load promoted skill installation %s before update: %w", upgrade.ExtensionID, installErr)
+		}
+	}
+	if !updated {
+		extensionID, err = acquisition.InstallWorkspaceSkill(ctx, o.kernelContainer.AcquisitionSkillPort, spaceID, files)
+		if err != nil {
+			return RSISkillBindingState{}, err
+		}
+	}
+	state, verifyErr := o.verifyInstalledSkillState(ctx, cand, spaceID, extensionID, parsed, upgrade == nil)
+	if verifyErr != nil {
+		if upgrade != nil {
+			return RSISkillBindingState{}, o.compensateFailedSkillUpgrade(*upgrade, verifyErr)
+		}
+		if removeErr := o.removePromotedSkill(context.Background(), spaceID, extensionID); removeErr != nil {
+			return RSISkillBindingState{}, errors.Join(verifyErr, fmt.Errorf("rsi: compensation remove promoted skill %s: %w", extensionID, removeErr))
+		}
+		return RSISkillBindingState{}, verifyErr
+	}
+	return state, nil
+}
+
+func (o *rsiOrchestrator) promotedSkillArtifact(cand interaction.EvolutionCandidate) (map[string][]byte, *agent_skill.ParsedSkill, error) {
+	if o.evolutionWorkspace == nil {
+		return nil, nil, errors.New("rsi: evolution workspace unavailable for skill promotion")
+	}
 	snapshot, err := o.evolutionWorkspace.SnapshotSkillCandidate(cand)
 	if err != nil {
-		return RSISkillBindingState{}, fmt.Errorf("rsi: snapshot promoted skill: %w", err)
+		return nil, nil, fmt.Errorf("rsi: snapshot promoted skill: %w", err)
 	}
 	rawSkill, ok := snapshot.Read(cand.ArtifactRef)
 	if !ok || len(strings.TrimSpace(string(rawSkill))) == 0 {
-		return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill artifact missing: %s", cand.ArtifactRef)
+		return nil, nil, fmt.Errorf("rsi: promoted skill artifact missing: %s", cand.ArtifactRef)
 	}
 	parsed, err := agent_skill.NewSkillParser().Parse(rawSkill)
 	if err != nil {
-		return RSISkillBindingState{}, fmt.Errorf("rsi: parse promoted skill: %w", err)
+		return nil, nil, fmt.Errorf("rsi: parse promoted skill: %w", err)
 	}
-	expectedInstructions := agent_skill.SanitizeInstructionText(parsed.InstructionsRaw)
 	files := make(map[string][]byte, len(snapshot.Files()))
 	for _, path := range snapshot.Files() {
 		content, exists := snapshot.Read(path)
 		if !exists {
-			return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill artifact file missing: %s", path)
+			return nil, nil, fmt.Errorf("rsi: promoted skill artifact file missing: %s", path)
 		}
 		files[path] = content
 	}
-	extensionID, err := acquisition.InstallWorkspaceSkill(ctx, o.kernelContainer.AcquisitionSkillPort, spaceID, files)
-	if err != nil {
-		return RSISkillBindingState{}, err
-	}
-	compensate := func(cause error) (RSISkillBindingState, error) {
-		if removeErr := o.removePromotedSkill(ctx, spaceID, extensionID); removeErr != nil {
-			return RSISkillBindingState{}, errors.Join(cause, fmt.Errorf("rsi: compensation remove promoted skill %s: %w", extensionID, removeErr))
-		}
-		return RSISkillBindingState{}, cause
-	}
+	return files, parsed, nil
+}
+
+func (o *rsiOrchestrator) verifyInstalledSkillState(ctx context.Context, cand interaction.EvolutionCandidate, spaceID, extensionID string, parsed *agent_skill.ParsedSkill, requireEnabled bool) (RSISkillBindingState, error) {
+	expectedInstructions := agent_skill.SanitizeInstructionText(parsed.InstructionsRaw)
 	installation, err := o.kernelContainer.InstallationRepository.GetInstallation(ctx, domain.ExtensionID(extensionID))
 	if err != nil {
-		return compensate(fmt.Errorf("rsi: verify promoted skill installation %s: %w", extensionID, err))
+		return RSISkillBindingState{}, fmt.Errorf("rsi: verify promoted skill installation %s: %w", extensionID, err)
 	}
 	if installation.InstallationState != domain.InstallationStateInstalled {
-		return compensate(fmt.Errorf("rsi: promoted skill installation %s state=%s", extensionID, installation.InstallationState))
+		return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill installation %s state=%s", extensionID, installation.InstallationState)
 	}
 	service := o.kernelContainer.AgentSkillRuntime
 	if service == nil {
-		return compensate(errors.New("rsi: agent skill runtime unavailable after install"))
+		return RSISkillBindingState{}, errors.New("rsi: agent skill runtime unavailable after install")
 	}
 	definition, err := service.GetInstalled(ctx, spaceID, extensionID)
 	if err != nil {
-		return compensate(fmt.Errorf("rsi: promoted skill is not discoverable: %w", err))
+		return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill is not discoverable: %w", err)
 	}
 	if definition.Name != strings.TrimSpace(fmt.Sprint(parsed.Fields["name"])) {
-		return compensate(fmt.Errorf("rsi: promoted skill name=%q does not match workspace name=%q", definition.Name, fmt.Sprint(parsed.Fields["name"])))
+		return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill name=%q does not match workspace name=%q", definition.Name, fmt.Sprint(parsed.Fields["name"]))
 	}
 	if definition.Instructions.Text != expectedInstructions {
-		return compensate(errors.New("rsi: promoted skill instructions do not match the verified workspace artifact"))
+		return RSISkillBindingState{}, errors.New("rsi: promoted skill instructions do not match the verified workspace artifact")
 	}
-	if !definition.Enabled {
-		return compensate(fmt.Errorf("rsi: promoted skill %s is not enabled in scope %s", extensionID, spaceID))
+	if requireEnabled && !definition.Enabled {
+		return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill %s is not enabled in scope %s", extensionID, spaceID)
 	}
 	if metadata, ok := parsed.Fields["metadata"].(map[string]any); ok {
 		if version := strings.TrimSpace(fmt.Sprint(metadata["version"])); version != "" && definition.Version != version {
-			return compensate(fmt.Errorf("rsi: promoted skill version=%q does not match workspace version=%q", definition.Version, version))
+			return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill version=%q does not match workspace version=%q", definition.Version, version)
 		}
 	}
-	available := service.Available(ctx, extensionkernel.InvocationScope{SpaceID: spaceID})
 	discovered := false
-	for _, item := range available {
-		if item.ExtensionID == extensionID {
-			discovered = true
-			break
+	if requireEnabled {
+		for _, item := range service.Available(ctx, extensionkernel.InvocationScope{SpaceID: spaceID}) {
+			if item.ExtensionID == extensionID {
+				discovered = true
+				break
+			}
 		}
+	} else {
+		installed, listErr := agentSkillInstalledContains(ctx, service, spaceID, extensionID)
+		if listErr != nil {
+			return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill %s is not enumerable after update: %w", extensionID, listErr)
+		}
+		discovered = installed
 	}
 	if !discovered {
-		return compensate(fmt.Errorf("rsi: promoted skill %s is not present in the dynamic directory", extensionID))
+		return RSISkillBindingState{}, fmt.Errorf("rsi: promoted skill %s is not present in the dynamic directory", extensionID)
 	}
 	scope := string(definition.Scope)
 	if scope == "" {
@@ -159,6 +310,156 @@ func (o *rsiOrchestrator) installVerifiedSkillLocked(ctx context.Context, cand i
 		ArtifactDigest:  cand.ArtifactDigest,
 		SnapshotHash:    cand.SnapshotHash,
 	}, nil
+}
+
+func (o *rsiOrchestrator) captureSkillUserLocks(ctx context.Context, spaceID, extensionID string) (map[string]bool, error) {
+	if o.kernelContainer == nil || o.kernelContainer.Store == nil {
+		return nil, nil
+	}
+	rows, err := o.kernelContainer.Store.DB().QueryContext(ctx,
+		`SELECT skill_id, enabled FROM extension_agent_skill_overrides WHERE owner_space_id = ? AND skill_id LIKE ?`,
+		spaceID, extensionID+":%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	locks := map[string]bool{}
+	for rows.Next() {
+		var skillID string
+		var enabled int
+		if err := rows.Scan(&skillID, &enabled); err != nil {
+			return nil, err
+		}
+		locks[skillID] = enabled != 0
+	}
+	return locks, rows.Err()
+}
+
+func (o *rsiOrchestrator) restoreSkillUserLocks(ctx context.Context, spaceID, extensionID string, locks map[string]bool) error {
+	if o.kernelContainer == nil || o.kernelContainer.Store == nil || len(locks) == 0 || strings.TrimSpace(extensionID) == "" {
+		return nil
+	}
+	enabled := true
+	for skillID, value := range locks {
+		if !value {
+			enabled = false
+		}
+		state := 0
+		if value {
+			state = 1
+		}
+		if _, err := o.kernelContainer.Store.DB().ExecContext(ctx,
+			`INSERT INTO extension_agent_skill_overrides(owner_space_id,skill_id,enabled,updated_at) VALUES(?,?,?,?) ON CONFLICT(owner_space_id,skill_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at`,
+			spaceID, skillID, state, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+	}
+	if service := o.kernelContainer.AgentSkillRuntime; service != nil {
+		if err := service.SetEnabled(ctx, spaceID, extensionID, enabled); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o *rsiOrchestrator) compensateFailedSkillUpgrade(prev RSISkillBindingState, cause error) error {
+	currentExtensionID := ""
+	if current, ok := o.skillActiveBindings[prev.TargetID]; ok {
+		currentExtensionID = current.ExtensionID
+	}
+	if restoreErr := o.restorePromotedSkillVersionLocked(context.Background(), prev.TargetID, prev, currentExtensionID); restoreErr != nil {
+		return errors.Join(cause, fmt.Errorf("rsi: restore previous skill %s after failed update: %w", prev.CandidateID, restoreErr))
+	}
+	return cause
+}
+
+// restorePromotedSkillVersionLocked 把同一 Skill 恢复到 prev 指向的真实稳定版：
+// 已安装的版本不符时先卸载当前安装，再用冻结产物重新安装；版本一致时只做核对。
+func (o *rsiOrchestrator) restorePromotedSkillVersionLocked(ctx context.Context, targetID string, prev RSISkillBindingState, currentExtensionID string) error {
+	if o.kernelContainer == nil || o.kernelContainer.AcquisitionSkillPort == nil {
+		return errors.New("rsi: agent skill installer unavailable")
+	}
+	if strings.TrimSpace(prev.CandidateID) == "" {
+		return fmt.Errorf("rsi: previous skill binding %s has no candidate identity", targetID)
+	}
+	if o.evolutionStore == nil {
+		return errors.New("rsi: evolution store unavailable for skill rollback")
+	}
+	cand, err := o.evolutionStore.Get(prev.CandidateID)
+	if err != nil {
+		return fmt.Errorf("rsi: load previous skill candidate %s: %w", prev.CandidateID, err)
+	}
+	files, parsed, err := o.promotedSkillArtifact(cand)
+	if err != nil {
+		return err
+	}
+	spaceID := strings.TrimSpace(prev.SpaceID)
+	if spaceID == "" {
+		return fmt.Errorf("rsi: previous skill binding %s has no space identity", targetID)
+	}
+	extensionID := strings.TrimSpace(prev.ExtensionID)
+	if extensionID == "" {
+		extensionID = strings.TrimSpace(currentExtensionID)
+	}
+	if extensionID != "" {
+		installation, installErr := o.kernelContainer.InstallationRepository.GetInstallation(ctx, domain.ExtensionID(extensionID))
+		if installErr == nil {
+			expectedVersion := ""
+			if metadata, ok := parsed.Fields["metadata"].(map[string]any); ok {
+				expectedVersion = strings.TrimSpace(fmt.Sprint(metadata["version"]))
+			}
+			actualVersion := strings.TrimSpace(installation.InstalledVersion.String())
+			definition, defErr := o.kernelContainer.AgentSkillRuntime.GetInstalled(ctx, spaceID, extensionID)
+			if defErr == nil && actualVersion == expectedVersion &&
+				strings.EqualFold(strings.TrimSpace(definition.Name), strings.TrimSpace(fmt.Sprint(parsed.Fields["name"]))) &&
+				definition.Instructions.Text == agent_skill.SanitizeInstructionText(parsed.InstructionsRaw) {
+				state, verifyErr := o.verifyInstalledSkillState(ctx, cand, spaceID, extensionID, parsed, false)
+				if verifyErr != nil {
+					return verifyErr
+				}
+				state.HasPrevious = true
+				state.TargetID = targetID
+				state.CandidateID = cand.ID
+				o.skillActiveBindings[targetID] = state
+				return nil
+			}
+			if removeErr := o.removePromotedSkill(ctx, spaceID, extensionID); removeErr != nil {
+				return fmt.Errorf("rsi: remove current skill %s before restoring %s: %w", extensionID, prev.CandidateID, removeErr)
+			}
+			newExtensionID, installSkillErr := acquisition.InstallWorkspaceSkill(ctx, o.kernelContainer.AcquisitionSkillPort, spaceID, files)
+			if installSkillErr != nil {
+				return fmt.Errorf("rsi: reinstall previous skill %s: %w", prev.CandidateID, installSkillErr)
+			}
+			extensionID = newExtensionID
+			state, verifyErr := o.verifyInstalledSkillState(ctx, cand, spaceID, extensionID, parsed, false)
+			if verifyErr != nil {
+				return verifyErr
+			}
+			state.HasPrevious = true
+			state.TargetID = targetID
+			state.CandidateID = cand.ID
+			state.SpaceID = spaceID
+			o.skillActiveBindings[targetID] = state
+			return nil
+		} else if !errors.Is(installErr, domain.ErrInvalidExtensionID) {
+			return fmt.Errorf("rsi: load promoted skill installation %s for rollback: %w", extensionID, installErr)
+		}
+	}
+	newExtensionID, installErr := acquisition.InstallWorkspaceSkill(ctx, o.kernelContainer.AcquisitionSkillPort, spaceID, files)
+	if installErr != nil {
+		return fmt.Errorf("rsi: reinstall previous skill %s: %w", prev.CandidateID, installErr)
+	}
+	extensionID = newExtensionID
+	state, err := o.verifyInstalledSkillState(ctx, cand, spaceID, extensionID, parsed, false)
+	if err != nil {
+		return err
+	}
+	state.HasPrevious = true
+	state.TargetID = targetID
+	state.CandidateID = cand.ID
+	state.SpaceID = spaceID
+	o.skillActiveBindings[targetID] = state
+	return nil
 }
 
 const rsiSkillVerificationTracePrefix = "rsi-skill-verify:"
@@ -450,35 +751,22 @@ func (o *rsiOrchestrator) rollbackPromotedSkillBindingLocked(targetID string) er
 		return nil
 	}
 	prev := history[len(history)-1]
-	var restore *interaction.EvolutionCandidate
-	if strings.TrimSpace(prev.CandidateID) != "" && o.evolutionStore != nil {
-		cand, err := o.evolutionStore.Get(prev.CandidateID)
-		if err != nil {
+	ctx := context.Background()
+	if strings.TrimSpace(prev.CandidateID) != "" {
+		if o.evolutionStore == nil {
+			return fmt.Errorf("rsi: evolution store unavailable for skill rollback of %s", targetID)
+		}
+		if _, err := o.evolutionStore.Get(prev.CandidateID); err != nil {
 			return fmt.Errorf("rsi: load previous skill candidate %s: %w", prev.CandidateID, err)
 		}
-		if o.evolutionWorkspace != nil {
-			if _, err := o.evolutionWorkspace.SnapshotSkillCandidate(cand); err != nil {
-				return fmt.Errorf("rsi: previous skill artifact unavailable for %s: %w", prev.CandidateID, err)
-			}
+		if err := o.restorePromotedSkillVersionLocked(ctx, targetID, prev, current.ExtensionID); err != nil {
+			return fmt.Errorf("rsi: restore previous skill %s: %w", prev.CandidateID, err)
 		}
-		restore = &cand
-	}
-	ctx := context.Background()
-	if hasCurrent && strings.TrimSpace(current.ExtensionID) != "" {
+	} else if hasCurrent && strings.TrimSpace(current.ExtensionID) != "" {
 		if err := o.removePromotedSkill(ctx, current.SpaceID, current.ExtensionID); err != nil {
 			return fmt.Errorf("rsi: remove promoted skill %s: %w", current.ExtensionID, err)
 		}
 		delete(o.skillActiveBindings, targetID)
-	}
-	if restore != nil {
-		state, err := o.installVerifiedSkillLocked(ctx, *restore, prev.SpaceID)
-		if err != nil {
-			return fmt.Errorf("rsi: restore previous skill %s: %w", prev.CandidateID, err)
-		}
-		state.HasPrevious = true
-		state.TargetID = targetID
-		state.CandidateID = restore.ID
-		o.skillActiveBindings[targetID] = state
 	}
 	o.skillBindingHistory[targetID] = history[:len(history)-1]
 	return nil

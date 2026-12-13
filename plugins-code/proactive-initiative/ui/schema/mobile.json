@@ -1,0 +1,219 @@
+{
+  "schemaVersion": "schema-ui/1",
+  "type": "document",
+  "title": "主动性扩展",
+  "lifecycle": {
+    "onMount": [
+      {
+        "action_id": "config",
+        "target": "tool",
+        "input": {
+          "action": "get"
+        },
+        "statePath": "config"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "actionId": "config",
+      "target": "tool"
+    }
+  ],
+  "dataSources": [],
+  "children": [
+    {
+      "id": "proactive-settings-page",
+      "type": "page",
+      "children": [
+        {
+          "id": "intro",
+          "type": "alert",
+          "props": {
+            "type": "info",
+            "title": "可选的自主主动消息",
+            "description": "安装后不会自动启用。启用并明确授权后，扩展只依据真实事件产生主动消息候选；未启用、未授权或卸载时，后台主动消息仅由默认角色发送。"
+          }
+        },
+        {
+          "id": "status",
+          "type": "key_value",
+          "props": {
+            "title": "当前状态",
+            "columns": 1
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "state",
+              "sourcePath": "config.summary"
+            }
+          ]
+        },
+        {
+          "id": "lifecycle-controls",
+          "type": "button_group",
+          "children": [
+            {
+              "id": "enable",
+              "type": "button",
+              "props": {
+                "text": "启用扩展",
+                "type": "primary",
+                "plain": true
+              },
+              "actions": [
+                {
+                  "action_id": "config",
+                  "target": "tool",
+                  "input": {
+                    "action": "set",
+                    "config": {
+                      "enabled": true
+                    }
+                  },
+                  "statePath": "config"
+                }
+              ]
+            },
+            {
+              "id": "disable",
+              "type": "button",
+              "props": {
+                "text": "停用扩展",
+                "type": "danger",
+                "plain": true
+              },
+              "actions": [
+                {
+                  "action_id": "config",
+                  "target": "tool",
+                  "input": {
+                    "action": "set",
+                    "config": {
+                      "enabled": false,
+                      "authorized": false
+                    }
+                  },
+                  "statePath": "config",
+                  "confirmation": "确认停用主动性扩展？订阅与未开始的自主候选将撤销，已有用户任务保留。"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "authorization-controls",
+          "type": "button_group",
+          "children": [
+            {
+              "id": "authorize",
+              "type": "button",
+              "props": {
+                "text": "授权自主推送",
+                "type": "primary",
+                "plain": true
+              },
+              "actions": [
+                {
+                  "action_id": "config",
+                  "target": "tool",
+                  "input": {
+                    "action": "set",
+                    "config": {
+                      "authorized": true
+                    }
+                  },
+                  "statePath": "config",
+                  "confirmation": "确认授权该扩展在启用状态下依据真实事件产生主动消息？发送范围由下方模式决定。"
+                }
+              ]
+            },
+            {
+              "id": "revoke",
+              "type": "button",
+              "props": {
+                "text": "取消授权",
+                "type": "warning",
+                "plain": true
+              },
+              "actions": [
+                {
+                  "action_id": "config",
+                  "target": "tool",
+                  "input": {
+                    "action": "set",
+                    "config": {
+                      "authorized": false
+                    }
+                  },
+                  "statePath": "config",
+                  "confirmation": "确认取消自主推送授权？扩展将不再产生新的主动消息候选。"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "mode-title",
+          "type": "text",
+          "props": {
+            "content": "发送范围（两种模式互斥）"
+          }
+        },
+        {
+          "id": "mode-default",
+          "type": "button",
+          "props": {
+            "text": "仅默认角色",
+            "type": "primary",
+            "plain": true
+          },
+          "actions": [
+            {
+              "action_id": "config",
+              "target": "tool",
+              "input": {
+                "action": "set",
+                "config": {
+                  "mode": "default"
+                }
+              },
+              "statePath": "config"
+            }
+          ]
+        },
+        {
+          "id": "mode-roles",
+          "type": "button",
+          "props": {
+            "text": "所有启用且获授权的角色",
+            "type": "primary",
+            "plain": true
+          },
+          "actions": [
+            {
+              "action_id": "config",
+              "target": "tool",
+              "input": {
+                "action": "set",
+                "config": {
+                  "mode": "roles"
+                }
+              },
+              "statePath": "config",
+              "confirmation": "确认切换为多角色发送范围？每个触发仍只会选择一个已授权角色并产生一条消息，不会向全部角色广播。"
+            }
+          ]
+        },
+        {
+          "id": "mode-desc",
+          "type": "text",
+          "props": {
+            "content": "“所有启用且获授权的角色”表示候选发送资格范围，不代表每条任务广播给全部角色。"
+          }
+        }
+      ]
+    }
+  ]
+}

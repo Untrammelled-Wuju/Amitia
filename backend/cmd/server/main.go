@@ -10,7 +10,6 @@ import (
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/graph"
 	"github.com/u-ai/backend/internal/mindruntime"
-	"github.com/u-ai/backend/internal/temporal"
 	"gorm.io/gorm"
 	"net"
 	"net/http"
@@ -349,9 +348,6 @@ func main() {
 	if policy.CoreBusinessServices {
 		agenttool.SetOwnedMemoryRuntime(services.MemoryConsumers)
 		agenttool.SetTemporalService(services.Temporal)
-		temporalScheduler := temporal.NewScheduler(services.Temporal)
-		temporalScheduler.Start(appCtx)
-		defer temporalScheduler.Stop()
 	}
 
 	fmt.Printf("\n  ========================================\n")

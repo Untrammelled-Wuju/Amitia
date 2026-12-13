@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/u-ai/backend/config"
 	agenttool "github.com/u-ai/backend/internal/agent/tool"
+	"github.com/u-ai/backend/internal/character"
+	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/extension/kernel/host_api"
 	kernelsqlite "github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
@@ -33,14 +35,17 @@ type reminderRuntimeFixture struct {
 func newReminderRuntimeFixture(t *testing.T, coordinated bool) *reminderRuntimeFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	if requestidentity.CanonicalSpaceID() == "" {
-		if _, err := spaceidentity.InitializeDefault(config.AppCfg.Storage.DataDir); err != nil {
+	if canonical := requestidentity.CanonicalSpaceID(); canonical == "" || !strings.HasPrefix(canonical, "space_") {
+		if _, err := spaceidentity.InitializeDefault(t.TempDir()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	core := requestidentity.CanonicalSpaceID()
 	schemas := newThreeCoreSchemas(t)
 	provider := newThreeCoreFixture(t, core, schemas)
+	if err := provider.services.DB.Model(&character.Character{}).Where("id = ?", "one").Update("is_default", 1).Error; err != nil {
+		t.Fatal(err)
+	}
 	client := newThreeCoreFixture(t, "reminder-source", schemas)
 	pairThreeCoreFixtures(t, client, provider)
 	policy, err := provider.services.DeviceMesh.Coordination.Get(t.Context(), core, client.device.DeviceID.String())
@@ -70,7 +75,7 @@ func newReminderRuntimeFixture(t *testing.T, coordinated bool) *reminderRuntimeF
 	rt := provider.services.DeviceMesh
 	authMW := security.AuthenticationMiddleware(security.AuthConfig{Mode: "network", SpaceID: core, DeviceCredentials: rt.CredentialSvc, DeviceRegistry: rt.DeviceReg, Coordination: rt.Coordination})
 	reminder.RegisterRouter(provider.router.Group("/api", authMW), provider.services.Reminders, "")
-	encoded := provider.request(t, client, http.MethodPost, "/api/reminders", map[string]any{"requestId": "runtime-reminder", "title": "喝水", "content": "到期喝水", "characterId": "one", "remindAt": clock.Now().Add(time.Minute).Format(time.RFC3339Nano), "timezone": "UTC", "recurrence": map[string]any{"type": "none"}, "systemNotification": false}, http.StatusOK)
+	encoded := provider.request(t, client, http.MethodPost, "/api/reminders", map[string]any{"requestId": "runtime-reminder", "title": "喝水", "content": "到期喝水", "characterId": "two", "remindAt": clock.Now().Add(time.Minute).Format(time.RFC3339Nano), "timezone": "UTC", "recurrence": map[string]any{"type": "daily"}, "systemNotification": false}, http.StatusOK)
 	var response struct {
 		Data reminder.Reminder `json:"data"`
 	}
@@ -173,6 +178,165 @@ func TestReminderRuntimeDeviceMeshOfflineSourceIsBlockedWithoutCoreCopy(t *testi
 	clientRows, err := coordination.NewOwnershipStore(f.client.services.KernelContainer.DeviceRegistry.Database(), f.client.device.DeviceID.String()).List(t.Context(), "message", "one", false)
 	if err != nil || len(clientRows) != 0 {
 		t.Fatalf("离线源设备发生了未经确认的消息写入：%+v %v", clientRows, err)
+	}
+}
+
+func TestReminderRuntimeSendsAsTrustedDefaultRoleNotInSource(t *testing.T) {
+	f := newReminderRuntimeFixture(t, true)
+	result := f.executeDue(t)
+	if result.Status != schedule.RunStatusCompleted {
+		t.Fatalf("默认角色发送执行失败：%+v", result)
+	}
+	rows := f.ownedMessages(t, f.provider.core)
+	if len(rows) != 1 {
+		t.Fatalf("默认角色消息缺失：%+v", rows)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(rows[0].Body, &document); err != nil || document["characterId"] != "one" {
+		t.Fatalf("发送者未解析为可信默认角色：%s", rows[0].Body)
+	}
+}
+
+func TestReminderRuntimeProactivePluginTaskUsesCandidateRoleAsSender(t *testing.T) {
+	f := newReminderRuntimeFixture(t, true)
+	caller := reminder.Caller{SpaceID: f.provider.core, DeviceID: f.client.device.DeviceID.String()}
+	created, err := f.provider.services.Reminders.Create(t.Context(), caller, reminder.CreateReminderRequest{
+		RequestID:          "runtime-proactive-plugin",
+		Title:              "插件主动消息",
+		Content:            "候选角色发送",
+		Kind:               reminder.ProactiveTask,
+		CharacterID:        "two",
+		RemindAt:           f.clock.Now().Add(24 * time.Hour).Format(time.RFC3339Nano),
+		Timezone:           "UTC",
+		Recurrence:         reminder.Recurrence{Type: "none"},
+		Policy:             &reminder.ProactivePolicy{Enabled: true, RuleType: "none"},
+		SystemNotification: boolPointer(false),
+	}, "plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created.Saved || created.Source != "plugin" || created.CharacterID != "two" {
+		t.Fatalf("插件主动任务创建回执无效：%+v", created)
+	}
+	trigger, err := f.provider.services.Reminders.TriggerNow(t.Context(), caller, created.ID, created.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.provider.services.KernelContainer.ScheduleService.GetExecutor().Execute(t.Context(), trigger)
+	if err != nil || result.Status != schedule.RunStatusCompleted {
+		t.Fatalf("插件主动任务执行失败：%+v %v", result, err)
+	}
+	messages, err := coordination.NewOwnershipStore(f.provider.services.KernelContainer.DeviceRegistry.Database(), f.provider.core).List(t.Context(), "message", "two", false)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("候选角色消息缺失：%+v %v", messages, err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(messages[0].Body, &document); err != nil || document["characterId"] != "two" {
+		t.Fatalf("真实发送者不是插件候选角色：%s", messages[0].Body)
+	}
+	if rows := f.ownedMessages(t, f.provider.core); len(rows) != 0 {
+		t.Fatalf("候选角色之外发生了默认角色发送：%+v", rows)
+	}
+}
+
+func boolPointer(value bool) *bool {
+	return &value
+}
+
+func TestReminderRuntimeFreezesSenderPerTriggerAndSwitchesDefaultForNext(t *testing.T) {
+	f := newReminderRuntimeFixture(t, true)
+	first := f.executeDue(t)
+	if first.Status != schedule.RunStatusCompleted {
+		t.Fatalf("首次触发失败：%+v", first)
+	}
+	engine := f.provider.services.OwnedBusiness
+	triggers, err := f.provider.services.KernelContainer.ScheduleService.GetTriggers(t.Context(), f.item.ID, 10)
+	if err != nil || len(triggers) != 1 {
+		t.Fatalf("首次触发记录缺失：%+v %v", triggers, err)
+	}
+	rows := f.ownedMessages(t, f.provider.core)
+	if len(rows) != 1 {
+		t.Fatalf("首次消息缺失：%+v", rows)
+	}
+	replayBefore := f.provider.model.calls.Load()
+	replay, err := engine.SendScheduledMessage(t.Context(), business.Request{SpaceID: f.provider.core, DeviceID: f.client.device.DeviceID.String(), CoreID: f.provider.core, RequestID: "reminder:" + triggers[0].TriggerID, Message: "提醒"}, f.item.Binding, "提醒", "reminder")
+	if err != nil || replay.MessageID != rows[0].ID || replay.Scope.RoleID != "one" {
+		t.Fatalf("同一触发重放未复用回执：%+v %v", replay, err)
+	}
+	if f.provider.model.calls.Load() != replayBefore {
+		t.Fatal("同一触发重放重复生成")
+	}
+	if err := f.provider.services.DB.Model(&character.Character{}).Where("id = ?", "one").Update("is_default", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.provider.services.DB.Model(&character.Character{}).Where("id = ?", "two").Update("is_default", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	switchReplay, err := engine.SendScheduledMessage(t.Context(), business.Request{SpaceID: f.provider.core, DeviceID: f.client.device.DeviceID.String(), CoreID: f.provider.core, RequestID: "reminder:" + triggers[0].TriggerID, Message: "提醒"}, f.item.Binding, "提醒", "reminder")
+	if err != nil || switchReplay.MessageID != rows[0].ID || switchReplay.Scope.RoleID != "one" {
+		t.Fatalf("默认切换后仍复用旧触发回执：%+v %v", switchReplay, err)
+	}
+	caller := reminder.Caller{SpaceID: f.provider.core, DeviceID: f.client.device.DeviceID.String()}
+	current, err := f.provider.services.Reminders.Find(t.Context(), caller, f.item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondTrigger, err := f.provider.services.Reminders.TriggerNow(t.Context(), caller, current.ID, current.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.provider.services.KernelContainer.ScheduleService.GetExecutor().Execute(t.Context(), secondTrigger)
+	if err != nil || second.Status != schedule.RunStatusCompleted {
+		t.Fatalf("默认切换后的新触发未执行：%+v %v", second, err)
+	}
+	messages, err := coordination.NewOwnershipStore(f.provider.services.KernelContainer.DeviceRegistry.Database(), f.provider.core).List(t.Context(), "message", "two", false)
+	if err != nil || len(messages) != 1 {
+		t.Fatalf("新触发消息缺失：%+v %v", messages, err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(messages[0].Body, &document); err != nil || document["characterId"] != "two" {
+		t.Fatalf("新触发未使用届时默认角色：%s", messages[0].Body)
+	}
+}
+
+func TestReminderRuntimeFailsExplicitlyWhenDefaultRoleMissingOrAmbiguous(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		defaults map[string]int
+		want     string
+	}{{"missing", map[string]int{"one": 0, "two": 0}, "未配置有效默认角色"}, {"ambiguous", map[string]int{"one": 1, "two": 1}, "默认角色不唯一"}} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newReminderRuntimeFixture(t, true)
+			for id, value := range test.defaults {
+				if err := f.provider.services.DB.Model(&character.Character{}).Where("id = ?", id).Update("is_default", value).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			caller := reminder.Caller{SpaceID: f.provider.core, DeviceID: f.client.device.DeviceID.String()}
+			current, err := f.provider.services.Reminders.Find(t.Context(), caller, f.item.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trigger, err := f.provider.services.Reminders.TriggerNow(t.Context(), caller, current.ID, current.Generation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := f.provider.model.calls.Load()
+			result, execErr := f.provider.services.KernelContainer.ScheduleService.GetExecutor().Execute(t.Context(), trigger)
+			detail := ""
+			if execErr != nil {
+				detail = execErr.Error()
+			}
+			if result != nil {
+				detail += result.ErrorMessage
+			}
+			if !strings.Contains(detail, test.want) {
+				t.Fatalf("默认角色解析未明确失败：status=%v err=%q detail=%q", result.Status, execErr, detail)
+			}
+			if f.provider.model.calls.Load() != calls {
+				t.Fatal("默认角色缺失时仍调用了模型")
+			}
+		})
 	}
 }
 

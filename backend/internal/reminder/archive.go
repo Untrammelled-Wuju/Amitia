@@ -68,7 +68,7 @@ func validateTaskArchive(archive TaskArchive) error {
 	}
 	seen := map[string]bool{}
 	for _, task := range archive.Tasks {
-		if task.ID == "" || seen[task.ID] || task.OwnerID != archive.OwnerID || task.Origin.SpaceID != archive.Exporter.SpaceID || task.Origin.DeviceID == "" || task.ScheduledOccurrences < 0 || task.Configuration.CharacterID == "" || task.Configuration.RequestID == "" || len(task.History) > 100000 {
+		if task.ID == "" || seen[task.ID] || task.OwnerID != archive.OwnerID || task.Origin.SpaceID != archive.Exporter.SpaceID || task.Origin.DeviceID == "" || task.ScheduledOccurrences < 0 || task.Configuration.RequestID == "" || len(task.History) > 100000 {
 			return errors.New("统一任务备份记录无效")
 		}
 		seen[task.ID] = true

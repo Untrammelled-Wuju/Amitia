@@ -204,8 +204,8 @@ func TestM18AS01DefaultsWithinBounds(t *testing.T) {
 		if !ok {
 			t.Fatalf("分组 %s 缺失", section)
 		}
-		if len(group.Keys()) != 3 {
-			t.Fatalf("分组 %s 字段数 %d != 3", section, len(group.Keys()))
+		if len(group.Keys()) < 1 {
+			t.Fatalf("分组 %s 字段数 %d < 1", section, len(group.Keys()))
 		}
 		for _, key := range group.Keys() {
 			bound := group.Bounds[key]

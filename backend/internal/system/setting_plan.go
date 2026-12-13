@@ -11,6 +11,8 @@ var (
 	ErrSettingPlanInvalid      = errors.New("system: setting plan invalid")
 	ErrSettingRevisionConflict = errors.New("system: setting revision conflict")
 	ErrSettingVerifyFailed     = errors.New("system: setting readback mismatch")
+	ErrSettingNoConsumer       = errors.New("system: setting has no verified runtime consumer")
+	ErrSettingNotWritable      = errors.New("system: setting is not writable")
 )
 
 type RevisionConflictError struct {
@@ -46,9 +48,14 @@ type SettingApplyResult struct {
 	Revision         int64  `json:"revision"`
 	Changed          bool   `json:"changed"`
 	WriteStatus      string `json:"writeStatus"`
+	Class            string `json:"class,omitempty"`
 }
 
 func ApplySettingPlan(ctx context.Context, store SettingCASStore, plan SettingPlan) (SettingApplyResult, error) {
+	return applySettingPlan(ctx, store, plan, false)
+}
+
+func applySettingPlan(ctx context.Context, store SettingCASStore, plan SettingPlan, allowEmptyValue bool) (SettingApplyResult, error) {
 	result := SettingApplyResult{Key: plan.Key, WriteStatus: "not_applied"}
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -62,7 +69,7 @@ func ApplySettingPlan(ctx context.Context, store SettingCASStore, plan SettingPl
 	if plan.ExpectedRevision < 0 {
 		return result, fmt.Errorf("%w: expected revision=%d", ErrSettingPlanInvalid, plan.ExpectedRevision)
 	}
-	if strings.TrimSpace(plan.TargetValue) == "" {
+	if !allowEmptyValue && strings.TrimSpace(plan.TargetValue) == "" {
 		return result, fmt.Errorf("%w: target value is empty", ErrSettingPlanInvalid)
 	}
 	currentValue, currentRevision, err := store.Get(plan.Key)

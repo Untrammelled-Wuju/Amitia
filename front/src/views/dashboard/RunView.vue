@@ -39,12 +39,6 @@ SPDX-License-Identifier: AGPL-3.0-only
         :fmt-date-short="fmtDateShort"
         @run-diagnostics="runDiagnostics"
       />
-
-      <RecentImportsPanel
-        class="panel-imports"
-        :recent-imports="recentImports"
-        :fmt-date-short="fmtDateShort"
-      />
     </div>
   </div>
 </template>
@@ -55,7 +49,6 @@ import StatusOverviewCards from "./components/StatusOverviewCards.vue";
 import RuntimeHealthPanel from "./components/RuntimeHealthPanel.vue";
 import DiagnosticsPanel from "./components/DiagnosticsPanel.vue";
 import RecentErrorsPanel from "./components/RecentErrorsPanel.vue";
-import RecentImportsPanel from "./components/RecentImportsPanel.vue";
 
 const {
   deployClass,
@@ -66,7 +59,6 @@ const {
   runtimeHealth,
   runtimeHealthLoading,
   recentErrors,
-  recentImports,
   diagResult,
   diagLoading,
   hasSuggestions,

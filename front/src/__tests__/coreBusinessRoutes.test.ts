@@ -4,7 +4,6 @@ import { shadowsProtectedRoute } from "@/ui-runtime/providerRoutes";
 
 const coreRoutes = [
   "/channel-center",
-  "/import",
   "/storage",
   "/creative-workshop",
   "/creative-workshop/character-cards",

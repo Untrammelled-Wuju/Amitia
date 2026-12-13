@@ -67,11 +67,11 @@ const [
 ]);
 
 assert(
-  systemRouter.includes("runtimeprofile.CurrentProcessProfile() != runtimeprofile.ProfileCloudCore") &&
-    deviceAgentRouter.includes("system.RegisterDeviceChatImportRoutes") &&
-    frontendRuntimeAdapter.includes('"/api/imports"') &&
-    mobileRoutedApi.includes("'/api/imports'"),
-  "chat import staging must remain device-local while Cloud Core provides only Owner coordination",
+  !systemRouter.includes("registerChatImportRoutes") &&
+    !deviceAgentRouter.includes("RegisterDeviceChatImportRoutes") &&
+    !frontendRuntimeAdapter.includes('"/api/imports"') &&
+    !mobileRoutedApi.includes("'/api/imports'"),
+  "chat import staging must stay retired across Core router, device agent, Web runtime adapter and mobile routed API",
 );
 assert(
   !systemRouter.includes("registerContinuityRoutes") &&

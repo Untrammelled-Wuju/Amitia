@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
-
+	"github.com/u-ai/backend/config"
+	_ "github.com/u-ai/backend/internal/chat/localmodel/mnn"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
 	kernelmcp "github.com/u-ai/backend/internal/extension/kernel/mcp"
 	"github.com/u-ai/backend/internal/extension/mcpruntime/discovery"
 	mcpservice "github.com/u-ai/backend/internal/extension/mcpruntime/service"
+	"github.com/u-ai/backend/pkg/app"
 	amitialog "log"
+	"path/filepath"
+	"strings"
 )
 
 // mcpAcquisitionRuntime bridges capability acquisition to the canonical MCP
@@ -138,4 +141,22 @@ func (r *mcpAcquisitionRuntime) Disconnect(ctx context.Context, serverID string)
 		}
 	}
 	return firstErr
+}
+
+func mcpDataDirectory(ctx *app.AppContext) string {
+	if config.AppCfg != nil && strings.TrimSpace(config.AppCfg.Storage.DataDir) != "" {
+		return config.AppCfg.Storage.DataDir
+	}
+	var databases []struct {
+		Name string `gorm:"column:name"`
+		File string `gorm:"column:file"`
+	}
+	if ctx != nil && ctx.DB != nil && ctx.DB.Raw("PRAGMA database_list").Scan(&databases).Error == nil {
+		for _, database := range databases {
+			if database.Name == "main" && strings.TrimSpace(database.File) != "" {
+				return filepath.Dir(database.File)
+			}
+		}
+	}
+	return filepath.Join(".", "data")
 }

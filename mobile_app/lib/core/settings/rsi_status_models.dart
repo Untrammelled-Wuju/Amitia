@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 /// RSI 状态快照。
@@ -18,6 +20,7 @@ class RsiStatusSnapshot {
     required this.stateRevision,
     required this.openBreakerCount,
     required this.evolutionCount,
+    required this.rollbackStates,
     required this.raw,
   });
 
@@ -33,6 +36,7 @@ class RsiStatusSnapshot {
   final int stateRevision;
   final int openBreakerCount;
   final int evolutionCount;
+  final List<RsiRollbackState> rollbackStates;
   final Map<String, dynamic> raw;
 
   static RsiStatusSnapshot fromJson(Map<String, dynamic> json) =>
@@ -61,6 +65,9 @@ class RsiStatusSnapshot {
                 .length
             : _readInt(json['openBreakerCount']),
         evolutionCount: _readInt(json['evolutionCount']),
+        rollbackStates: _readList(json['rollbackStates'])
+            .map(RsiRollbackState.fromJson)
+            .toList(growable: false),
         raw: Map<String, dynamic>.unmodifiable(json),
       );
 
@@ -801,5 +808,150 @@ String describeRsiUnknownVerdict(String? verdict) {
     default:
       final raw = (verdict ?? '').trim();
       return raw.isEmpty ? '尚未对账' : '未知结论：$raw';
+  }
+}
+
+@immutable
+class RsiRollbackState {
+  const RsiRollbackState({
+    required this.targetId,
+    required this.championVersion,
+    required this.priorSnapshots,
+    required this.bindingModified,
+    required this.available,
+  });
+
+  final String targetId;
+  final String championVersion;
+  final int priorSnapshots;
+  final bool bindingModified;
+  final bool available;
+
+  factory RsiRollbackState.fromJson(Map<String, dynamic> json) =>
+      RsiRollbackState(
+        targetId: (json['targetId'] ?? '').toString(),
+        championVersion: (json['championVersion'] ?? '').toString(),
+        priorSnapshots: _rsiReadInt(json['priorSnapshots']),
+        bindingModified: json['bindingModified'] == true,
+        available: json['available'] == true,
+      );
+}
+
+@immutable
+class RsiHistoryRecord {
+  const RsiHistoryRecord({
+    required this.seq,
+    required this.kind,
+    required this.spaceId,
+    required this.goalId,
+    required this.targetId,
+    required this.refId,
+    required this.parentIds,
+    required this.approvalId,
+    required this.preAuthId,
+    required this.actorId,
+    required this.championVersion,
+    required this.championDigest,
+    required this.payload,
+    required this.createdAt,
+  });
+
+  final int seq;
+  final String kind;
+  final String spaceId;
+  final String goalId;
+  final String targetId;
+  final String refId;
+  final List<String> parentIds;
+  final String approvalId;
+  final String preAuthId;
+  final String actorId;
+  final String championVersion;
+  final String championDigest;
+  final Map<String, dynamic> payload;
+  final String createdAt;
+
+  String get statusLabel {
+    if (payload['promoted'] == true) return '已晋升';
+    final error = (payload['error'] ?? '').toString().trim();
+    if (error.isNotEmpty) return '失败';
+    if (payload['triggered'] == false && payload['suppressed'] == true) {
+      return '已抑制';
+    }
+    if (payload['changed'] == false) return '无变更';
+    return '已记录';
+  }
+
+  factory RsiHistoryRecord.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> payload;
+    final rawPayload = json['payload'];
+    if (rawPayload is Map) {
+      payload = Map<String, dynamic>.from(rawPayload);
+    } else if (rawPayload is String && rawPayload.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawPayload);
+        payload = decoded is Map
+            ? Map<String, dynamic>.from(decoded)
+            : const <String, dynamic>{};
+      } catch (_) {
+        payload = const <String, dynamic>{};
+      }
+    } else {
+      payload = const <String, dynamic>{};
+    }
+    return RsiHistoryRecord(
+      seq: _rsiReadInt(json['seq']),
+      kind: (json['kind'] ?? '').toString(),
+      spaceId: (json['spaceId'] ?? '').toString(),
+      goalId: (json['goalId'] ?? '').toString(),
+      targetId: (json['targetId'] ?? '').toString(),
+      refId: (json['refId'] ?? '').toString(),
+      parentIds: json['parentIds'] is List
+          ? (json['parentIds'] as List)
+                .map((item) => item.toString())
+                .toList(growable: false)
+          : const <String>[],
+      approvalId: (json['approvalId'] ?? '').toString(),
+      preAuthId: (json['preAuthId'] ?? '').toString(),
+      actorId: (json['actorId'] ?? '').toString(),
+      championVersion: (json['championVersion'] ?? '').toString(),
+      championDigest: (json['championDigest'] ?? '').toString(),
+      payload: payload,
+      createdAt: (json['createdAt'] ?? '').toString(),
+    );
+  }
+}
+
+@immutable
+class RsiHistoryPage {
+  const RsiHistoryPage({
+    required this.history,
+    required this.total,
+    required this.limit,
+    required this.offset,
+  });
+
+  final List<RsiHistoryRecord> history;
+  final int total;
+  final int limit;
+  final int offset;
+
+  factory RsiHistoryPage.fromJson(Map<String, dynamic> json) {
+    final raw = json['history'];
+    return RsiHistoryPage(
+      history: raw is List
+          ? raw
+                .whereType<Map>()
+                .map(
+                  (item) => RsiHistoryRecord.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList(growable: false)
+          : const <RsiHistoryRecord>[],
+      total: _rsiReadInt(json['total']),
+      limit: _rsiReadInt(json['limit']),
+      offset: _rsiReadInt(json['offset']),
+    );
   }
 }

@@ -60,7 +60,6 @@ export const DEVICE_LOCAL_ROUTE_PREFIXES = [
   "/api/workbench/browser",
   "/api/workbench/terminal",
   "/api/storage",
-  "/api/imports",
   "/media",
   "/api/artifacts/v1/previews",
   "/api/artifacts/v1/chat-uploads",

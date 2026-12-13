@@ -229,48 +229,6 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_character_id ON messages(character_id);
 
-CREATE TABLE IF NOT EXISTS chat_import_batches (
-    id TEXT PRIMARY KEY,
-    space_id TEXT NOT NULL,
-    device_id TEXT NOT NULL DEFAULT '',
-    role_id TEXT NOT NULL DEFAULT '',
-    role_revision INTEGER NOT NULL DEFAULT 0,
-    title TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'ready_for_promotion',
-    detected_format TEXT NOT NULL DEFAULT '',
-    message_count INTEGER NOT NULL DEFAULT 0,
-    content_hash TEXT NOT NULL DEFAULT '',
-    idempotency_key TEXT NOT NULL DEFAULT '',
-    summary_text TEXT NOT NULL DEFAULT '',
-    promoted_conversation_id TEXT NOT NULL DEFAULT '',
-    promoted_conversation_owner_id TEXT NOT NULL DEFAULT '',
-    promoted_core_id TEXT NOT NULL DEFAULT '',
-    error_code TEXT NOT NULL DEFAULT '',
-    error_message TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL DEFAULT '',
-    promoted_at TEXT NOT NULL DEFAULT ''
-);
-
-CREATE INDEX IF NOT EXISTS idx_chat_import_batches_space_status ON chat_import_batches(space_id, status, created_at);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_import_batches_idempotency ON chat_import_batches(space_id, device_id, idempotency_key);
-CREATE INDEX IF NOT EXISTS idx_chat_import_batches_promoted ON chat_import_batches(space_id, promoted_conversation_id);
-
-CREATE TABLE IF NOT EXISTS chat_import_items (
-    id TEXT PRIMARY KEY,
-    batch_id TEXT NOT NULL,
-    sequence INTEGER NOT NULL DEFAULT 0,
-    speaker TEXT NOT NULL DEFAULT '',
-    role TEXT NOT NULL DEFAULT 'user',
-    content TEXT NOT NULL,
-    confidence REAL NOT NULL DEFAULT 0,
-    timestamp TEXT NOT NULL DEFAULT '',
-    line_no INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT ''
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_import_items_batch_sequence ON chat_import_items(batch_id, sequence);
-
 CREATE TABLE IF NOT EXISTS pipeline_checkpoints (
     conversation_id TEXT NOT NULL,
     pipeline_type TEXT NOT NULL,
@@ -2040,8 +1998,6 @@ CREATE TABLE IF NOT EXISTS temporal_profiles (
 id TEXT PRIMARY KEY,
 owner_type TEXT NOT NULL,
 owner_id TEXT NOT NULL,
-timezone_mode TEXT NOT NULL DEFAULT 'follow_device',
-timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
 locale TEXT NOT NULL DEFAULT 'zh-CN',
 calendar_system TEXT NOT NULL DEFAULT 'gregorian',
 week_start INTEGER NOT NULL DEFAULT 1,
@@ -2049,76 +2005,15 @@ holiday_region TEXT NOT NULL DEFAULT '',
 hemisphere TEXT NOT NULL DEFAULT 'unknown',
 daypart_config_json TEXT NOT NULL DEFAULT '{}',
 quiet_hours_json TEXT NOT NULL DEFAULT '{}',
-auto_detect_timezone INTEGER NOT NULL DEFAULT 1,
-travel_mode INTEGER NOT NULL DEFAULT 0,
-awareness_level INTEGER NOT NULL DEFAULT 70,
-source TEXT NOT NULL DEFAULT 'fallback',
-confidence INTEGER NOT NULL DEFAULT 30,
-pending_timezone TEXT NOT NULL DEFAULT '',
 enabled INTEGER NOT NULL DEFAULT 1,
 holiday_awareness INTEGER NOT NULL DEFAULT 1,
 daypart_awareness INTEGER NOT NULL DEFAULT 1,
-anniversary_awareness INTEGER NOT NULL DEFAULT 1,
 memory_resonance INTEGER NOT NULL DEFAULT 1,
 allow_shared_date_mention INTEGER NOT NULL DEFAULT 1,
 version INTEGER NOT NULL DEFAULT 1,
 created_at_utc DATETIME NOT NULL,
 updated_at_utc DATETIME NOT NULL,
 UNIQUE(owner_type, owner_id)
-);
-
--- 来源: temporal_core.go
-CREATE TABLE IF NOT EXISTS temporal_anchors (
-id TEXT PRIMARY KEY,
-scope_type TEXT NOT NULL DEFAULT 'space',
-space_id TEXT NOT NULL DEFAULT '',
-character_id TEXT NOT NULL DEFAULT '',
-anchor_type TEXT NOT NULL DEFAULT 'custom',
-title TEXT NOT NULL DEFAULT '',
-description TEXT NOT NULL DEFAULT '',
-time_kind TEXT NOT NULL,
-instant_at_utc DATETIME,
-end_at_utc DATETIME,
-local_date TEXT NOT NULL DEFAULT '',
-local_time TEXT NOT NULL DEFAULT '',
-timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
-rrule TEXT NOT NULL DEFAULT '',
-duration_seconds INTEGER NOT NULL DEFAULT 0,
-pre_window_seconds INTEGER NOT NULL DEFAULT 0,
-post_window_seconds INTEGER NOT NULL DEFAULT 0,
-importance INTEGER NOT NULL DEFAULT 0,
-confidence INTEGER NOT NULL DEFAULT 0,
-sensitivity_level TEXT NOT NULL DEFAULT 'internal',
-allow_prompt_mention INTEGER NOT NULL DEFAULT 0,
-allow_proactive_mention INTEGER NOT NULL DEFAULT 0,
-requires_confirmation INTEGER NOT NULL DEFAULT 0,
-source TEXT NOT NULL DEFAULT 'manual',
-source_ref TEXT NOT NULL DEFAULT '',
-payload_json TEXT NOT NULL DEFAULT '{}',
-status TEXT NOT NULL DEFAULT 'active',
-next_occurrence_at_utc DATETIME,
-last_occurrence_at_utc DATETIME,
-created_at_utc DATETIME NOT NULL,
-updated_at_utc DATETIME NOT NULL
-);
-
--- 来源: temporal_core.go
-CREATE TABLE IF NOT EXISTS temporal_events (
-id TEXT PRIMARY KEY,
-event_type TEXT NOT NULL,
-space_id TEXT NOT NULL DEFAULT '',
-character_id TEXT NOT NULL DEFAULT '',
-anchor_id TEXT NOT NULL DEFAULT '',
-occurred_at_utc DATETIME NOT NULL,
-effective_local_date TEXT NOT NULL DEFAULT '',
-timezone TEXT NOT NULL DEFAULT 'UTC',
-salience REAL NOT NULL DEFAULT 0,
-source TEXT NOT NULL DEFAULT 'temporal-runtime',
-source_event_id TEXT NOT NULL DEFAULT '',
-idempotency_key TEXT NOT NULL,
-payload_json TEXT NOT NULL DEFAULT '{}',
-created_at_utc DATETIME NOT NULL,
-UNIQUE(idempotency_key)
 );
 
 -- 来源: temporal_core.go
@@ -2132,7 +2027,6 @@ daypart TEXT NOT NULL DEFAULT '',
 temporal_precision TEXT NOT NULL DEFAULT 'unknown',
 valid_from_utc DATETIME,
 valid_to_utc DATETIME,
-anchor_ids_json TEXT NOT NULL DEFAULT '[]',
 source_time_text TEXT NOT NULL DEFAULT '',
 created_at_utc DATETIME NOT NULL,
 updated_at_utc DATETIME NOT NULL
@@ -4563,7 +4457,7 @@ CREATE TABLE IF NOT EXISTS `rsi_evolution_artifacts` (`path` text,`digest` text 
 CREATE TABLE IF NOT EXISTS `rsi_evolution_candidates` (`id` text,`proposal_id` text NOT NULL,`goal_id` text,`target_kind` text,`target_id` text,`snapshot_hash` text NOT NULL,`artifact_ref` text,`artifact_digest` text,`contract_version` text,`entry_point` text,`parent_ids_json` text NOT NULL,`depends_on_json` text NOT NULL,`conflicts_json` text NOT NULL,`target_revision` text,`state` text NOT NULL,`revision` integer NOT NULL,`created_at` datetime NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
 CREATE TABLE IF NOT EXISTS `rsi_evolution_goals` (`id` text,`opportunity_id` text NOT NULL,`origin_type` text NOT NULL,`space_id` text NOT NULL,`character_id` text,`conversation_id` text,`source_request_id` text,`source_turn_id` text,`user_message_id` text,`target_kind` text,`target_id` text,`objective` text NOT NULL,`scope` text NOT NULL,`evidence_refs_json` text NOT NULL,`budget_ref` text,`long_term` numeric NOT NULL DEFAULT false,`current_round` integer NOT NULL DEFAULT 0,`cooldown_until` datetime,`status` text NOT NULL,`revision` integer NOT NULL,`created_at` datetime NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
 CREATE TABLE IF NOT EXISTS `rsi_evolution_trials` (`id` text,`goal_id` text,`cycle_id` text,`proposal_id` text,`candidate_id` text,`parent_ids_json` text NOT NULL,`target_kind` text,`target_id` text,`artifact_ref` text,`evaluation_digest` text,`hidden_hit_rate` real,`hidden_mrr` real,`promoted` numeric,`approved` numeric,`error` text,`cost_micro_usd` integer,`duration_ms` integer,`created_at` datetime NOT NULL,PRIMARY KEY (`id`));
-CREATE TABLE IF NOT EXISTS `rsi_meta_states` (`id` text,`active_policy_json` text NOT NULL,`baseline_policy_json` text NOT NULL,`search_trace_json` text NOT NULL,`last_adjudication_json` text NOT NULL,`rollbacks_count` integer NOT NULL,`revision` integer NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `rsi_meta_states` (`id` text,`active_policy_json` text NOT NULL,`baseline_policy_json` text NOT NULL,`search_trace_json` text NOT NULL,`last_adjudication_json` text NOT NULL,`vetoed_policies_json` text NOT NULL DEFAULT '',`rollbacks_count` integer NOT NULL,`no_gain_rounds` integer NOT NULL DEFAULT 0,`revision` integer NOT NULL,`updated_at` datetime NOT NULL,PRIMARY KEY (`id`));
 CREATE INDEX IF NOT EXISTS `idx_rsi_approvals_space_id` ON `rsi_approvals`(`space_id`);
 CREATE INDEX IF NOT EXISTS `idx_rsi_campaigns_goal_id` ON `rsi_campaigns`(`goal_id`);
 CREATE UNIQUE INDEX IF NOT EXISTS `idx_rsi_campaigns_signal_key` ON `rsi_campaigns`(`signal_key`);

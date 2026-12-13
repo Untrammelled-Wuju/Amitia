@@ -190,6 +190,7 @@ func b05Router(t *testing.T, providers []plugincontract.ServiceDescriptor, invok
 		Invoker:    invoker,
 		Receipts:   receipts,
 		Trust:      providerrouter.TrustFunc(b05Trust),
+		TrustedReceiptQuery: func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) { return providerrouter.ReceiptVerdictApplied, nil, nil },
 		NewTraceID: func() string { return "trace-b05" },
 		Now:        func() time.Time { return time.Unix(1764547200, 0).UTC() },
 	})
@@ -227,7 +228,6 @@ func TestB05RouterProbe(t *testing.T) {
 		ScopeKey:       dispatched.Receipt.ScopeKey,
 		IdempotencyKey: dispatched.Receipt.IdempotencyKey,
 		Attempt:        dispatched.Receipt.Attempt,
-		Evidence:       json.RawMessage("{\\"graphRevision\\":1}"),
 	})
 	if err != nil {
 		t.Fatalf("b05-s04 error=verify 原因=%v", err)

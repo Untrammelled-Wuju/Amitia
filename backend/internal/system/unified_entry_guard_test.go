@@ -26,7 +26,8 @@ func TestExternalTextEntrypointsUseOwnedExecution(t *testing.T) {
 	if !strings.Contains(serverRouter, "chat.RegisterModelRouter") {
 		t.Fatal("model configuration routes were lost")
 	}
-	if !strings.Contains(services, "SetEntryExecutor") {
+	entryWiring := services + readGuardFile(t, "..", "..", "cmd", "server", "services_device_mesh_startup.go")
+	if !strings.Contains(entryWiring, "SetEntryExecutor") {
 		t.Fatal("source entry does not use owned executor")
 	}
 }

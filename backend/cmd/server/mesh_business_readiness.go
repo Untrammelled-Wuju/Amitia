@@ -46,3 +46,38 @@ func meshReadinessPortMissing(port any) bool {
 	}
 	return false
 }
+
+func checkDesktopPetMeshReadiness(services *AppServices) error {
+	if services == nil || services.DeviceMesh == nil {
+		return fmt.Errorf("device mesh runtime is nil")
+	}
+	mesh := services.DeviceMesh
+	if services.RuntimeProfile.IsDeviceAgent() {
+		if mesh.LocalHandler == nil {
+			return fmt.Errorf("device-agent mesh local handler is nil")
+		}
+		if mesh.GetDispatcher() == nil {
+			return fmt.Errorf("device-agent mesh dispatcher is nil")
+		}
+		if mesh.GetTaskRuntime() == nil {
+			return fmt.Errorf("device-agent mesh task runtime is nil")
+		}
+		return nil
+	}
+	if mesh.DB == nil {
+		return fmt.Errorf("cloud/local mesh database is nil")
+	}
+	if mesh.BootstrapSvc == nil || mesh.CredentialSvc == nil {
+		return fmt.Errorf("cloud/local mesh bootstrap or credential service is nil")
+	}
+	if mesh.Hub == nil || mesh.Handler == nil || mesh.Probe == nil {
+		return fmt.Errorf("cloud/local mesh transport wiring is incomplete")
+	}
+	if mesh.DeviceReg == nil || mesh.GetSessions() == nil {
+		return fmt.Errorf("cloud/local mesh device registry or session service is nil")
+	}
+	if mesh.GetDispatcher() == nil {
+		return fmt.Errorf("cloud/local mesh dispatcher is nil")
+	}
+	return nil
+}

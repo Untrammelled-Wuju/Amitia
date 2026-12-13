@@ -24,10 +24,9 @@ const (
 )
 
 type ActivationRule struct {
-	Mode        ActivationMode `json:"mode"`
-	Keywords    []string       `json:"keywords,omitempty"`
-	Priority    int            `json:"priority,omitempty"`
-	MaxPerRound int            `json:"maxPerRound,omitempty"`
+	Mode     ActivationMode `json:"mode"`
+	Keywords []string       `json:"keywords,omitempty"`
+	Priority int            `json:"priority,omitempty"`
 }
 
 type ToolReference struct {

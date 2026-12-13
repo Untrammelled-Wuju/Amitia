@@ -12,7 +12,7 @@ export const CARD_ID = 'B50-S01'
 export const INVENTORY_FILE = 'backend/internal/extension/kernel/plugincontract/testdata/core-call-inventory.json'
 export const CHECKPOINT_FILE = 'backend/internal/gitworktree/checkpoint.go'
 export const CODING_WORKTREE_FILE = 'backend/internal/interaction/multi_agent_coding_worktree.go'
-export const SERVICES_FILE = 'backend/cmd/server/services.go'
+export const SERVICES_FILE = 'backend/cmd/server/services_domain_interaction_rsi.go'
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
 export const EXTRA_CALLER_ROOTS = ['backend/cmd']
 
@@ -43,7 +43,7 @@ export const SOURCE_GUARDS = [
   {
     file: SERVICES_FILE,
     patterns: ['interaction.NewCodingWorktreeWorkerRunner('],
-    why: '主服务装配层必须经 backend/cmd/server/services.go 挂载工作树隔离 Runner'
+    why: '主服务装配层必须经 backend/cmd/server/services_domain_interaction_rsi.go 挂载工作树隔离 Runner'
   },
   {
     file: SPEC_FILE,
@@ -74,7 +74,7 @@ export const EVIDENCE_ROWS = [
   '文件级锚点 gitworktree/checkpoint.go 与 interaction/multi_agent_coding_worktree.go 精确扫描，skipped=0',
   'checkpoint.go 提供 PrepareCheckpoint、ReadCheckpoint、RunCheckpointTest、ApproveCheckpoint、InvalidateCheckpoint 完整审核链',
   'multi_agent_coding_worktree.go 强制编程 worker 运行在非同源 local isolated worktree 中',
-  '跨根装配调用命中 backend/cmd/server/services.go 中的 NewCodingWorktreeWorkerRunner',
+  '跨根装配调用命中 backend/cmd/server/services_domain_interaction_rsi.go 中的 NewCodingWorktreeWorkerRunner',
   'checkpoint 测试执行通过 safeCheckpointTestEnvironment 与受限 profile 白名单（go/go-race）约束',
   '工作树与审核检查点锚点文件未直接注册 Gin HTTP 路由，routeRegistrations 实测为 0',
   '同名基名审计区分 gitworktree/checkpoint.go 与 extension/kernel/{migration,workflow}/checkpoint.go',
@@ -139,7 +139,7 @@ export function crossCheckInventory(root) {
   if (totals.routes !== totals.mapped + totals.unmapped) {
     problems.push(`路由级盘点总数不自洽：routes=${totals.routes} mapped=${totals.mapped} unmapped=${totals.unmapped}`)
   }
-  rows.push(`装配审计：cmd/server/services.go 引用 NewCodingWorktreeWorkerRunner`)
+  rows.push(`装配审计：cmd/server/services_domain_interaction_rsi.go 引用 NewCodingWorktreeWorkerRunner`)
   rows.push(`路由级盘点摘要 routes=${totals.routes} mapped=${totals.mapped} unmapped=${totals.unmapped} domains=${domains.length}`)
   return { problems, rows, found: true }
 }
@@ -225,7 +225,7 @@ export function evaluate({ root }) {
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` },
     { id: 'entries', ok: coverage.entries > 0 && scan.skipped.length === 0, detail: `业务入口 ${coverage.entries} 条，扫描文件 ${scan.scannedFiles.length} 个` },
     { id: 'unmapped-reasons', ok: unmappedReasons.length === coverage.unmapped, detail: `UNMAPPED ${coverage.unmapped} 条，原因 ${unmappedReasons.length} 条` },
-    { id: 'cmd-callers', ok: cmdHits.length > 0, detail: 'cmd/server/services.go 装配调用命中' },
+    { id: 'cmd-callers', ok: cmdHits.length > 0, detail: 'cmd/server/services_domain_interaction_rsi.go 装配调用命中' },
     { id: 'basename', ok: basenameAudit.problems.length === 0, detail: `checkpoint.go 全仓 ${basenameAudit.checkpointCount} 处，按完整目录前缀锁定` },
     { id: 'classification', ok: fallbackMissing.length === 0 && ownerMissing.length === 0, detail: '每条入口都有 stateOwner 与保底说明' }
   ]
@@ -244,7 +244,7 @@ export function evaluate({ root }) {
     checks,
     rows,
     problems,
-    isolationProof: '仅静态读取 gitworktree/checkpoint.go、interaction/multi_agent_coding_worktree.go 与 cmd/server/services.go；未启动 Core、未读写 AmitiaData'
+    isolationProof: '仅静态读取 gitworktree/checkpoint.go、interaction/multi_agent_coding_worktree.go 与 cmd/server/services_domain_interaction_rsi.go；未启动 Core、未读写 AmitiaData'
   }
 }
 

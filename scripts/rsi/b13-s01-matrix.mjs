@@ -12,7 +12,7 @@ export const CARD_ID = 'B13-S01'
 export const INVENTORY_FILE = 'backend/internal/extension/kernel/plugincontract/testdata/core-call-inventory.json'
 export const MULTI_AGENT_FILE = 'backend/internal/interaction/multi_agent.go'
 export const DEPENDENCY_PLAN_FILE = 'backend/internal/interaction/multi_agent_dependency_plan.go'
-export const SERVICES_FILE = 'backend/cmd/server/services.go'
+export const SERVICES_FILE = 'backend/cmd/server/services_domain_interaction_rsi.go'
 export const PROVIDER_ROUTER_FILE = 'backend/internal/extension/kernel/providerrouter/router.go'
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
 export const EXTRA_CALLER_ROOTS = ['backend/cmd']
@@ -42,8 +42,8 @@ export const SOURCE_GUARDS = [
   },
   {
     file: SERVICES_FILE,
-    patterns: ['multiAgentCoordinator := interaction.NewMultiAgentCoordinator('],
-    why: '主服务装配层必须经 backend/cmd/server/services.go 实例化 MultiAgentCoordinator'
+    patterns: ['interaction.NewMultiAgentCoordinator('],
+    why: '主服务装配层必须经 backend/cmd/server/services_domain_interaction_rsi.go 实例化 MultiAgentCoordinator'
   },
   {
     file: SPEC_FILE,
@@ -74,7 +74,7 @@ export const EVIDENCE_ROWS = [
   '文件级锚点 interaction/multi_agent.go 与 multi_agent_dependency_plan.go 精确扫描，skipped=0',
   'MultiAgentCoordinator 提供 Start、OnAssignmentTerminal、Reconcile、Cancel、Pause、Resume 完整协调状态机',
   'multi_agent_dependency_plan.go 提供 ValidateAssignmentDependencyGraph、prepareAssignmentDependencies、failBlockedAssignments',
-  '跨根装配调用命中 backend/cmd/server/services.go 中的 NewMultiAgentCoordinator',
+  '跨根装配调用命中 backend/cmd/server/services_domain_interaction_rsi.go 中的 NewMultiAgentCoordinator',
   'SQLite 驱动隔离审计：interaction 使用 glebarez/sqlite，与 providerrouter 的 modernc 隔离，探针不混导',
   'multi_agent*.go 未注册 Gin HTTP 路由，routeRegistrations 实测为 0',
   '同名基名审计确认 multi_agent.go 与 multi_agent_dependency_plan.go 全仓各 1 份，无歧义冲突',
@@ -139,7 +139,7 @@ export function crossCheckInventory(root) {
   if (totals.routes !== totals.mapped + totals.unmapped) {
     problems.push(`路由级盘点总数不自洽：routes=${totals.routes} mapped=${totals.mapped} unmapped=${totals.unmapped}`)
   }
-  rows.push(`装配与隔离审计：cmd/server/services.go 引用 NewMultiAgentCoordinator，interaction 与 providerrouter sqlite 驱动零交叉`)
+  rows.push(`装配与隔离审计：cmd/server/services_domain_interaction_rsi.go 引用 NewMultiAgentCoordinator，interaction 与 providerrouter sqlite 驱动零交叉`)
   rows.push(`路由级盘点摘要 routes=${totals.routes} mapped=${totals.mapped} unmapped=${totals.unmapped} domains=${domains.length}`)
   return { problems, rows, found: true }
 }
@@ -225,7 +225,7 @@ export function evaluate({ root }) {
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席（含 sqlite 隔离）` },
     { id: 'entries', ok: coverage.entries > 0 && scan.skipped.length === 0, detail: `业务入口 ${coverage.entries} 条，扫描文件 ${scan.scannedFiles.length} 个` },
     { id: 'unmapped-reasons', ok: unmappedReasons.length === coverage.unmapped, detail: `UNMAPPED ${coverage.unmapped} 条，原因 ${unmappedReasons.length} 条` },
-    { id: 'cmd-callers', ok: cmdHits.length > 0, detail: 'cmd/server/services.go 装配调用命中' },
+    { id: 'cmd-callers', ok: cmdHits.length > 0, detail: 'cmd/server/services_domain_interaction_rsi.go 装配调用命中' },
     { id: 'basename', ok: basenameAudit.problems.length === 0, detail: 'multi_agent*.go 全仓唯一无歧义' },
     { id: 'classification', ok: fallbackMissing.length === 0 && ownerMissing.length === 0, detail: '每条入口都有 stateOwner 与保底说明' }
   ]
@@ -244,7 +244,7 @@ export function evaluate({ root }) {
     checks,
     rows,
     problems,
-    isolationProof: '仅静态读取 interaction/multi_agent*.go 与 cmd/server/services.go；未启动 Core、未读写 AmitiaData'
+    isolationProof: '仅静态读取 interaction/multi_agent*.go 与 cmd/server/services_domain_interaction_rsi.go；未启动 Core、未读写 AmitiaData'
   }
 }
 

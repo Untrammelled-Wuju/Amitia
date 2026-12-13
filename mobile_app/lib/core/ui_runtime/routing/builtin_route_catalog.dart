@@ -26,7 +26,6 @@ import '../../../features/reminders/presentation/pages/reminders_page.dart';
 import '../../../features/continuity/presentation/pages/continuity_page.dart';
 import '../../../features/continuity/presentation/pages/continuity_detail_page.dart';
 import '../../../features/chat_logs/presentation/pages/chat_logs_page.dart';
-import '../../../features/chat_import/presentation/pages/chat_import_page.dart';
 import '../../../features/channels/presentation/pages/channel_messages_page.dart';
 import '../../../features/extensions/presentation/pages/extension_center_page.dart';
 import '../../../features/extensions/presentation/pages/extension_packages_page.dart';
@@ -416,11 +415,6 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
     path: '/chat-logs',
     pageBuilder: (context, state) =>
         amitiaSlidePage(state: state, child: const ChatLogsPage()),
-  ),
-  GoRoute(
-    path: '/chat-import',
-    pageBuilder: (context, state) =>
-        amitiaSlidePage(state: state, child: const ChatImportPage()),
   ),
   GoRoute(
     path: '/extensions/packages',

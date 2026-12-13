@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/u-ai/backend/internal/chat"
-	"github.com/u-ai/backend/internal/chat/importbatch"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/system/dataportability"
 	"github.com/u-ai/backend/pkg/util"
@@ -299,18 +298,6 @@ func (p *meshLocalDataPort) ManageChat(ctx context.Context, scope coordination.E
 }
 
 func (p *meshLocalDataPort) manageChatForRole(ctx context.Context, scope coordination.ExecutionScope, role string, request coordination.ChatManagementRequest) (map[string]any, error) {
-	if request.Operation == "from-import" {
-		return p.manageImportBatch(ctx, scope, role, request)
-	}
-	if request.Operation == "import-promoted" {
-		if strings.TrimSpace(request.ImportBatchID) == "" || strings.TrimSpace(request.ConversationID) == "" {
-			return nil, errors.New("导入批次和正式会话不能为空")
-		}
-		if err := importbatch.NewRepository(p.services.DB).MarkPromoted(ctx, p.spaceID, request.ImportBatchID, role, request.ConversationID, scope.ResourceOwnerID, scope.CoreID); err != nil {
-			return nil, err
-		}
-		return map[string]any{"promoted": true, "conversationId": request.ConversationID}, nil
-	}
 	if strings.HasPrefix(request.Operation, "privacy/deletion-") {
 		return p.managedPrivacyDeletion(ctx, scope, role, request)
 	}
@@ -566,35 +553,6 @@ func formatChatManagementBytes(size int64) string {
 	default:
 		return fmt.Sprintf("%d B", size)
 	}
-}
-
-func (p *meshLocalDataPort) manageImportBatch(ctx context.Context, scope coordination.ExecutionScope, role string, request coordination.ChatManagementRequest) (map[string]any, error) {
-	batchID := strings.TrimSpace(request.ImportBatchID)
-	if batchID == "" {
-		batchID = strings.TrimSpace(request.ConversationID)
-	}
-	if batchID == "" || request.RequestID == "" {
-		return nil, errors.New("导入会话和请求编号不能为空")
-	}
-	batch, items, err := importbatch.NewRepository(p.services.DB).Get(ctx, p.spaceID, batchID)
-	if err != nil {
-		return nil, err
-	}
-	if batch.RoleID == "" || batch.RoleID != role {
-		return nil, importbatch.ErrRoleMismatch
-	}
-	if batch.Status == importbatch.StatusPromoted && batch.PromotedConversationID != "" {
-		return map[string]any{"promotedConversationId": batch.PromotedConversationID}, nil
-	}
-	archive := importbatch.PromotionArchive(batch, items, p.ownerID)
-	raw, err := json.Marshal(archive)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > 3<<20 {
-		return nil, coordination.ErrPendingLimit
-	}
-	return archive, nil
 }
 
 func sameChatManagementAuthority(a, b coordination.ExecutionScope) bool {

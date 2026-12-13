@@ -196,6 +196,105 @@
       </div>
 
       <div class="rsi-box">
+        <div class="rsi-header" style="margin-bottom: 8px">
+          <h4>进化历史（共 {{ historyTotal }} 条）</h4>
+          <div class="rsi-header-actions">
+            <el-select v-model="historyKind" size="small" style="width: 150px" @change="loadHistory(0)">
+              <el-option v-for="kind in historyKinds" :key="kind.value" :label="kind.label" :value="kind.value" />
+            </el-select>
+            <el-button size="small" :disabled="historyOffset <= 0 || loading" @click="loadHistory(Math.max(0, historyOffset - historyLimit))">上一页</el-button>
+            <span>{{ historyOffset + 1 }}-{{ Math.min(historyOffset + history.length, historyTotal) }} / {{ historyTotal }}</span>
+            <el-button size="small" :disabled="historyOffset + history.length >= historyTotal || loading" @click="loadHistory(historyOffset + historyLimit)">下一页</el-button>
+          </div>
+        </div>
+        <el-alert v-if="historyError" type="error" show-icon :closable="false" class="rsi-alert" :title="historyError" />
+        <el-table :data="history" size="small" class="rsi-table">
+          <el-table-column prop="refId" label="周期 / 记录" min-width="180" />
+          <el-table-column prop="kind" label="类型" width="110" />
+          <el-table-column label="目标" min-width="150">
+            <template #default="{ row }">{{ row.targetId || row.goalId || "-" }}</template>
+          </el-table-column>
+          <el-table-column label="Champion" width="110">
+            <template #default="{ row }">{{ row.championVersion || "-" }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">{{ presentHistoryStatus(row) }}</template>
+          </el-table-column>
+          <el-table-column label="撤销状态" width="150">
+            <template #default="{ row }">
+              <el-tag v-if="rollbackStateFor(row)" size="small" :type="rollbackStateFor(row)?.available ? 'warning' : 'info'">
+                {{ rollbackStateText(row) }}
+              </el-tag>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="记录时间" width="170">
+            <template #default="{ row }">{{ formatHistoryTime(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="100">
+            <template #default="{ row }">
+              <el-button v-if="canRollback(row)" size="small" type="warning" :loading="busy" @click="handleRollback(row.targetId || '')">撤销</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="rsi-row" style="margin-top: 10px">
+          <el-select v-model="rollbackTarget" placeholder="选择可撤销目标" style="width: 260px" :disabled="!availableRollbackStates.length">
+            <el-option
+              v-for="state in availableRollbackStates"
+              :key="state.targetId"
+              :label="`${state.targetId} · v${state.championVersion || '-'} · ${state.priorSnapshots} 快照`"
+              :value="state.targetId"
+            />
+          </el-select>
+          <el-input v-model="rollbackReason" placeholder="撤销原因（可选）" style="flex: 1" />
+          <el-button type="warning" :loading="busy" :disabled="!rollbackTarget || !availableRollbackStates.length" @click="handleRollbackTarget">撤销该目标</el-button>
+        </div>
+      </div>
+
+      <div class="rsi-box">
+        <h4>实验预算与预授权</h4>
+        <div class="rsi-row" v-if="budget">
+          <span>全局硬上限：{{ budget.global.limit }}</span>
+          <span>剩余额度：{{ budget.global.remaining }}</span>
+          <span>已用：{{ budget.global.used }}　预留中：{{ budget.global.reserved }}</span>
+          <el-input-number v-model="budgetLimitInput" :min="0" :step="10" size="small" style="width: 160px" />
+          <el-button type="primary" size="small" :loading="budgetBusy" @click="handleUpdateBudget">更新全局上限</el-button>
+        </div>
+        <div class="rsi-row" v-else>
+          <span>预算读取失败</span>
+          <el-button size="small" :loading="loading" @click="loadBudget">重试</el-button>
+        </div>
+
+        <div class="rsi-row" style="margin-top: 8px">
+          <el-input v-model="preAuthTarget" placeholder="预授权目标（如 core.strategy）" style="width: 220px" />
+          <el-input v-model="preAuthPermissions" placeholder="权限（逗号分隔，可空）" style="width: 200px" />
+          <el-input-number v-model="preAuthMaxBudget" :min="0" :step="10" size="small" style="width: 150px" />
+          <el-input v-model="preAuthScope" placeholder="scope" style="width: 120px" />
+          <el-input v-model="preAuthExpiresAt" placeholder="过期时间（ISO，默认 24h）" style="width: 200px" />
+          <el-button type="primary" size="small" :loading="preAuthBusy" @click="handleGrantPreAuthorization">签发预授权</el-button>
+        </div>
+        <el-table v-if="preAuths.length" :data="preAuths" size="small" class="rsi-table" style="margin-top: 8px">
+          <el-table-column prop="id" label="预授权 ID" min-width="160" />
+          <el-table-column prop="target" label="目标" min-width="140" />
+          <el-table-column prop="permissions" label="权限" min-width="140">
+            <template #default="{ row }">{{ (row.permissions || []).join(",") || "*" }}</template>
+          </el-table-column>
+          <el-table-column prop="maxBudget" label="预算" width="90" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.revoked ? 'info' : 'success'">{{ row.revoked ? "已撤销" : "生效中" }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button v-if="!row.revoked" size="small" type="danger" :loading="preAuthBusy" @click="handleRevokePreAuthorization(row.id)">撤销</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <div class="rsi-box">
         <h4>动态设置目录、消费方验证与撤销</h4>
         <div class="rsi-row">
           <el-select v-model="selfKey" filterable allow-create placeholder="选择或输入配置键" style="width: 240px">
@@ -251,18 +350,28 @@ import {
   controlRSICampaign,
   executeSelfControl,
   extractRawError,
+  fetchRSIBudget,
+  fetchRSIHistory,
+  fetchRSIPreAuthorizations,
   fetchRSIStatus,
   fetchRSICampaigns,
   fetchRSITrials,
+  grantRSIPreAuthorization,
   observeRSIRuntime,
   resetRSIBreaker,
   resolveRSIApproval,
+  revokeRSIPreAuthorization,
   rollbackRSIChampion,
   runRSIEvolutionCycle,
   triggerRSIReflection,
   undoSelfControl,
+  updateRSIGlobalBudgetLimit,
   type RSIStatusResponse,
+  type RSIBudgetSnapshot,
   type RSICampaignRecord,
+  type RSIHistoryRecord,
+  type RSIPreAuthorization,
+  type RSIRollbackState,
   type RSITrialTrace,
 } from "./rsi-api";
 import {
@@ -286,9 +395,35 @@ const trials = ref<RSITrialTrace[]>([]);
 const trialsTotal = ref(0);
 const trialsLimit = 40;
 const trialsOffset = ref(0);
+const historyKinds = [
+  { value: "cycle", label: "进化周期" },
+  { value: "reflection", label: "经验反思" },
+  { value: "selfControl", label: "自我控制" },
+  { value: "capability", label: "能力获取" },
+  { value: "toolRanking", label: "工具排序" },
+];
+const history = ref<RSIHistoryRecord[]>([]);
+const historyTotal = ref(0);
+const historyLimit = 40;
+const historyOffset = ref(0);
+const historyKind = ref("cycle");
+const historyError = ref("");
+const rollbackTarget = ref("");
+const rollbackReason = ref("");
 const lastPhase = ref<RSIPhasePresentation | null>(null);
 const lastPhaseDetail = ref("");
 const pendingApprovalId = ref("");
+
+const budget = ref<RSIBudgetSnapshot | null>(null);
+const budgetLimitInput = ref<number | null>(null);
+const budgetBusy = ref(false);
+const preAuths = ref<RSIPreAuthorization[]>([]);
+const preAuthBusy = ref(false);
+const preAuthTarget = ref("");
+const preAuthPermissions = ref("");
+const preAuthMaxBudget = ref(100);
+const preAuthScope = ref("strategy");
+const preAuthExpiresAt = ref("");
 
 const cycleObjective = ref("提升检索Groundedness与策略稳定性");
 const selfKey = ref("language");
@@ -308,6 +443,91 @@ const latestUndoSnapshotId = computed(() => {
   }
   return "";
 });
+
+const rollbackStates = computed(() => status.value?.rollbackStates ?? []);
+const availableRollbackStates = computed(() => rollbackStates.value.filter((item) => item.available));
+const rollbackStateByTarget = computed(() => {
+  const map = new Map<string, RSIRollbackState>();
+  for (const item of rollbackStates.value) {
+    map.set(item.targetId, item);
+  }
+  return map;
+});
+
+function rollbackStateFor(row: RSIHistoryRecord): RSIRollbackState | undefined {
+  if (!row.targetId) return undefined;
+  return rollbackStateByTarget.value.get(row.targetId);
+}
+
+function rollbackStateText(row: RSIHistoryRecord): string {
+  const state = rollbackStateFor(row);
+  if (!state) return "-";
+  if (state.available) return `可撤销 · ${state.priorSnapshots} 快照`;
+  if (state.bindingModified) return "绑定已修改";
+  return "无可撤销快照";
+}
+
+function canRollback(row: RSIHistoryRecord): boolean {
+  return Boolean(row.targetId && rollbackStateFor(row)?.available);
+}
+
+function presentHistoryStatus(row: RSIHistoryRecord): string {
+  const payload = row.payload;
+  if (payload && typeof payload === "object") {
+    if (payload.promoted === true) return "已晋升";
+    if (typeof payload.error === "string" && payload.error.trim()) return "失败";
+    if (payload.triggered === false && payload.suppressed === true) return "已抑制";
+    if (payload.changed === false) return "无变更";
+  }
+  return "已记录";
+}
+
+function formatHistoryTime(value: string): string {
+  const time = new Date(value);
+  if (Number.isNaN(time.getTime())) return value;
+  return time.toLocaleString();
+}
+
+async function loadHistory(nextOffset = 0) {
+  try {
+    const res = await fetchRSIHistory({ kind: historyKind.value, limit: historyLimit, offset: nextOffset });
+    history.value = res.history || [];
+    historyTotal.value = res.total || 0;
+    historyOffset.value = res.offset || 0;
+    historyError.value = "";
+  } catch (err) {
+    history.value = [];
+    historyTotal.value = 0;
+    historyOffset.value = 0;
+    historyError.value = extractRawError(err);
+  }
+}
+
+async function handleRollback(targetId: string) {
+  const target = targetId.trim();
+  if (!target) return;
+  busy.value = true;
+  lastRawError.value = "";
+  try {
+    const res = await rollbackRSIChampion({
+      targetId: target,
+      reason: rollbackReason.value.trim() || "用户在 RSI 控制台撤销",
+      expectedRevision: status.value?.championRevision,
+    });
+    reportPhase("rolled_back", `已撤销 ${target} 至 Rev ${String(res.championRevision ?? "")}`);
+    rollbackTarget.value = "";
+    await refresh();
+  } catch (err) {
+    reportPhase("failed", `撤销 ${target} 失败`);
+    lastRawError.value = extractRawError(err);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleRollbackTarget() {
+  await handleRollback(rollbackTarget.value);
+}
 
 function reportPhase(rawStatus: string, detail: string) {
   const phase = presentRSIPhase(rawStatus);
@@ -369,10 +589,98 @@ async function refresh() {
     emit("updated", next);
     await loadTrials(trialsOffset.value);
     await loadCampaigns(campaignsOffset.value);
+    await loadHistory(historyOffset.value);
+    await loadBudget();
+    await loadPreAuthorizations();
   } catch (err) {
     lastRawError.value = extractRawError(err);
   } finally {
     loading.value = false;
+  }
+}
+
+async function loadBudget() {
+  try {
+    const snapshot = await fetchRSIBudget();
+    budget.value = snapshot;
+    budgetLimitInput.value = snapshot.global?.limit ?? null;
+  } catch (err) {
+    budget.value = null;
+    lastRawError.value = extractRawError(err);
+  }
+}
+
+async function handleUpdateBudget() {
+  const limit = budgetLimitInput.value;
+  if (limit === null || !Number.isInteger(limit) || limit < 0) {
+    ElMessage.warning("请输入有效的非负整数预算上限");
+    return;
+  }
+  budgetBusy.value = true;
+  lastRawError.value = "";
+  try {
+    const result = await updateRSIGlobalBudgetLimit(limit);
+    reportPhase(result.writeStatus === "verified" ? "verified" : "unknown", `预算上限写入 ${result.writeStatus}`);
+    await refresh();
+  } catch (err) {
+    lastRawError.value = extractRawError(err);
+    await loadBudget();
+  } finally {
+    budgetBusy.value = false;
+  }
+}
+
+async function loadPreAuthorizations() {
+  try {
+    const res = await fetchRSIPreAuthorizations();
+    preAuths.value = res.preAuthorizations || [];
+  } catch (err) {
+    preAuths.value = [];
+    lastRawError.value = extractRawError(err);
+  }
+}
+
+async function handleGrantPreAuthorization() {
+  const target = preAuthTarget.value.trim();
+  if (!target) {
+    ElMessage.warning("请填写预授权目标");
+    return;
+  }
+  preAuthBusy.value = true;
+  lastRawError.value = "";
+  try {
+    await grantRSIPreAuthorization({
+      target,
+      permissions: preAuthPermissions.value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+      maxBudget: preAuthMaxBudget.value,
+      scope: preAuthScope.value.trim() || "strategy",
+      expiresAt: preAuthExpiresAt.value
+        ? new Date(preAuthExpiresAt.value).toISOString()
+        : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    });
+    preAuthTarget.value = "";
+    preAuthPermissions.value = "";
+    await refresh();
+  } catch (err) {
+    lastRawError.value = extractRawError(err);
+  } finally {
+    preAuthBusy.value = false;
+  }
+}
+
+async function handleRevokePreAuthorization(id: string) {
+  preAuthBusy.value = true;
+  lastRawError.value = "";
+  try {
+    await revokeRSIPreAuthorization(id, "用户在 RSI 控制台撤销");
+    await refresh();
+  } catch (err) {
+    lastRawError.value = extractRawError(err);
+  } finally {
+    preAuthBusy.value = false;
   }
 }
 

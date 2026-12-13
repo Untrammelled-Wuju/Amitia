@@ -149,6 +149,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 		c.JSON(200, gin.H{"code": 200, "data": gin.H{"document": document, "acknowledgement": ack}})
 	})
 	queryHandler := func(c *gin.Context) {
+		started := time.Now()
 		actor := security.GetActor(c)
 		if actor == nil || actor.DeviceID == "" {
 			c.AbortWithStatus(401)
@@ -228,6 +229,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 			query.SkipHistoricalConversationList = continuingList && query.HistoricalListCursor == ""
 		}
 		result, err := services.OwnedBusiness.Query(c.Request.Context(), request, query)
+		coordination.W7BMark("router.primaryQuery", started)
 		if err != nil {
 			status := 409
 			if errors.Is(err, coordination.ErrCapabilityGrant) {
@@ -246,6 +248,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 			coreQuery.SkipHistoricalConversationList = true
 			coreQuery.CoreReminderConversations = true
 			page, err := services.OwnedBusiness.Query(c.Request.Context(), coreRequest, coreQuery)
+			coordination.W7BMark("router.coreQuery", started)
 			if err != nil {
 				c.JSON(409, gin.H{"code": "mesh.context_unavailable", "message": err.Error()})
 				return
@@ -272,6 +275,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 			}
 			result.NextCoreCursor = page.Snapshot.NextCursors["conversation"]
 		}
+		coordination.W7BMark("router.queryTotal", started)
 		c.JSON(200, gin.H{"code": 200, "data": result})
 	}
 	mesh.GET("/conversations", queryHandler)
@@ -818,7 +822,9 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 			c.JSON(http.StatusOK, gin.H{"code": 200, "data": groupResponse})
 			return
 		}
+		started := time.Now()
 		response, err := services.OwnedBusiness.RunEvents(messageContext, request, emit)
+		coordination.W7BMark("router.chatRun", started)
 		if err == nil && response.Saved && services.ContinuityOwner != nil && threadID != "" {
 			if observeErr := services.ContinuityOwner.Observe(context.WithoutCancel(c.Request.Context()), owner, response.Scope.RoleID, threadID, continuity.ObservePayload{Version: "v1", ThreadID: threadID, SpaceID: owner.SpaceID, CharacterID: response.Scope.RoleID, ConversationID: response.ConversationID, RequestID: response.RequestID, ExecutionID: response.ExecutionID, UserMessage: request.Message, AssistantReply: response.Text, Source: "owned"}); observeErr != nil {
 				response.AddPostProcessingIssue("continuity", observeErr)

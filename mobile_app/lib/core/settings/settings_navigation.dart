@@ -91,11 +91,6 @@ List<SettingsCategory> buildSettingsCategories({
           route: AppRoutes.settingsStorage,
         ),
         SettingItem(
-          title: '聊天导入',
-          icon: Icons.file_upload_outlined,
-          route: AppRoutes.chatImport,
-        ),
-        SettingItem(
           title: '归档对话',
           icon: Icons.archive_outlined,
           route: AppRoutes.chatLogs,

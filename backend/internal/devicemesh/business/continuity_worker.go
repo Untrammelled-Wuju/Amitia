@@ -279,6 +279,9 @@ func (e *Engine) executeContinuity(parent context.Context, document OwnedContinu
 		}
 		return err
 	}
+	if _, reportErr := e.reportContinuityProgress(parent, document, wait, response.Text); reportErr != nil {
+		amitialog.Printf("[original-error] %v", reportErr)
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		request.RequestID = uuid.NewString()
 		live, _, err := e.Continuity(ctx, request, ContinuityMutation{ID: document.Thread.ID, Action: "read"})

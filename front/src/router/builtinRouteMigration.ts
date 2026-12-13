@@ -37,8 +37,6 @@ const migrationByRoot: Record<string, Omit<BuiltinRouteMigration, "path" | "root
   "/continuity": { capability: "page.provider", priority: 82 },
   "/logs": { capability: "page.provider", priority: 70 },
   "/channel-center": { capability: "page.provider", priority: 78 },
-  "/import": { capability: "page.provider", priority: 76 },
-  "/chat-import": { capability: "page.provider", priority: 76 },
   "/storage": { capability: "page.provider", priority: 75 },
   "/creative-workshop": { capability: "page.provider", priority: 80 },
   "/workshop": { capability: "page.provider", priority: 80 },

@@ -55,7 +55,7 @@ func ownedExpressionPrompt(ctx context.Context, inference business.Inference, ro
 			aff *= 0.4
 		}
 		aff = min(aff, 1.0)
-		proactive := personality.BuildProactivePersonalityBlock(role.Name, preset, role.Gender, aff, false)
+		proactive := personality.BuildProactivePersonalityBlock(role.Name, preset, role.Gender, aff)
 		dynamic = append(dynamic, promptir.ProactiveSceneSection(), promptir.ProactivePersonalityInstructionHeader()+"\n\n"+proactive+"\n\n"+promptir.ProactivePersonalityBoundarySection(), buildProactiveEmotionFromPsyche(runtime))
 	}
 	filtered := parts[:0]

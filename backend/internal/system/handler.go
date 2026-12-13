@@ -15,7 +15,6 @@ import (
 
 	"github.com/u-ai/backend/internal/artifact"
 	"github.com/u-ai/backend/internal/chat"
-	"github.com/u-ai/backend/internal/chat/importbatch"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/extension/kernel/execution"
@@ -44,7 +43,6 @@ type Handler struct {
 	memoryCoreID      string
 	service           Service
 	db                *gorm.DB
-	importRepo        *importbatch.Repository
 	chatSvc           chat.Service
 	unifiedEntry      *interaction.UnifiedEntry
 	reconciliation    *mindruntime.ReconciliationEngine
@@ -72,7 +70,7 @@ func NewHandler(srv Service, db *gorm.DB, chatSvc chat.Service, unifiedEntry *in
 	if service, ok := srv.(*service); ok {
 		service.memoryConsumer = memoryConsumer
 	}
-	h := &Handler{service: srv, db: db, importRepo: importbatch.NewRepository(db), chatSvc: chatSvc, memoryConsumer: memoryConsumer, unifiedEntry: unifiedEntry, reconciliation: reconciliation, shadowState: mindruntime.NewShadowState()}
+	h := &Handler{service: srv, db: db, chatSvc: chatSvc, memoryConsumer: memoryConsumer, unifiedEntry: unifiedEntry, reconciliation: reconciliation, shadowState: mindruntime.NewShadowState()}
 	h.versionInfo.Store(srv.GetVersion())
 	return h
 }

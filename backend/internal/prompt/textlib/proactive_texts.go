@@ -21,8 +21,6 @@ const ProactivePersonalityInstructionHeader = `【主动消息人格指令】
 用户暂时没回，你要主动发一条短消息。必须像你本人说话，禁止通用温柔助手/客服腔。
 以下是你的人格设定、口吻指南、禁止事项和示例对话。严格按照这些来生成主动消息：`
 
-const ProactivePersonalityHarassHeader = `【骚扰模式】可以更黏、更追问，但表达方式仍须符合你的人格设定：`
-
 const ProactiveDefaultNoHistory = "（你们还没有聊过天，发送一条自然的开场消息）"
 
 const ProactiveRecentContextHeader = "=== 最近的对话 ==="

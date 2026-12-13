@@ -324,6 +324,7 @@ func TestRouterVerifiedReceiptReplaysWithoutRedispatch(t *testing.T) {
 	router := newTestRouter(t, []plugincontract.ServiceDescriptor{
 		serviceDescriptor("provider.only", "svc.chat", 10, plugincontract.ServicePlacementCore, ""),
 	}, nil, invoker)
+	router.trustedQuery = trustedAppliedQuery(json.RawMessage(`{"n":1}`))
 
 	if _, err := router.Dispatch(context.Background(), dispatchRequest("svc.chat")); err != nil {
 		t.Fatalf("首次派发失败: %v", err)
@@ -332,7 +333,6 @@ func TestRouterVerifiedReceiptReplaysWithoutRedispatch(t *testing.T) {
 		ScopeKey:       "space-a",
 		IdempotencyKey: "key-1",
 		Attempt:        1,
-		Evidence:       json.RawMessage(`"verified"`),
 	}); err != nil {
 		t.Fatalf("核验失败: %v", err)
 	}
@@ -349,9 +349,9 @@ func TestRouterVerifiedReceiptReplaysWithoutRedispatch(t *testing.T) {
 	}
 }
 
-func TestRouterVerifyRequiresEvidence(t *testing.T) {
+func TestRouterVerifyFailsClosedWithoutTrustedQuery(t *testing.T) {
 	router := newTestRouter(t, nil, nil, &fakeInvoker{})
-	if _, err := router.Verify(context.Background(), VerifyRequest{ScopeKey: "space-a", IdempotencyKey: "key-1", Attempt: 1}); !errors.Is(err, ErrReceiptInvalid) {
-		t.Fatalf("缺少核验证据应失败，实际=%v", err)
+	if _, err := router.Verify(context.Background(), VerifyRequest{ScopeKey: "space-a", IdempotencyKey: "key-1", Attempt: 1}); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("缺少可信回执查询必须 fail-closed，实际=%v", err)
 	}
 }

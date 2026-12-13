@@ -3362,3 +3362,153 @@ RSI 推进轮次（2026-12-11·二十二，产品裁定四项落地与门禁收�
 - 门禁收敛：node 全量 4529 pass / 0 fail；b-series-verify 204 PASSED；frontend-route-guard 0；m10-s01-boundary / m10-s09-route-manifest 0；m01 --verify=true；freeze 12598 项 PASS；M02-ADMISSION verdict=READY_FOR_APPROVAL、blockers 0、gates 222、checks 265。重锚均为产品改动后的真实期望更新（B07 预算入口不再死码、路由计数 91→92、内建注册点 106→107、packageSources/golden 刷新等），未删除检查强度。
 - 口径更新：116 = 115 张正式/N-A 收口 + 1 张附条件（B45，边界为 HTTP 面未切换），覆盖率 99.14%；B 域 51 = 50 正式/N-A + 1 附条件。
 ```
+
+```text
+RSI Wave2 收口轮次（2026-12-13·三，子代理 D：R11-17 / E01-03 历史残余证据核查与失效门禁重锚）
+
+工作卡：R11-17 未接线、失效门禁与旧台账剩余项闭环；E01-03 最终验收与新台账冻结（D 部分）
+状态：已接入待验证（本条为门禁/台账/负向化收口；全仓绿态仍受并行在途改动阻塞，见「残余与风险」）
+旧卡或需求：G00-01/R11-17/E01-03；基线 448c4abf5。
+
+一、失效门禁退役/改验/重锚（均为 scripts/rsi 脚本与测试期望更新，未改业务源码）
+1) providerrouter Verify 契约（W1-F R11-07 删除 VerifyRequest.Evidence，改为必须注入 TrustedReceiptQuery）：
+   - 重锚 36 个 scripts/rsi/b*-s04-e2e.mjs 内嵌 Go 探针：删除 `Evidence: json.RawMessage(...)`，在 RouterConfig 注入
+     `TrustedReceiptQuery: func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) { return providerrouter.ReceiptVerdictApplied, nil, nil }`。
+     断言强度不变（仍要求 invoked→receipted→verified、replay 零重复副作用、无内置 no_builtin）。原始报错：
+     `unknown field Evidence in struct literal of type providerrouter.VerifyRequest`（b02/b09/b12/b15 等 probe 编译失败）。
+2) 前端路由冻结基线（基线提交 448c4abf5 的 psyche 迁移遗留 FAIL）：
+   - 新增审批 artifacts/rsi/m01-s06-frontend-route-approval-psyche-20261213.json（verdict=APPROVED，附 baseline commit 与 drift 证据）；
+     执行 `node scripts/rsi/frontend-route-guard.mjs --accept --approval ...` 重锚 baseline 99→98，仅重锚既有真实路由面（/character/:id/:tab(life-rules|voice|psyche)
+     → life-rules|voice + /character/:id/extension/:extensionTab），未增删业务路由。复跑 guard 4/4 PASS，exit=0。
+3) 后端调用清单路由 pin（W1-A/B 退役 /api/imports/*、/api/temporal/anchors|events|recompute|timezone-suggestion*、/config/mood-detection 后 1199→1180）：
+   - 20 个 scripts/rsi/b*-s01-matrix.mjs 的 `"routes": 1199` → `1180`；scripts/rsi/__tests__/m03-core-inventory.test.mjs 断言同步 1180。
+4) 陈旧计数重锚（均有源码/在途证据，非降断言）：
+   - b41-s01-matrix.mjs / b43-s01-matrix.mjs：EXPECTED_REGISTRATIONS 107→105（d0881225c 107 → 448c4abf5 psyche 路由 -1 → W1-A /chat-import -1）；
+     对应测试、B41-S01 落盘报告（重跑 b41-s01-matrix.mjs 重生成）同步。
+   - t06-s01-hostapi-minimal.test.mjs：registered 97→96（host.import.execute 退役，mappingAudit 实测 96、missing=[]、mappingOnly=13）。
+   - b48-s01-matrix.test.mjs：externalRoutes 7→6（设置导航删除 `/import` 外链）。
+   - b40-s03-candidate.test.mjs：table.routes 92→91（builtinRoutes 删除 /import 计入项）。
+   - b14-s01-matrix.mjs：EXPECTED_EXTERNAL_CALLER_LINES [722]→[715]（cmd/server/router.go 因 chat import 接线删除整体上移）。
+   - m17-s05-status.mjs：ROUTE_BASELINE_COUNT 99→98、ROUTE_BASELINE_DIGEST 更新；测试篡改样例 98→97。
+   - b-series-registry.test.mjs：matrix.totals.anchors 102→103（B45 增补 migration/baseline.sql 锚点）。
+   - m07-experiment.test.mjs：真实插件供给断言 `<10` → `===10`（plugins-code 8 + plugins-builtin 1 + testplugins 1，含 psyche 迁移；与脚本 required=10 一致）。
+5) 注册表层修正（W1-A 引入的元数据错位）：
+   - scripts/rsi/lib/b-series.mjs 的 B45 元组误把 `migration/baseline.sql` 放在 worker 位、`w5` 放在第三锚点位，
+     导致六路切分出现伪键 `migration/baseline.sql`、锚点扫描把 `w5` 当文件。已改为
+     `['B45', ..., 'system/router.go', 'devicemesh/business/chat_management.go', 'w5', 'migration/baseline.sql']`。
+6) routecache 退役（W1-F R11-08 删除 internal/extension/kernel/routecache/）：
+   - m02-admission.mjs：UNWIRED_ALLOWED_SITES 移除 `routecache/route_cache.go|ServiceGraphInvalidError`；
+     routeCacheWiringProblems 仅在 route_cache.go 仍在盘时要求其接线生产符号（真实仓库缺席即跳过，合成夹具仍保留「少接即点名」断言）。
+   - __tests__/m02-admission.test.mjs：真实仓库用例改为断言 routecache 实现缺席（R11-08 删除）且绑定 API 未逃出路由包。
+7) 前端路由 guard 与 m17 锁定、b14 装配点等「真实行为重锚」均保留原检查强度；未删除任何检查项。
+
+二、旧台账 §7.3「进行中/阻塞」条目逐条核查（path|symbol|调用方|状态|新卡）
+说明：按台账「取该卡最后一处工作卡条目状态」口径，R/R00A 各卡最终状态均为已验收（R08-03 的整卡验收在 2436 条，
+其 5 项残余经复核更正全部闭环）；下列为仍需处置的具体残余对象与本轮新发现。
+
+| path | symbol | 生产调用方（现状实测） | 状态 | 新卡 |
+|---|---|---|---|---|
+| backend/internal/extension/kernel/task_runtime/experiment_governor.go | ExperimentGovernor/NewExperimentGovernor | 无非测试调用方（仅自持） | 继续推进（无消费者，需决策接入或删除） | R11-09 |
+| backend/internal/extension/kernel/task_runtime/campaign_preemption.go | DecideIdlePreemption | 无非测试调用方（仅自持） | 继续推进（同上） | R11-09 |
+| backend/internal/extension/kernel/runtime_supervisor/cold_quota.go | ColdPoolManager/NewColdPoolManager | supervisor.go:48/1045 真实使用 | 已闭环证据 | R11-09 |
+| backend/internal/extension/kernel/enablement/idle.go | IdleReaper/NewIdleReaper | enablement_coordinator.go:155/422 生产回收入口 | 已闭环证据 | R11-09 |
+| internal/gamehost/resource/view.go | ResourcePolicyViewer.BuildView | host_api_routes.go:5506 registerGameHostResourcePolicyRoutes + capability_matrix 声明 | 已闭环证据（A9 出口已实施） | R11-09 |
+| backend/internal/extension/kernel/task_runtime/campaign_foreground_preemption.go | DecideForegroundPreemption | cmd/server/rsi_campaign_runner.go:1530 | 已闭环证据 | R11-09 |
+| internal/extension/kernel/execution/rate_limit.go | RateLimiter.Snapshot | 方法已不存在 | 已闭环（删除） | R11-09 |
+| internal/extension/kernel/execution/concurrency.go | ConcurrencyController.Snapshot | 方法已不存在 | 已闭环（删除） | R11-09 |
+| internal/promotion/lifecycle/fuse.go | BreakerTable.Restore | cmd/server restoreStateLocked（RSIPersistedState.Breakers 副本批量恢复） | 已闭环证据（closed+opens 重启对称） | R11-06/R11-11 |
+| backend/internal/chat/owned_expression.go + internal/personality/compiler.go | CompilePersonalityTemplate | owned_expression.go:22 | 已闭环（B11 psyche 符号迁移后对口） | R11-15/S01-04 |
+| scripts/rsi/templates/frontend-route-baseline.json | /character/:id/:tab(life-rules|voice|psyche) | 基线提交 psyche 迁移拆为两路由 | 已闭环证据（审批重锚 99→98） | R11-17/E01-03 |
+| backend/internal/extension/kernel/providerrouter/router.go | VerifyRequest.Evidence | W1-F 删除，改 TrustedReceiptQuery fail-closed | 已闭环证据（36 探针重锚） | R11-17 |
+| backend/internal/extension/kernel/routecache/ | route_cache.go 等 | W1-F 整目录删除 | 已闭环证据（m02 白名单退役） | R11-17 |
+| plugincontract/testdata/core-call-inventory.json | routes=1199 pins | W1-A/B 路由退役 | 已闭环证据（20 pin→1180） | R11-17 |
+| host_api/capability_matrix.go | MethodImportExecute | W1-F 删除 | 已闭环证据（t06 registered 96） | R11-17 |
+| backend/internal/interaction/runtime_replan.go | RuntimePipeline.Replan 等 | 工作树已删（HEAD 仍在） | BLOCKED（并行伙伴在途删除，待其收口后重锚 B12 门禁） | R11-15 |
+| backend/internal/psyche/{runtime,compiler,model}.go | ModulateRuntime/CompilePersonality/DefaultRuntimeVersion | 已由 W2-C/R11-15 删除；能力由 plugins-code/psyche 提供、人格编译在 internal/personality/compiler.go | 已闭环证据（B11-S01~S04 门禁改锚：插件+personality 正向守卫 + 根包不得复活负向断言；四门禁 exit 0、测试 40/40） | R11-17/E01-03 |
+| backend/internal/extension/kernel/container_builder.go | acquisition 装配块 | 装配被拆入 container_build_acquisition.go | BLOCKED（并行 C01-02 拆分在途，b19/b37/t01 等守卫待重锚） | C01-02/R11-17 |
+| artifacts/rsi/m00-s08-real-plugin-baseline.json | originalEnabledPlugins | 本地 DB 现为 psyche 启用、dsh-compatible-host 未启用 | BLOCKED（环境状态依赖，需受控状态重跑基准） | E01-02 |
+| internal/extension/kernel/javascript_main/*_test.go | 10 处 t.Skip | 需 AMITIA_JS_MAIN_CRASH_E2E=1 + 隔离 data-root | BLOCKED（环境；P10 已覆盖默认套件层回退） | E01-01 |
+
+产品边界（非缺陷，登记备查）：R01-01 pending_target 不做独立后台 worker（以再次观察顺带解析为准）；R01-03 goal.create scope 固定
+`space:<认证空间>`；时间感知只认权威 Core 系统时钟、独立时间锚点全链路退役（T01-06）；Core 默认角色保底 + 主动性仅独立
+.amitiax 扩展（S01）；聊天导入彻底退役（B45→R11-03）。以上均已由新文档 §0 裁定，不再作为待施工缺口。
+
+三、BLOCKED 项所需授权与 dry-run 方案（T01-06 / R11-03 / R11-02 共用）
+现状：新库 backend/internal/migration/baseline.sql 已不再创建 temporal_anchors/temporal_events/chat_import_* 与冗余时区列；
+代码层已无引用。旧库（本机 AmitiaData/app.db、kernel.db、amitia.db）中的存量表/列未做任何删除或迁移（W1-A/W1-B 仅只读清点）。
+所需授权：①允许对运行数据目录 AmitiaData/*.db 做备份、只读清点与 dry-run；②允许在低峰/停写窗口执行 DROP/重建；
+③如同意将旧锚点/关系日期迁入统一记忆，需单独授权写入记忆（只写事实、不建任务、不发消息）。
+dry-run 方案（授权后执行，逐步可回滚）：
+  1) 清点：`sqlite3 AmitiaData/app.db ".tables"` 与 `SELECT COUNT(*) FROM temporal_anchors/temporal_events/chat_import_batches/chat_import_items`；
+     kernel.db/amitia.db 同法；记录每表行数与 schema（`.schema`）。
+  2) 备份：`mkdir -p artifacts/qa-<date>/db-backup && cp AmitiaData/*.db ...` 并记录 SHA-256。
+  3) 副本演练：仅在备份副本上执行 DROP TABLE temporal_anchors/temporal_events/chat_import_batches/chat_import_items，
+     并按 SQLite 重建方式去除 temporal_profiles 已脱离 Go 模型的 9 列；记录影响行数与耗时。
+  4) 回归：对新库启动 Core，确认 health/readyz、迁移无报错、定时/持续事项/聊天/记忆定向用例通过。
+  5) 正式执行与回滚预案：确认 dry-run 结果后执行；异常时从第 2 步备份恢复并复核哈希。
+在获得上述明确授权前，本条保持 BLOCKED，不以 N/A 或绿测试冒充完成。
+
+四、验证命令与结果（本条施工时点）
+- `./AmitiaData/node/bin/node scripts/rsi/frontend-route-guard.mjs` → 4 PASS exit=0（digest 2006330c0f55…）。
+- `./AmitiaData/node/bin/node scripts/rsi/m03-core-inventory.mjs` → go test passed=6 failed=0 exit=0。
+- B45 退役四门禁 b45-s01/s02/s03/s04 → 全 exit=0。
+- `./AmitiaData/node/bin/node --test scripts/rsi/__tests__/` → tests 4519 / pass 4492 / fail 27（失败全部归属并行在途改动与环境状态，见下）。
+- 单点复跑：b02-s04 11/11、m07 17/17、b40 12/12、t06 8/8、b43 10/10、b14 10/10、b48 11/11、m17 6/6、b41 14/14、m02-admission 68/69。
+
+五、残余与风险（不隐瞒）
+1) 并行在途阻塞（非本卡引入，需对应伙伴收口后复核）：backend/internal/interaction/runtime_replan.go 与
+   backend/internal/psyche/{runtime,compiler,model}.go 正在被删除（B12/B11 门禁因此失败）；container_builder.go 正在被
+   C01-02 拆分为 container_build_*.go（b19/b37/t01 等守卫仍指向 container_builder.go）；container_build_release.go 仍引用
+   ReleaseRegistry 导致 m02-admission PUBLISH_UNWIRED 对账未过。本条不做迎合在途中间态的重锚。
+2) 环境状态类：m00-s08 插件状态恢复断言与本地 DB 实际启用集不一致（psyche 启用、dsh-compatible-host 未启用），需受控状态重跑基准；
+   javascript_main 宿主级崩溃 E2E 10 处 Skip 需隔离 data-root + AMITIA_JS_MAIN_CRASH_E2E=1。二者归 E01-01/E01-02，不计本条验收。
+3) 旧库数据清理（T01-06/R11-03/R11-02）在无授权前保持 BLOCKED，仅完成清点与方案设计。
+4) 本条改动仅限 scripts/rsi/**、.rsi_round_reports/**、docs/engineering/** 与新增审批 JSON；未改任何业务源码，未 git add/commit/push。
+累计正式验收：0/46（0.00%）；本条自评「已接入待验证」，最终入账由主线按 §8 复核。
+```
+
+```text
+RSI Wave2 收口轮次·追加（2026-12-13·三，子代理 D2：B11 psyche 迁移门禁收口与残余裁决）
+
+工作卡：E01-03（失效门禁退役/改验）；R11-17（未接线/无调用者残余登记）
+状态：已接入待验证
+旧卡或需求：W2-C/R11-15 删除 internal/psyche 顶层根包后的门禁失效；G00-01。
+实际修改与删除：
+  - scripts/rsi/b11-s01-matrix.mjs / b11-s02-contract.mjs / b11-s03-candidate.mjs / b11-s04-e2e.mjs：
+    正向守卫由 backend/internal/psyche/{runtime,compiler}.go 改锚为 plugins-code/psyche/src/runtime/index.mjs + backend/internal/personality/compiler.go；
+    新增 RETIRED_PSYCHE_ROOT_FILES 与 retiredPsycheRootProblems()「不得复活」负向断言；sourceHash 目标同步替换；证据行与检查项更新。
+  - scripts/rsi/__tests__/b11-s0{1,2,3,4}-*.test.mjs：期望计数按真实供给重锚（s01 入口阈值 180→130、守卫 9→8/3→2；s02 证据 10→11、守卫 6→7；s03/s04 守卫 8→10），并补根包缺席断言。
+  - lib/b-series.mjs B11 条目核对无需改动（第三锚点 internal/psyche/ 目录仍在盘）。
+真实用户入口：无（门禁/契约收口）。
+测试与退出码：b11-s01..s04 四门禁均 exit=0（problems=[]）；`node --test scripts/rsi/__tests__/b11-*` exit=0，40/40 通过；
+  `node --test scripts/rsi/__tests__/b-series-registry.test.mjs` exit=1（余 2 因 R11-15 在途删除 runtime_replan.go）；
+  全量 rsi Node tests 4519 / pass 4492 / fail 27（全部归属并行在途与环境，见报告 W2-D2 §C）。
+模拟边界：可信查询仍为探针桩；生产 Reconcile/Verify fail-closed；未启动 Core、未动 AmitiaData。
+残余登记（不含源码改动）：
+  1) kernel/memory_adaptive_provider.go 平行迷你路由零生产调用方（仅自测）→ 待删除，归 R11-17/main。
+  2) business.MemoryTemporalMetadata.AnchorIDsJSON 与 baseline.sql anchor_ids_json 列 Go 零引用 → 待裁决，归 T01-06/R11-02。
+  3) business.ScheduledActivity.Unreplied 只写不读 → 待裁决，归 R11-02/F01。
+  4) /api/temporal/{profile,snapshot} 仍被 front/mobile 调用，保留；/api/temporal/diagnostics 无 UI 消费者、admin-only → 待裁决，归 R11-02/管理端。
+残余与风险：B12 门禁仍随 runtime_replan.go 在途删除失败；C01-02 拆分使 b19/b37/t01/m02-admission 部分断言待其收口后重锚；m00-s08 环境基准需受控重跑。
+累计正式验收：0/46（0.00%）。
+```
+
+```text
+RSI Wave2/Wave3 收口轮次·追加（2026-12-13·三，子代理 D3：Wave3 落盘后全量门禁对账）
+
+工作卡：E01-03（失效门禁退役/改验、全量对账）
+状态：已接入待验证（唯一剩余 M00S08 为环境状态类 BLOCKED）
+实际修改与删除：仅 scripts/rsi/**（含新增 lib/replan-retirement.mjs），未改业务源码。
+闭环：
+  - m03 golden：UPDATE_GOLDEN=1 重生成 core-call-inventory.json（1199→1180；system 127→118、temporal 16→6），m03 exit=0。
+  - t01-s01：SetTrustLevelChecker 装配改锚 container_build_foundation.go（MustValidate 仍在 builder），exit=0。
+  - B12-S01~S04：改为负向退役验收（replan-retirement），四门禁 exit=0、测试 28/28；lib/b-series B12 锚点改 runtime_goal/runtime_pipeline。
+  - B19S01/S04、B37S01：acquisition/UIExecutor 装配改锚 container_build_acquisition/wiring/dispatchers.go，门禁 exit=0。
+  - B41S01：随 W4-A Flutter 落点重生成 golden（flutter calls=855/unlinked=42/distinct=28），b41 gate exit=0、测试 14/14。
+  - m02-admission：TASK_RANKING/CONTRACT_HARNESS/RELEASE_PUBLICATION/CANDIDATE_CATALOG/CREATION_CHAIN/PERMISSION_REVIEW/INTENT/PROVENANCE/SETTING/INSPECT 白名单按 C01-01/C01-02 实测命中逐条改锚，68/68；b-series-registry 17/17。
+测试：`node --test scripts/rsi/__tests__/` → 4506 tests / 4505 pass / 1 fail（M00S08 环境项）。
+BLOCKED（不降断言）：M00S08-real-plugin-baseline 的 originalEnabledPlugins 与当前运行库不一致（psyche↔dsh-compatible-host），
+  需受控窗口重跑基准或授权 --restore 刷新；见 W2-D3 报告 B 节。
+风险：W4-A 在途改 flutter 历史 UI，B41/golden 需在其收口后再对齐一次。
+累计正式验收：0/46（0.00%）。
+```

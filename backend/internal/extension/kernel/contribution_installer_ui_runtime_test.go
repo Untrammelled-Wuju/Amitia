@@ -3,10 +3,14 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
+	"github.com/u-ai/backend/internal/extension/kernel/extension_page_host"
+	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
 	"github.com/u-ai/backend/internal/extension/kernel/schema_ui"
 	"github.com/u-ai/backend/internal/extension/kernel/ui_contribution"
 	"github.com/u-ai/backend/internal/extension/kernel/ui_provider"
@@ -307,5 +311,102 @@ func TestUninstallContributionsRemovesExtensionUIProviders(t *testing.T) {
 	}
 	if _, ok := registry.Get("retained-page-provider"); !ok {
 		t.Fatal("unrelated extension UI provider was removed")
+	}
+}
+
+func TestProactiveInitiativeSchemaPagesInstallIntoUIHost(t *testing.T) {
+	data, err := os.ReadFile("../../../../plugins-code/proactive-initiative/amitia-extension.json")
+	if err != nil {
+		t.Fatalf("read proactive-initiative manifest: %v", err)
+	}
+	manifest, err := plugincontract.Parse(data)
+	if err != nil {
+		t.Fatalf("parse proactive-initiative manifest: %v", err)
+	}
+	extRoot := t.TempDir()
+	safeID := strings.NewReplacer("/", "__", "\\", "__", ":", "_", "..", "_").Replace(manifest.Plugin.ID)
+	generationRoot := filepath.Join(extRoot, "installations", safeID, "generations", "gen-1")
+	for _, schema := range []struct{ platform, source string }{
+		{platform: "desktop", source: "../../../../plugins-code/proactive-initiative/ui/schema/desktop.json"},
+		{platform: "mobile", source: "../../../../plugins-code/proactive-initiative/ui/schema/mobile.json"},
+	} {
+		content, err := os.ReadFile(schema.source)
+		if err != nil {
+			t.Fatalf("read %s schema: %v", schema.platform, err)
+		}
+		target := filepath.Join(generationRoot, "modules", "proactive-initiative-ui", schema.platform, "schema.json")
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatalf("mkdir schema dir: %v", err)
+		}
+		if err := os.WriteFile(target, content, 0o644); err != nil {
+			t.Fatalf("write %s schema: %v", schema.platform, err)
+		}
+	}
+	writeTestBundleMetadata(t, filepath.Join(extRoot, "installations", safeID), generationRoot, manifest.Plugin.ID)
+
+	host := ui_contribution.NewUIHost()
+	pageHost := extension_page_host.NewPageHost(extension_page_host.NewPageRegistry(), extension_page_host.NewSessionManager())
+	installer := &TypedContributionInstaller{container: &Container{
+		ExtRoot:         extRoot,
+		UIHost:          host,
+		PageHost:        pageHost,
+		SchemaValidator: schema_ui.NewValidator(),
+		SchemaRegistry:  schema_ui.NewSchemaRegistry(schema_ui.NewValidator(), nil),
+	}}
+	installed := 0
+	for _, mod := range manifest.Modules {
+		for _, contribution := range mod.Contributions {
+			if contribution.Kind != "ui_page" {
+				continue
+			}
+			defData, err := json.Marshal(contribution.Spec)
+			if err != nil {
+				t.Fatalf("marshal %s: %v", contribution.ID, err)
+			}
+			op, err := installer.buildUIContributionOp(context.Background(), domain.ContributionDefinition{
+				ID:          domain.ContributionID(contribution.ID),
+				ExtensionID: domain.ExtensionID(manifest.Plugin.ID),
+				ModuleID:    domain.ModuleID(mod.ID),
+				Kind:        domain.ContributionKindUIPage,
+			}, defData, 1)
+			if err != nil {
+				t.Fatalf("build ui op %s: %v", contribution.ID, err)
+			}
+			if err := op.doInstall(context.Background()); err != nil {
+				t.Fatalf("install ui op %s: %v", contribution.ID, err)
+			}
+			stored, err := host.GetContribution(ui_contribution.ContributionID(contribution.ID))
+			if err != nil {
+				t.Fatalf("stored contribution %s: %v", contribution.ID, err)
+			}
+			if stored.Entry.Type != ui_contribution.SandboxSchemaRenderer || stored.Entry.SchemaPath == "" {
+				t.Fatalf("unexpected stored ui entry for %s: %+v", contribution.ID, stored.Entry)
+			}
+			installed++
+		}
+	}
+	if installed != 2 {
+		t.Fatalf("expected 2 installed schema pages, got %d", installed)
+	}
+}
+
+func writeTestBundleMetadata(t *testing.T, installationsRoot, generationRoot, extensionID string) {
+	t.Helper()
+	if err := os.MkdirAll(generationRoot, 0o755); err != nil {
+		t.Fatalf("mkdir generation root: %v", err)
+	}
+	current, err := json.Marshal(map[string]string{"generationID": "gen-1"})
+	if err != nil {
+		t.Fatalf("marshal current pointer: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(installationsRoot, "current.json"), current, 0o644); err != nil {
+		t.Fatalf("write current pointer: %v", err)
+	}
+	manifest, err := json.Marshal(map[string]any{"extension": map[string]any{"id": extensionID}})
+	if err != nil {
+		t.Fatalf("marshal bundle manifest: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(generationRoot, "manifest.json"), manifest, 0o644); err != nil {
+		t.Fatalf("write bundle manifest: %v", err)
 	}
 }

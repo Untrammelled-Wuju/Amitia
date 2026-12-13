@@ -45,7 +45,7 @@ test('B19S01 锚点为目录型完整路径', () => {
 
 test('B19S01 证据行与守卫数量固定', () => {
   assert.equal(EVIDENCE_ROWS.length, 11)
-  assert.equal(SOURCE_GUARDS.length, 8)
+  assert.equal(SOURCE_GUARDS.length, 10)
   assert.equal(ABSENT_GUARDS.length, 3)
   assert.equal(WIRING_POINTS.length, 6)
   assert.equal(TEST_ONLY_SYMBOLS.length, 3)

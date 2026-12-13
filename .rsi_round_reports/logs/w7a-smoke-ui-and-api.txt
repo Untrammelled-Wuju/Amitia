@@ -1,0 +1,105 @@
+# W7-A 真机 smoke：UI 表单转储 与 reminders API 返回原文
+
+采集时间：2026-12-13 21:41–21:58 (+0800)
+说明：UI 文本来自 `adb shell uiautomator dump`；API 返回为 adb forward 后本机 curl 的原文（未删改）。
+
+## 1. 导航路径（实测）
+
+底部导航（bounds 中心坐标，物理分辨率 1220x2712）：
+  消息 [0,2478][244,2660] / 任务 [244,2478][488,2660] / 记忆 / 扩展 / 我的
+点击「任务」→ 任务中心：主动任务、持续事项、「计划中的任务 / 暂无任务」
+点击「主动任务」（bounds [54,341][1166,523]）→ 主动任务页：
+  「调度器运行中」「总计 0」「全部 / 待触发 / 已停用/已触发」「暂无主动任务」「创建一个一次性或重复任务」「新建任务」
+点击「新建任务」（bounds [466,1761][754,1917]）→ 底部表单。
+
+## 2. 新建任务表单（创建前，执行内容=提醒）
+
+uiautomator 文本（原样）：
+  content-desc="新建任务"
+  content-desc="Dismiss"
+  text=""（任务标题输入框）
+  text=""（消息内容（可选）输入框）
+  content-desc="执行时间&#10;2026-12-13 21:53:13"
+  content-desc="执行内容&#10;提醒"
+  content-desc="触发规则&#10;不重复"
+  content-desc="默认发送至角色对话，可附加已接入渠道"
+  text="Asia/Shanghai"
+  text="0"           （最多执行次数）
+  content-desc="系统通知"（开关，默认开）
+  content-desc="创建"
+
+「执行内容」下拉展开项（两 kind 均在）：
+  content-desc="提醒"
+  content-desc="主动消息"
+  坐标：提醒 [0,1318][1220,1474]；主动消息 [0,1474][1220,1630]
+
+频率字段残留检查（F01-05）：
+  表单仅出现：执行时间、执行内容、触发规则（不重复/每日/每周/每月/工作日/间隔/Cron）、
+  时区、结束时间（可选 ISO 8601）、最多执行次数、系统通知。
+  未出现任何「频率(0–100)/每日上限/最小间隔/降频/安静时段/发送上限」类字段。→ 创建表单 PASS。
+
+## 3. UI 提交实测（关键：失败）
+
+在表单填入标题并点「创建」，每次点击都真实发出请求，但全部 400：
+
+logcat 原文（AmitiaRuntime stdout， repeated）：
+12-13 21:46:14.417 E/AmitiaRuntime(12500): stdout: [GIN] 2026/12/13 - 13:46:14 | 400 |   7.79ms |       127.0.0.1 | POST     "/api/reminders"
+12-13 21:46:38.624 E/AmitiaRuntime(12500): stdout: [GIN] 2026/12/13 - 13:46:38 | 400 |   1.18ms |       127.0.0.1 | POST     "/api/reminders"
+12-13 21:46:43.126 E/AmitiaRuntime(12500): stdout: [GIN] 2026/12/13 - 13:46:43 | 400 |   1.61ms |       127.0.0.1 | POST     "/api/reminders"
+12-13 21:46:53.746 E/AmitiaRuntime(12500): stdout: [GIN] 2026/12/13 - 13:46:53 | 400 |   1.6ms |       127.0.0.1 | POST     "/api/reminders"
+12-13 21:49:09.146 E/AmitiaRuntime(12500): stdout: [GIN] 2026/12/13 - 13:49:09 | 400 |   6.66ms |       127.0.0.1 | POST     "/api/reminders"
+
+表单未关闭、列表仍「暂无主动任务」，说明创建被后端拒绝（UI 侧应有「保存失败：…」SnackBar，因真机被切前台未截到）。
+
+## 4. API 直接探测（定位 400 根因）
+
+凭据来源：run-as com.amitia.amitia_app.debug cat files/amitia/data/security/local-token（本地回环凭据，未外泄）。
+
+### 4.1 空 body
+$ curl -s -X POST -H "X-Amitia-Local-Token: …" -d '{}' /api/reminders
+{"code":400,"data":null,"msg":"创建任务必须提供有效请求编号"}
+HTTP:400
+
+### 4.2 有 kind/remindAt，无 characterId（复刻 UI  payload 关键缺口）
+$ curl -s -X POST -H "X-Amitia-Local-Token: …" -d '{"title":"w7a-probe","requestId":"w7a-probe-1","kind":"user_reminder","remindAt":"2026-12-13T22:00:00+08:00","timezone":"Asia/Shanghai"}' /api/reminders
+{"code":400,"data":null,"msg":"所属角色不能为空"}
+HTTP:400
+
+→ 与 UI 提交同码（400），错误文案指向「所属角色不能为空」。
+
+### 4.3 补 characterId（默认角色）后成功
+默认角色（GET /api/characters）：
+{"code":200,"data":[{"id":"50ea7429-8a3e-4946-b7b7-0d40a2cbe5be","name":"新角色","isDefault":1,"status":"enabled","isActive":1,...}]}
+
+$ curl -s -X POST -H "X-Amitia-Local-Token: …" -d '{"title":"w7a-probe3","requestId":"w7a-probe-3","kind":"user_reminder","characterId":"50ea7429-8a3e-4946-b7b7-0d40a2cbe5be","remindAt":"2026-12-13T22:30:00+08:00","timezone":"Asia/Shanghai","channel":"web"}' /api/reminders
+{"code":200,"data":{"localAnchorAt":"2026-12-13 22:30:00","localRemindAt":"2026-12-13 22:30:00","id":"reminder-b6f9dd7b-6e58-53ca-b09f-4153009240d6","caller":{"spaceId":"space_rwbrflz7ubnxeibswyqtm3v2cu","deviceId":"dev_af6c58a5-8a9e-409c-8d81-ba8277e16d60"},"createdBy":{"spaceId":"space_rwbrflz7ubnxeibswyqtm3v2cu","deviceId":"dev_af6c58a5-8a9e-409c-8d81-ba8277e16d60"},"ownerId":"space_rwbrflz7ubnxeibswyqtm3v2cu","executionMode":"local","kind":"user_reminder","source":"manual","title":"w7a-probe3","content":"","channel":"web","channels":null,"channelTargets":null,"systemNotification":true,"conversationId":"","characterId":"50ea7429-8a3e-4946-b7b7-0d40a2cbe5be","remindAt":"2026-12-13T14:30:00Z","anchorAt":"2026-12-13T14:30:00Z","repeatRule":"none","recurrence":{"type":"none"},"timezone":"Asia/Shanghai","enabled":1,"paused":false,"state":"enabled","generation":1,"requestId":"w7a-probe-3","binding":{"memoryRoleId":"50ea7429-8a3e-4946-b7b7-0d40a2cbe5be","spaceId":"space_rwbrflz7ubnxeibswyqtm3v2cu","initiatorDeviceId":"dev_af6c58a5-8a9e-409c-8d81-ba8277e16d60","targetDeviceId":"dev_af6c58a5-8a9e-409c-8d81-ba8277e16d60","coreId":"space_rwbrflz7ubnxeibswyqtm3v2cu","providerEpoch":1,"coordinated":true,"modeRevision":1,"permissionRevision":1,"roleId":"50ea7429-8a3e-4946-b7b7-0d40a2cbe5be","targetPermissionRevision":1,"targetProviderEpoch":1,"roleRevision":3,"authorizationRealm":"space_rwbrflz7ubnxeibswyqtm3v2cu","roleOwnerId":"space_rwbrflz7ubnxeibswyqtm3v2cu","resourceOwnerId":"dev_af6c58a5-8a9e-409c-8d81-ba8277e16d60","requestId":"reminder-b6f9dd7b-6e58-53ca-b09f-4153009240d6/prepare"},"createdAt":"2026-12-13T13:56:32.212271756Z","updatedAt":"2026-12-13T13:56:32.218444602Z","saved":true},"msg":"操作成功"}
+HTTP:200
+
+随后 GET /api/reminders 返回同一条（列表回读成功）。
+
+## 5. 根因（只读源码比对）
+
+运行中的内嵌 runtime 由 HEAD 构建（sourceCommit=HEAD），其 backend/internal/reminder/service.go 含：
+  if strings.TrimSpace(request.CharacterID) == "" {
+      return nil, nil, errors.New("所属角色不能为空")
+  }
+
+而当前脏工作树已删除该早退校验（git diff 显示删除该行），期望由
+devicemesh/business.AuthorizeScheduledMessage 在 RoleID 为空时调用 resolveTrustedDefaultRole 解析默认角色。
+但移动端 reminders_page.dart 的新建 payload（约 L1709-1741）从不携带 characterId：
+  final data = {kind, title, content, channel, remindAt, repeatRule, requestId,
+                generation, timezone, recurrence, endAt, maxOccurrences,
+                systemNotification, channelTargets};
+→ 在 HEAD 版 runtime 上，UI 创建必然 400；在「当前源码构建的 runtime」上才可能走默认角色解析。
+即：本机 APK 的原生 runtime 与脏工作树后端不同源，属构建产物版本错位，非 UI 交互缺陷。
+
+## 6. 未完成项（设备掉线，未执行）
+
+- 编辑触发规则并保存（UI）
+- 暂停 → 恢复（UI）
+- 立即执行（UI/接口）
+- 执行历史回读（UI）
+- 连续两次立即执行的无重复消息断言
+- 系统通知 / SSE 事件观测
+- 重启 App 后状态一致性
+- 通过 UI 成功创建 user_reminder 与 proactive_task 各一（受 §5 阻断）

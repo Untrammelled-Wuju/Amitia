@@ -14,10 +14,9 @@ export const MANIFEST_PATH = `${OUT_DIR}/m02-admission-manifest.json`
 export const SANCTIONED_CONSUMER_PACKAGES = [
   'backend/internal/extension/kernel/providerrouter/'
 ]
-// plugincontract 目录面的获批包外消费者：route_cache 只复用其图校验错误类型。
-export const UNWIRED_ALLOWED_SITES = [
-  { path: 'backend/internal/extension/kernel/routecache/route_cache.go', symbols: ['ServiceGraphInvalidError'] }
-]
+// plugincontract 目录面的获批包外消费者。routecache 已按 R11-08 整体删除，
+// 原 route_cache.go|ServiceGraphInvalidError 白名单同步退役（实现缺席不再需要豁免）。
+export const UNWIRED_ALLOWED_SITES = []
 
 export const CANONICAL_KERNEL_HOSTS = new Set([
   'backend/internal/extension/kernel/container.go',
@@ -545,7 +544,9 @@ export const TASK_RANKING_SYMBOLS = ['RankingStrategy', 'RankingPolicy', 'NewRan
 // 排序策略的获批包外接线点：ToolFacade 生产消费者、编排/自评器与其测试。
 export const TASK_RANKING_ALLOWED_SITES = [
   { path: 'backend/internal/extension/kernel/tool_facade.go', symbols: ['RankingPolicy', 'RankingWeights'] },
-  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['RankingWeights', 'StrategySnapshot'] },
+  // C01-01 拆分后，排序策略与快照落在 rsi_models.go，权重应用落在 rsi_promotion.go。
+  { path: 'backend/cmd/server/rsi_models.go', symbols: ['RankingWeights', 'StrategySnapshot'] },
+  { path: 'backend/cmd/server/rsi_promotion.go', symbols: ['RankingWeights'] },
   { path: 'backend/cmd/server/rsi_evaluator.go', symbols: ['RankingWeights'] },
   { path: 'backend/cmd/server/rsi_evaluator_execution_test.go', symbols: ['ErrRankingStrategyMissing'] },
   { path: 'backend/cmd/server/rsi_r0404_consumption_test.go', symbols: ['RankingWeights'] },
@@ -564,31 +565,45 @@ export const ARTIFACT_IDENTITY_ALLOWED_SITES = [
 ]
 export const CONTRACT_HARNESS_ALLOWED_SITES = [
   { path: 'backend/cmd/server/rsi_evaluator_plugin_contract.go', symbols: ['ContractCase', 'HarnessPolicy', 'RunContractSuite'] },
-  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['HarnessInvoker'] }
+  { path: 'backend/cmd/server/rsi_models.go', symbols: ['HarnessInvoker'] }
 ]
 export const RELEASE_PUBLICATION_ALLOWED_SITES = [
   { path: 'backend/cmd/server/rsi_capability_provisioner.go', symbols: ['ReleaseRegistry'] },
-  { path: 'backend/internal/extension/kernel/release_signing.go', symbols: ['SigningKey'] }
+  // C01-02 容器装配拆分后，发布注册与签名装配分别落在 release/state/options 阶段文件。
+  { path: 'backend/internal/extension/kernel/container_build_release.go', symbols: ['ReleaseRegistry'] },
+  { path: 'backend/internal/extension/kernel/container_build_state.go', symbols: ['ReleaseRegistry'] },
+  { path: 'backend/internal/extension/kernel/release_signing.go', symbols: ['SigningKey'] },
+  { path: 'backend/internal/extension/kernel/container_builder_options.go', symbols: ['SigningKey'] }
 ]
 export const CANDIDATE_CATALOG_ALLOWED_SITES = [
   { path: 'backend/cmd/server/rsi_capability_provisioner.go', symbols: ['CandidateSpec'] },
-  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['CandidateSpec'] }
+  // C01-01/C01-02 拆分后，候选规格装配落在 rsi_capability.go，目录构造落在 assemble 阶段文件。
+  { path: 'backend/cmd/server/rsi_capability.go', symbols: ['CandidateSpec'] },
+  { path: 'backend/internal/extension/kernel/container_build_assemble.go', symbols: ['NewCandidateCatalog'] }
 ]
 export const CREATION_CHAIN_ALLOWED_SITES = [
   { path: 'backend/cmd/server/rsi_capability_provisioner.go', symbols: ['EvaluationReceipt'] },
   { path: 'backend/cmd/server/rsi_evaluator.go', symbols: ['EvaluationReceipt'] },
   { path: 'backend/cmd/server/rsi_evaluator_plugin_contract.go', symbols: ['EvaluationReceipt'] },
-  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['PublishRequest'] }
+  // C01-01/C01-02 拆分后，发布请求装配落在 rsi_capability.go / rsi_models.go，创建链构造落在 assemble 阶段文件。
+  { path: 'backend/cmd/server/rsi_capability.go', symbols: ['PublishRequest'] },
+  { path: 'backend/cmd/server/rsi_models.go', symbols: ['PublishRequest'] },
+  { path: 'backend/internal/extension/kernel/container_build_assemble.go', symbols: ['NewCreationChain'] }
 ]
 export const PERMISSION_REVIEW_ALLOWED_SITES = [
-  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['CapabilityRequest'] }
+  // C01-01 拆分后，能力请求面落在 rsi_capability.go 与 rsi_models.go。
+  { path: 'backend/cmd/server/rsi_capability.go', symbols: ['CapabilityRequest'] },
+  { path: 'backend/cmd/server/rsi_models.go', symbols: ['CapabilityRequest'] }
 ]
 export const INTENT_ALLOWED_SITES = [
-  { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['ClassifyInteraction', 'InteractionInput', 'SourceTrust'] },
+  // C01-01 拆分后，意图分级入口从 rsi_orchestrator.go 迁至 rsi_chat_ingress.go。
+  { path: 'backend/cmd/server/rsi_chat_ingress.go', symbols: ['ClassifyInteraction', 'InteractionInput', 'SourceTrust'] },
   { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['ClassifyInteraction', 'InteractionInput', 'InteractionIntent', 'SourceTrust'] }
 ]
 export const PROVENANCE_ALLOWED_SITES = [
   { path: 'backend/cmd/server/rsi_control_tool_runner.go', symbols: ['Provenance'] },
+  // C01-01 拆分后，溯源字段新增 rsi_models.go 承载；orchestrator 内装配仍保留。
+  { path: 'backend/cmd/server/rsi_models.go', symbols: ['Provenance'] },
   { path: 'backend/cmd/server/rsi_orchestrator.go', symbols: ['AuthorizeMutation', 'MutationRequest', 'Provenance'] },
   { path: 'backend/cmd/server/rsi_routes.go', symbols: ['Provenance'] },
   { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['AuthorizeMutation', 'MutationRequest', 'Provenance', 'ProvenanceKind'] }
@@ -597,9 +612,12 @@ export const CONFIRM_ALLOWED_SITES = [
   { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['AnalyzeUtterance', 'ConfirmUtterance', 'UtteranceDecision'] }
 ]
 export const SETTING_ALLOWED_SITES = [
+  // rsi_budget_settings.go 是预算设置的合法应用方（同源设置写入）。
+  { path: 'backend/cmd/server/rsi_budget_settings.go', symbols: ['SettingApplyResult', 'SettingPlan'] },
   { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['RevisionConflictError', 'SettingApplyResult', 'SettingPlan'] }
 ]
 export const INSPECT_ALLOWED_SITES = [
+  { path: 'backend/cmd/server/rsi_budget_settings.go', symbols: ['InspectSetting'] },
   { path: 'backend/cmd/server/rsi_self_control.go', symbols: ['InspectSetting'] }
 ]
 export const UNDO_ALLOWED_SITES = [
@@ -2048,6 +2066,9 @@ export function routeCacheWiringProblems(root) {
     if (hit.inRouteCache || hit.inRouteE2E || hit.inRouteConformance) continue
     problems.push(`binding API used outside the routing packages: ${hit.path} -> ${hit.symbol}`)
   }
+  // routecache 已按 R11-08 删除：真实仓库缺席时不再要求其接线生产符号；
+  // 仅在文件仍存在（含测试夹具）时保留“少接一个 API 即点名”的定向断言。
+  if (!existsSync(resolve(root, ROUTE_CACHE_ENTRY_FILE))) return problems
   const production = hits.filter((hit) => hit.inRouteCache && hit.path === ROUTE_CACHE_ENTRY_FILE)
   for (const symbol of ROUTE_CACHE_PRODUCTION_SYMBOLS) {
     if (!production.some((hit) => hit.symbol === symbol)) problems.push(`route_cache.go does not wire plugincontract.${symbol}`)

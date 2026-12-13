@@ -75,7 +75,7 @@ export const SOURCE_GUARDS = [
   },
   {
     file: INVENTORY_FILE,
-    patterns: ['"domains"', '"routes": 1199'],
+    patterns: ['"domains"', '"routes": 1180'],
     why: '路由级盘点必须存在且可对齐，工具注册面是否经路由暴露才有依据'
   }
 ]

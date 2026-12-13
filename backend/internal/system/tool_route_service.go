@@ -57,17 +57,13 @@ func (s *service) systemTimeResult(body map[string]interface{}) map[string]inter
 		"routed":            true,
 		"tool":              "system_time",
 		"source":            "temporal-runtime",
-		"timezoneConfirmed": snapshot.Signals.UserTimezoneConfirmed,
+		"timezoneConfirmed": true,
+		"timezone":          snapshot.UserTime.Timezone,
 		"utc":               snapshot.NowUTC.Format(time.RFC3339),
 	}
-	if snapshot.Signals.UserTimezoneConfirmed {
-		result["userLocal"] = fmt.Sprintf("%s %s %s", snapshot.UserTime.LocalTime.Format("15:04:05"), snapshot.UserTime.Weekday, snapshot.UserTime.Daypart)
-		result["userWeekday"] = snapshot.UserTime.Weekday
-		result["userDaypart"] = snapshot.UserTime.Daypart
-	} else {
-		result["referenceLocal"] = fmt.Sprintf("%s %s %s", snapshot.CharacterTime.LocalTime.Format("15:04:05"), snapshot.CharacterTime.Weekday, snapshot.CharacterTime.Daypart)
-		result["timezoneWarning"] = "用户实际时区尚未确认"
-	}
+	result["userLocal"] = fmt.Sprintf("%s %s %s", snapshot.UserTime.LocalTime.Format("15:04:05"), snapshot.UserTime.Weekday, snapshot.UserTime.Daypart)
+	result["userWeekday"] = snapshot.UserTime.Weekday
+	result["userDaypart"] = snapshot.UserTime.Daypart
 	result["characterLocal"] = fmt.Sprintf("%s %s %s", snapshot.CharacterTime.LocalTime.Format("15:04:05"), snapshot.CharacterTime.Weekday, snapshot.CharacterTime.Daypart)
 	result["weekday"] = snapshot.NowUTC.Weekday().String()
 	result["timestamp_unix_ms"] = snapshot.NowUTC.UnixMilli()

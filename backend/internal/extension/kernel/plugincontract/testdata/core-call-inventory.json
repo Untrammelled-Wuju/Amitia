@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "routes": 1199,
-  "mapped": 1199,
+  "routes": 1180,
+  "mapped": 1180,
   "unmapped": 0,
   "domains": [
     {
@@ -222,14 +222,14 @@
     },
     {
       "domain": "system",
-      "routes": 127,
-      "mapped": 127,
+      "routes": 118,
+      "mapped": 118,
       "unmapped": 0
     },
     {
       "domain": "temporal",
-      "routes": 16,
-      "mapped": 16,
+      "routes": 6,
+      "mapped": 6,
       "unmapped": 0
     },
     {
@@ -283,13 +283,13 @@
   ],
   "handlerKinds": {
     "closure": 110,
-    "delegation": 65,
+    "delegation": 67,
     "factory": 23,
     "function": 6,
-    "method": 995
+    "method": 974
   },
   "sideEffects": {
-    "db.read": 184,
+    "db.read": 180,
     "db.write": 52,
     "file.write": 7,
     "stream.write": 10
@@ -297,10 +297,10 @@
   "uiHosts": [
     {
       "host": "web",
-      "files": 183,
-      "calls": 871,
-      "linked": 788,
-      "prefixes": 66,
+      "files": 181,
+      "calls": 851,
+      "linked": 769,
+      "prefixes": 65,
       "unlinked": 17,
       "unlinkedPaths": [
         "/api/ai/character",
@@ -321,15 +321,15 @@
         "/api/reminders-archive",
         "/api/rsi"
       ],
-      "digest": "fb855b1a7050c824c5bf341e463cad39b65f48da15b25a1f87385975afa2c775"
+      "digest": "a6896abd17993f9ffef0592ff7efc7138e13a73241ea67c48496804175e5abbc"
     },
     {
       "host": "flutter",
-      "files": 101,
-      "calls": 875,
-      "linked": 793,
-      "prefixes": 44,
-      "unlinked": 38,
+      "files": 100,
+      "calls": 855,
+      "linked": 770,
+      "prefixes": 43,
+      "unlinked": 42,
       "unlinkedPaths": [
         "/api/desktop-pets/installations/:param/${enabled",
         "/api/device-mesh/v1/workbench/browser/read",
@@ -351,14 +351,17 @@
         "/api/my/observability/overview",
         "/api/rsi/approvals/:id/decision",
         "/api/rsi/approvals/:param/decision",
+        "/api/rsi/budget",
         "/api/rsi/campaigns",
         "/api/rsi/campaigns/control",
+        "/api/rsi/history",
         "/api/rsi/reflect",
+        "/api/rsi/rollback",
         "/api/rsi/self-control/execute",
         "/api/rsi/status"
       ],
-      "digest": "acb91341d3e4672e71598f88d7bfd0a352663ee3e80dc1e55e64ed3b3ea0d658"
+      "digest": "b38941058f864f29331e91e0220f9722c731fe08698cd0bc0dcaa3f11f07eb58"
     }
   ],
-  "digest": "70ae4ad8a7e58d6710f1278fc17e9ffeb72a65d28773906ddb182effdcb3c149"
+  "digest": "37f471dea5147150c748a337cc3d02a5a99e77e37b99e7a2551f3391e779f0c9"
 }

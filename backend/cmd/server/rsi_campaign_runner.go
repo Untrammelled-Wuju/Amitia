@@ -144,8 +144,79 @@ type RSICampaignRunner struct {
 	foregroundGate chan struct{}
 	foregroundWhy  string
 
+	yieldedMu  sync.Mutex
+	yieldedIDs map[string]bool
+
 	autonomousMu     sync.Mutex
 	autonomousPolicy RSIAutonomousResearchPolicy
+}
+
+func (r *RSICampaignRunner) markForegroundYielded(id string) {
+	if r == nil || strings.TrimSpace(id) == "" {
+		return
+	}
+	r.yieldedMu.Lock()
+	if r.yieldedIDs == nil {
+		r.yieldedIDs = map[string]bool{}
+	}
+	r.yieldedIDs[id] = true
+	r.yieldedMu.Unlock()
+}
+
+func (r *RSICampaignRunner) clearForegroundYielded(id string) {
+	if r == nil || strings.TrimSpace(id) == "" {
+		return
+	}
+	r.yieldedMu.Lock()
+	delete(r.yieldedIDs, id)
+	r.yieldedMu.Unlock()
+}
+
+// ResumeForegroundYielded 把「因前台抢占而让路」的 campaign 重新入队，与用户主动
+// 暂停区分开：前者在前台释放后的下一个调度 tick 自动续跑，后者保持 paused 直到
+// 用户显式 resume。标记只存在内存中，进程重启后让路记录按 paused 保守处理，不丢任务。
+func (r *RSICampaignRunner) ResumeForegroundYielded(ctx context.Context) (int, error) {
+	if r == nil || r.db == nil || r.ForegroundPreempted() {
+		return 0, nil
+	}
+	r.yieldedMu.Lock()
+	ids := make([]string, 0, len(r.yieldedIDs))
+	for id := range r.yieldedIDs {
+		ids = append(ids, id)
+	}
+	r.yieldedMu.Unlock()
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	resumed := 0
+	var errs []error
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
+		now := time.Now().UTC()
+		res := r.db.WithContext(ctx).Model(&RSICampaignRecord{}).
+			Where("id = ? AND status = ?", id, string(CampaignStatusPaused)).
+			Updates(map[string]any{
+				"status":     string(CampaignStatusQueued),
+				"last_error": "",
+				"revision":   gorm.Expr("revision + 1"),
+				"updated_at": now,
+			})
+		if res.Error != nil {
+			errs = append(errs, fmt.Errorf("rsi campaign: resume foreground-yielded %s: %w", id, res.Error))
+			continue
+		}
+		if res.RowsAffected != 1 {
+			continue
+		}
+		r.yieldedMu.Lock()
+		delete(r.yieldedIDs, id)
+		r.yieldedMu.Unlock()
+		resumed++
+	}
+	return resumed, errors.Join(errs...)
 }
 
 var (
@@ -181,7 +252,8 @@ func (r *RSICampaignRunner) PreemptForeground(reason string) {
 	}
 }
 
-// ReleaseForeground 重新放行调度；已让行的步骤保持落定状态，不会被自动续跑。
+// ReleaseForeground 重新放行调度；让路步骤保持落定状态，随后由调度器在下一个
+// tick 通过 ResumeForegroundYielded 自动续跑。
 func (r *RSICampaignRunner) ReleaseForeground() {
 	if r == nil {
 		return
@@ -1572,6 +1644,7 @@ func (r *RSICampaignRunner) ControlCampaign(ctx context.Context, campaignID, spa
 	if res.RowsAffected != 1 {
 		return RSICampaignRecord{}, errors.New("rsi campaign: control cas conflict")
 	}
+	r.clearForegroundYielded(rec.ID)
 	rec.Status = nextStatus
 	rec.Revision++
 	rec.UpdatedAt = now
@@ -2394,6 +2467,9 @@ func (r *RSICampaignRunner) StepCampaign(ctx context.Context, campaignID, spaceI
 		if strings.TrimSpace(rec.LastError) == "" {
 			rec.LastError = cause.Error()
 		}
+	}
+	if errors.Is(stepInterruptionCause(stepCtx), errCampaignForegroundYield) && rec.Status == string(CampaignStatusPaused) {
+		r.markForegroundYielded(rec.ID)
 	}
 	if rec.Status == string(CampaignStatusPaused) {
 		phaseErr = nil

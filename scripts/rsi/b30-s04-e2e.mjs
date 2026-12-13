@@ -182,6 +182,7 @@ func b30TestRouter(t *testing.T, providers []plugincontract.ServiceDescriptor, r
 		Receipts:   receipts,
 		Invoker:    invoker,
 		Trust:      providerrouter.TrustFunc(func(string) plugincontract.TrustLevel { return plugincontract.TrustUserTrusted }),
+		TrustedReceiptQuery: func(context.Context, providerrouter.Receipt) (providerrouter.ReceiptVerdict, json.RawMessage, error) { return providerrouter.ReceiptVerdictApplied, nil, nil },
 		NewTraceID: func() string { return "trace-b30" },
 		Now:        func() time.Time { return time.Unix(1764547200, 0).UTC() },
 	})
@@ -220,7 +221,6 @@ func TestB30RouterProbe(t *testing.T) {
 		ScopeKey:       dispatched.Receipt.ScopeKey,
 		IdempotencyKey: dispatched.Receipt.IdempotencyKey,
 		Attempt:        dispatched.Receipt.Attempt,
-		Evidence:       json.RawMessage("{\\"verified\\":true}"),
 	})
 	if err != nil {
 		t.Fatalf("b30-s04 error=verify 原因=%v", err)

@@ -138,6 +138,7 @@ type PageNavigationQuery struct {
 type PageNavigationItem struct {
 	PageID      PageID      `json:"pageId"`
 	ExtensionID ExtensionID `json:"extensionId"`
+	RouteKey    string      `json:"routeKey"`
 	Title       string      `json:"title"`
 	Description string      `json:"description,omitempty"`
 	Icon        string      `json:"icon,omitempty"`
@@ -269,6 +270,7 @@ func (r *pageRegistry) ListNavigation(ctx context.Context, query PageNavigationQ
 		items = append(items, PageNavigationItem{
 			PageID:      def.PageSpec.PageID,
 			ExtensionID: def.extensionID,
+			RouteKey:    def.PageSpec.RouteKey,
 			Title:       def.PageSpec.Title.Default,
 			Description: def.PageSpec.Description.Default,
 			Icon:        def.PageSpec.Icon,

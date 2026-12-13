@@ -4,6 +4,7 @@ package system
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,5 +138,182 @@ func TestUpdateThemeRejectsInvalidValues(t *testing.T) {
 	}
 	if svc.getAppSetting("theme") != "midnight" || svc.getAppSetting("theme_accent_color") != "#AABBCC" {
 		t.Fatal("rejected theme update must not persist")
+	}
+}
+
+func TestUpdateAppConfigExpectedRevisionConflictDoesNotOverwrite(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	ctx := context.Background()
+	if _, err := svc.UpdateAppConfigContext(ctx, map[string]interface{}{"language": "zh-CN"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.UpdateAppConfigContext(ctx, map[string]interface{}{"language": "en-US", "expectedRevision": 2.0})
+	if err == nil || !strings.Contains(err.Error(), "revision conflict") {
+		t.Fatalf("err=%v", err)
+	}
+	if svc.getAppSetting("language") != "zh-CN" {
+		t.Fatalf("stale write overwrote value: %q", svc.getAppSetting("language"))
+	}
+}
+
+func TestUpdateAppConfigEmptyValuePersists(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	result, err := svc.UpdateAppConfigContext(context.Background(), map[string]interface{}{
+		"settings": map[string]interface{}{"setup_step": ""},
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if result["writeStatus"] != "verified" {
+		t.Fatalf("writeStatus=%v", result["writeStatus"])
+	}
+	if svc.getAppSetting("setup_step") != "" {
+		t.Fatalf("empty setup_step not persisted")
+	}
+}
+
+func TestUpdateAppConfigBatchConflictRollsBackEveryKey(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	ctx := context.Background()
+	if _, err := svc.UpdateAppConfigContext(ctx, map[string]interface{}{"language": "zh-CN", "theme": "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.UpdateAppConfigContext(ctx, map[string]interface{}{
+		"language": "en-US",
+		"theme":    "light",
+		"expectedRevisions": map[string]interface{}{
+			"theme": 99.0,
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "revision conflict") {
+		t.Fatalf("err=%v", err)
+	}
+	if svc.getAppSetting("language") != "zh-CN" || svc.getAppSetting("theme") != "dark" {
+		t.Fatalf("partial batch persisted: language=%q theme=%q", svc.getAppSetting("language"), svc.getAppSetting("theme"))
+	}
+}
+
+func TestUpdateAppConfigRejectsUnconsumedRuntimeSetting(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	svc.AttachSettingsCatalog(NewSettingsCatalog())
+	_, err := svc.UpdateAppConfigContext(context.Background(), map[string]interface{}{
+		"settings": map[string]interface{}{"rsi.auto_evolve": "true"},
+	})
+	if err == nil || !errors.Is(err, ErrSettingNoConsumer) {
+		t.Fatalf("err=%v want ErrSettingNoConsumer", err)
+	}
+	if value, revision, _ := NewSettingsStore(svc.db).Get("rsi.auto_evolve"); value != "" || revision != 0 {
+		t.Fatalf("unconsumed runtime setting persisted: value=%q revision=%d", value, revision)
+	}
+}
+
+func TestUpdateAppConfigNotifiesRegisteredConsumerAndVerifies(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	catalog := NewSettingsCatalog()
+	svc.AttachSettingsCatalog(catalog)
+	applied := ""
+	if err := catalog.RegisterConsumer("rsi.auto_reflect", SettingConsumerFuncs{
+		ApplyFn: func(_ context.Context, _, value string) error { applied = value; return nil },
+		ReadFn:  func(_ context.Context, _ string) (string, bool, error) { return applied, applied != "", nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.UpdateAppConfigContext(context.Background(), map[string]interface{}{
+		"settings": map[string]interface{}{"rsi.auto_reflect": "false"},
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if applied != "false" {
+		t.Fatalf("consumer applied=%q", applied)
+	}
+	if result["writeStatus"] != "verified" {
+		t.Fatalf("writeStatus=%v writes=%v", result["writeStatus"], result["writes"])
+	}
+}
+
+func TestUpdateThemeExpectedRevisionConflictKeepsTheme(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	ctx := context.Background()
+	if _, err := svc.UpdateThemeContext(ctx, map[string]interface{}{"preset": "midnight"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.UpdateThemeContext(ctx, map[string]interface{}{"preset": "azure", "expectedRevision": 3.0})
+	if err == nil || !strings.Contains(err.Error(), "revision conflict") {
+		t.Fatalf("err=%v", err)
+	}
+	if svc.getAppSetting("theme") != "midnight" {
+		t.Fatalf("theme overwritten: %q", svc.getAppSetting("theme"))
+	}
+}
+
+func TestUpdateAppConfigSurvivesReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&AppSetting{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &service{db: db}
+	if _, err := svc.UpdateAppConfigContext(context.Background(), map[string]interface{}{"language": "en-US", "theme": "navy"}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := &service{db: reopened}
+	if fresh.getAppSetting("language") != "en-US" || fresh.getAppSetting("theme") != "navy" {
+		t.Fatalf("restart lost settings: language=%q theme=%q", fresh.getAppSetting("language"), fresh.getAppSetting("theme"))
+	}
+}
+
+func TestUpdateAppConfigRejectsUnknownExpectedRevisionKey(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	_, err := svc.UpdateAppConfigContext(context.Background(), map[string]interface{}{
+		"language":          "en-US",
+		"expectedRevisions": map[string]interface{}{"theme_mode": 1.0},
+	})
+	if err == nil || !strings.Contains(err.Error(), "未提交的配置项") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestUpdateAppConfigRejectsInvalidExpectedRevisionType(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	_, err := svc.UpdateAppConfigContext(context.Background(), map[string]interface{}{
+		"language":         "en-US",
+		"expectedRevision": "stale",
+	})
+	if err == nil || !strings.Contains(err.Error(), "期望版本类型无效") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestUpdateAppConfigRejectsNonWritableCatalogKey(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	svc.AttachSettingsCatalog(NewSettingsCatalog())
+	_, err := svc.UpdateAppConfigContext(context.Background(), map[string]interface{}{
+		"settings": map[string]interface{}{"features.route-inventory": "true"},
+	})
+	if err == nil || !errors.Is(err, ErrSettingNotWritable) {
+		t.Fatalf("err=%v want ErrSettingNotWritable", err)
+	}
+}
+
+func TestSetAppSettingGoesThroughUnifiedCASPath(t *testing.T) {
+	svc := newAppConfigTestService(t)
+	svc.setAppSetting("audit_enabled", "true")
+	store := NewSettingsStore(svc.db)
+	value, revision, err := store.Get("audit_enabled")
+	if err != nil || value != "true" || revision != 1 {
+		t.Fatalf("first write value=%q revision=%d err=%v", value, revision, err)
+	}
+	svc.setAppSetting("audit_enabled", "false")
+	value, revision, err = store.Get("audit_enabled")
+	if err != nil || value != "false" || revision != 2 {
+		t.Fatalf("second write value=%q revision=%d err=%v", value, revision, err)
 	}
 }

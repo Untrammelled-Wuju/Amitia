@@ -3,21 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/u-ai/backend/internal/timeoutpolicy"
-	"net/http"
-	"strings"
-	"time"
-
 	"github.com/gin-gonic/gin"
 	"github.com/u-ai/backend/config"
 	"github.com/u-ai/backend/internal/character"
+	_ "github.com/u-ai/backend/internal/chat/localmodel/mnn"
 	"github.com/u-ai/backend/internal/desktoppet/behavior"
 	"github.com/u-ai/backend/internal/desktoppet/installation"
 	"github.com/u-ai/backend/internal/desktoppet/readiness"
 	"github.com/u-ai/backend/internal/desktoppet/release"
 	desktoppetruntime "github.com/u-ai/backend/internal/desktoppet/runtime"
 	runtimev1 "github.com/u-ai/backend/internal/desktoppet/runtime/protocol/v1"
-	"github.com/u-ai/backend/internal/devicemesh/agent"
+	agent "github.com/u-ai/backend/internal/devicemesh/agent"
 	"github.com/u-ai/backend/internal/extension"
 	"github.com/u-ai/backend/internal/extension/kernel/host_registry"
 	mcpapi "github.com/u-ai/backend/internal/extension/mcpruntime/api"
@@ -26,13 +22,18 @@ import (
 	"github.com/u-ai/backend/internal/notificationruntime"
 	"github.com/u-ai/backend/internal/reminder"
 	"github.com/u-ai/backend/internal/runtimeidentity"
+	"github.com/u-ai/backend/internal/runtimeprofile"
 	"github.com/u-ai/backend/internal/spaceidentity"
 	"github.com/u-ai/backend/internal/system"
+	"github.com/u-ai/backend/internal/timeoutpolicy"
 	"github.com/u-ai/backend/internal/workbenchterminal"
 	"github.com/u-ai/backend/internal/workspace"
 	"github.com/u-ai/backend/pkg/app"
 	"github.com/u-ai/backend/pkg/sse"
 	"github.com/u-ai/backend/pkg/util"
+	"net/http"
+	"strings"
+	"time"
 )
 
 var localMeshHandler *agent.LocalHandler
@@ -162,7 +163,7 @@ func registerDeviceAgentDesktopPetRoutes(
 	localSession.Use(security.RequireAuthMethod(security.AuthMethodLocalToken))
 	localSession.POST("/sessions", sessionSvc.CreateSession)
 
-	// Physical backup/import/export belongs to the retained device Runtime even
+	// Physical backup/export belongs to the retained device Runtime even
 	// when business traffic is connected to Cloud Core. Expose the canonical
 	// /api/storage surface only behind device-local credentials.
 	deviceStorage := r.Group("/api")
@@ -172,7 +173,6 @@ func registerDeviceAgentDesktopPetRoutes(
 		security.AuthMethodLocalToken,
 	))
 	system.RegisterDeviceDataPortabilityRoutes(deviceStorage, ctx, services.DataPortability)
-	system.RegisterDeviceChatImportRoutes(deviceStorage, ctx, services.Chat)
 	if services.Artifact != nil && services.Artifact.Handler != nil {
 		services.Artifact.Handler.Register(deviceStorage)
 		services.Artifact.Handler.RegisterPublicMedia(r)
@@ -474,4 +474,28 @@ func deviceAgentDesktopPetReady(services *AppServices) error {
 
 func setLocalMeshHandler(h *agent.LocalHandler) {
 	localMeshHandler = h
+}
+
+func deviceAgentProviderCore(profile runtimeprofile.Profile, localCore string, credential *agent.StoredCredential) string {
+	if profile.IsCore() || credential == nil {
+		return localCore
+	}
+	return credential.SpaceID.String()
+}
+
+func platformFromGOOS(goos string) runtimeidentity.Platform {
+	switch strings.ToLower(strings.TrimSpace(goos)) {
+	case "android":
+		return runtimeidentity.PlatformAndroid
+	case "ios":
+		return runtimeidentity.PlatformIOS
+	case "windows":
+		return runtimeidentity.PlatformWindows
+	case "darwin":
+		return runtimeidentity.PlatformDarwin
+	case "linux":
+		return runtimeidentity.PlatformLinux
+	default:
+		return runtimeidentity.PlatformUnknown
+	}
 }

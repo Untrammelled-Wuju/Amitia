@@ -81,11 +81,41 @@ function field(row, camelName, snakeName) {
 }
 
 function dateKey(value) {
-  const date = value instanceof Date ? value : new Date(value);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  const clock = coreClock(value)
+  if (clock) return clock.dateKey
+  const date = value instanceof Date ? value : new Date(value)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+function coreClock(value) {
+  const raw = typeof value === "string" ? value : "";
+  const instant = value instanceof Date ? value : new Date(raw || Date.now());
+  if (Number.isNaN(instant.getTime())) return null;
+  const match = raw.match(/([+-])(\d{2}):?(\d{2})$/);
+  let offsetMinutes = -instant.getTimezoneOffset();
+  if (match) {
+    offsetMinutes = (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
+  }
+  const local = new Date(instant.getTime() + offsetMinutes * 60000);
+  return {
+    instant,
+    offsetMinutes,
+    year: local.getUTCFullYear(),
+    month: local.getUTCMonth() + 1,
+    day: local.getUTCDate(),
+    hour: local.getUTCHours(),
+    minute: local.getUTCMinutes(),
+    second: local.getUTCSeconds(),
+    weekday: local.getUTCDay(),
+    dateKey: `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, "0")}-${String(local.getUTCDate()).padStart(2, "0")}`,
+  };
+}
+
+function atClockMinutes(clock, minutes) {
+  return new Date(Date.UTC(clock.year, clock.month - 1, clock.day, 0, minutes, 0, 0));
 }
 
 function parseDate(value) {
@@ -514,20 +544,21 @@ function stableNumber(value) {
   return Math.abs(hash);
 }
 
-function calculateEnergy(now, schedule, state) {
+function calculateEnergy(now, schedule, state, clock) {
+  const parts = clock || coreClock(now) || { hour: now.getHours(), minute: now.getMinutes() };
   if (state === "SLEEPING" || state === "NAPPING") return 10 + stableNumber(dateKey(now)) % 15;
-  if (["SICK_RESTING", "LOW_ENERGY", "LOW_ENERGY_AFTER_WORK"].includes(state)) return 10 + stableNumber(now.getHours()) % 31;
+  if (["SICK_RESTING", "LOW_ENERGY", "LOW_ENERGY_AFTER_WORK"].includes(state)) return 10 + stableNumber(parts.hour) % 31;
   const wake = new Date(schedule.wakeTime);
   const sleep = new Date(schedule.sleepTime);
   const lunch = new Date(schedule.lunchTime);
   const dinner = new Date(schedule.dinnerTime);
-  if (now < addMinutes(wake, 60)) return 60 + stableNumber(now.getMinutes()) % 16;
-  if (now < addMinutes(lunch, -60)) return 70 + stableNumber(now.getHours() * 60 + now.getMinutes()) % 21;
-  if (now < lunch) return 50 + stableNumber(now.getMinutes()) % 26;
-  if (now < addMinutes(dinner, -60)) return Math.max(40, 65 - Math.floor((now - lunch) / 3600000) * 3) + stableNumber(now.getMinutes()) % 16;
-  if (now < addMinutes(dinner, 60)) return 55 + stableNumber(now.getMinutes()) % 16;
-  if (now < addMinutes(sleep, -60)) return 50 + stableNumber(now.getMinutes()) % 16;
-  return 30 + stableNumber(now.getMinutes()) % 16;
+  if (now < addMinutes(wake, 60)) return 60 + stableNumber(parts.minute) % 16;
+  if (now < addMinutes(lunch, -60)) return 70 + stableNumber(parts.hour * 60 + parts.minute) % 21;
+  if (now < lunch) return 50 + stableNumber(parts.minute) % 26;
+  if (now < addMinutes(dinner, -60)) return Math.max(40, 65 - Math.floor((now - lunch) / 3600000) * 3) + stableNumber(parts.minute) % 16;
+  if (now < addMinutes(dinner, 60)) return 55 + stableNumber(parts.minute) % 16;
+  if (now < addMinutes(sleep, -60)) return 50 + stableNumber(parts.minute) % 16;
+  return 30 + stableNumber(parts.minute) % 16;
 }
 
 function conflicts(timeline) {
@@ -551,12 +582,13 @@ function conflicts(timeline) {
   return result;
 }
 
-function realtimeContext(profile, events, now) {
+function realtimeContext(profile, events, now, clock) {
+  const parts = clock || coreClock(now) || { hour: now.getHours(), minute: now.getMinutes(), weekday: now.getDay() };
   const fixed = events.fixed.filter((item) => item.enabled);
   for (const event of fixed) {
-    if (event.weekDay >= 0 && event.weekDay !== now.getDay()) continue;
-    const start = atMinutes(now, minutesOfDay(event.startTime, -1));
-    const end = atMinutes(now, minutesOfDay(event.endTime, -1));
+    if (event.weekDay >= 0 && event.weekDay !== parts.weekday) continue;
+    const start = atClockMinutes(parts, minutesOfDay(event.startTime, -1));
+    const end = atClockMinutes(parts, minutesOfDay(event.endTime, -1));
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) continue;
     if (now >= start && now < end) {
       return {
@@ -583,7 +615,7 @@ function realtimeContext(profile, events, now) {
   if (profile.sleep.enabled) {
     const bedMinutes = minutesOfDay(profile.sleep.bedTime, 1380);
     const wakeMinutes = minutesOfDay(profile.sleep.wakeTime, 420);
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const nowMinutes = parts.hour * 60 + parts.minute;
     const sleeping = bedMinutes > wakeMinutes
       ? nowMinutes >= bedMinutes || nowMinutes < wakeMinutes
       : nowMinutes >= bedMinutes && nowMinutes < wakeMinutes;
@@ -600,11 +632,12 @@ function realtimeContext(profile, events, now) {
 
 function buildSnapshot(profile, events, at) {
   const now = at instanceof Date ? at : new Date(at || Date.now());
-  const date = dateKey(now);
+  const clock = coreClock(at);
+  const date = clock ? clock.dateKey : dateKey(now);
   const schedule = buildSchedule(profile, events, date);
   const timeline = buildTimeline(profile, events, date);
   const state = currentState(schedule, timeline, now);
-  const energy = calculateEnergy(now, schedule, state.state);
+  const energy = calculateEnergy(now, schedule, state.state, clock);
   const stateLife = {
     currentState: state.currentState,
     currentActivity: state.reason,
@@ -638,7 +671,7 @@ function buildSnapshot(profile, events, at) {
     fixedEvents: events.fixed,
     specialEvents: events.special,
     classAdjustments: events.classAdjustments,
-    realtime: realtimeContext(profile, events, now),
+    realtime: realtimeContext(profile, events, now, clock),
   };
 }
 
@@ -804,7 +837,7 @@ const lifestyleExtension = {
     context.handlers.bindTool("command", async (input) => dispatchCommand(activeHost, activeLogger, input));
     context.handlers.bindTool("context", async (input) => {
       const characterId = string(input && input.characterId);
-      const at = input && input.at ? new Date(input.at) : new Date();
+      const at = input && input.at ? String(input.at) : undefined;
       return snapshot(activeHost, characterId, at);
     });
     context.log.info("lifestyle plugin activated");

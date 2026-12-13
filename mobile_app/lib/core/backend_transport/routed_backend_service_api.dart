@@ -28,7 +28,6 @@ const List<String> _deviceLocalApiPrefixes = <String>[
   '/api/workbench/browser',
   '/api/workbench/terminal',
   '/api/storage',
-  '/api/imports',
   '/api/native-bridge/backend-action',
   '/internal/device-mesh',
 ];

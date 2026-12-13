@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"unicode"
@@ -486,6 +487,8 @@ type RSIControlCapability struct {
 	Owner       string                       `json:"owner"`
 	State       string                       `json:"state,omitempty"`
 	PageKind    string                       `json:"pageKind,omitempty"`
+	RouteKey    string                       `json:"routeKey,omitempty"`
+	Route       string                       `json:"route,omitempty"`
 	ReadOnly    bool                         `json:"readOnly"`
 	Actions     []RSIControlCapabilityAction `json:"actions"`
 	Keywords    []string                     `json:"-"`
@@ -971,16 +974,35 @@ func (r *serverRSIControlToolRunner) rsiPageControlCapabilities(ctx context.Cont
 			Owner:       RSIControlCapabilityOwnerPage,
 			State:       state,
 			PageKind:    string(rsiIntroducePageKind(item.Kind)),
-			Actions: []RSIControlCapabilityAction{{
-				Name:       "open",
-				SideEffect: RSIControlActionSideEffectWrite,
-				ReadOnly:   false,
-				Executable: false,
-				Reason:     "页面发现为只读目录；打开页面由客户端导航执行（uiagent.navigate），发现入口不代为执行",
-			}},
+			RouteKey:    item.RouteKey,
+			Route:       rsiPageRoute(item),
+			Actions:     []RSIControlCapabilityAction{rsiPageOpenAction(item)},
 		})
 	}
 	return entries, "", nil
+}
+
+func rsiPageRoute(item extension_page_host.PageNavigationItem) string {
+	route := "/extension/page/" + string(item.PageID)
+	if extensionID := strings.TrimSpace(string(item.ExtensionID)); extensionID != "" {
+		route += "?extensionId=" + url.QueryEscape(extensionID)
+	}
+	return route
+}
+
+func rsiPageOpenAction(item extension_page_host.PageNavigationItem) RSIControlCapabilityAction {
+	action := RSIControlCapabilityAction{
+		Name:       "open",
+		Tool:       builtin.UIAgentNavigationToolName,
+		SideEffect: RSIControlActionSideEffectWrite,
+		ReadOnly:   false,
+	}
+	if !item.Effective || item.Disabled {
+		action.Reason = "页面未生效或已禁用，打开由客户端导航执行且不会报成功"
+		return action
+	}
+	action.Executable = true
+	return action
 }
 
 func (r *serverRSIControlToolRunner) rsiPluginControlCapabilities(ctx context.Context, actor *auth.ActorContext) ([]RSIControlCapability, string, error) {

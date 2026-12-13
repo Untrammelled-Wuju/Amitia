@@ -153,11 +153,12 @@ func TestR0703IdempotencyFingerprintConflict(t *testing.T) {
 					return markerOutput(req.ProviderID), nil
 				})
 				router, err := NewRouter(RouterConfig{
-					Graph:      r0703ConflictGraph(),
-					Invoker:    invoker,
-					Trust:      fallbackTrust(),
-					Receipts:   store,
-					ReadOnlyOf: readOnlyServices("svc.read", "svc.other"),
+					Graph:               r0703ConflictGraph(),
+					Invoker:             invoker,
+					Trust:               fallbackTrust(),
+					Receipts:            store,
+					ReadOnlyOf:          readOnlyServices("svc.read", "svc.other"),
+					TrustedReceiptQuery: trustedAppliedQuery(nil),
 				})
 				if err != nil {
 					t.Fatalf("NewRouter failed: %v", err)
@@ -198,7 +199,6 @@ func TestR0703IdempotencyFingerprintConflict(t *testing.T) {
 					ScopeKey:       base.ScopeKey,
 					IdempotencyKey: base.IdempotencyKey,
 					Attempt:        first.Receipt.Attempt,
-					Evidence:       json.RawMessage(`{"verified":true}`),
 				}); err != nil {
 					t.Fatalf("核验失败: %v", err)
 				}
@@ -286,11 +286,12 @@ func TestR0703AmbiguousFailureEntersVerificationWithoutResend(t *testing.T) {
 			})
 			store := newStore(t)
 			router, err := NewRouter(RouterConfig{
-				Graph:      fallbackChainGraph(),
-				Invoker:    invoker,
-				Trust:      fallbackTrust(),
-				Receipts:   store,
-				ReadOnlyOf: fallbackReadOnlyOf(),
+				Graph:               fallbackChainGraph(),
+				Invoker:             invoker,
+				Trust:               fallbackTrust(),
+				Receipts:            store,
+				ReadOnlyOf:          fallbackReadOnlyOf(),
+				TrustedReceiptQuery: trustedAppliedQuery(nil),
 			})
 			if err != nil {
 				t.Fatalf("NewRouter failed: %v", err)
@@ -337,7 +338,6 @@ func TestR0703AmbiguousFailureEntersVerificationWithoutResend(t *testing.T) {
 				ScopeKey:       req.ScopeKey,
 				IdempotencyKey: req.IdempotencyKey,
 				Attempt:        1,
-				Evidence:       json.RawMessage(`{"delivered":true}`),
 			}); err != nil {
 				t.Fatalf("核实必须放行已补证的 invoked 行：%v", err)
 			}

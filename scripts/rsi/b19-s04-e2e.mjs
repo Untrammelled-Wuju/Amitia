@@ -93,7 +93,8 @@ export const SOURCE_GUARDS = [
     why: '能力获取的两个真实业务方法必须在盘'
   },
   {
-    file: CONTAINER_FILE,
+    // C01-02 装配拆分后，能力获取构造与工具注册迁入 container_build_acquisition.go。
+    file: 'backend/internal/extension/kernel/container_build_acquisition.go',
     patterns: ['acquisition.NewAcquisitionService(acquisition.AcquisitionDependencies{', 'acquisition.RegisterAcquisitionTools(initCtx, toolRegistry)'],
     why: '计划链与工具面必须由容器真实接线，端到端结论才对应生产路径'
   },
@@ -494,6 +495,7 @@ export function evaluate({ root }) {
       WIRING_FILE,
       SERVICE_FILE,
       CONTAINER_FILE,
+      'backend/internal/extension/kernel/container_build_acquisition.go',
       SPEC_FILE
     ]),
     command: `node scripts/rsi/b19-s04-e2e.mjs && cd backend && go test -tags ${PROBE_TAG} -run ${PROBE_RUN} ./${PROBE_PACKAGE}（内存搜索源、真实策略引擎与真实计划器，不安装插件）`,

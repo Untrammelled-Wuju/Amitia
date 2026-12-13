@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/u-ai/backend/internal/devicemesh/agent"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/u-ai/backend/internal/devicemesh/agent"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/extension/kernel/permission"
 	kernelsqlite "github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"

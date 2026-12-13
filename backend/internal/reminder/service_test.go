@@ -34,7 +34,7 @@ func newReminderTestService(t *testing.T) (*Service, *schedule.ScheduleService, 
 		t.Fatal(err)
 	}
 	service := NewService(Dependencies{Scheduler: scheduler, OwnerID: "core", Mode: "cloud_core", Authorize: func(_ context.Context, caller Caller, item *Reminder) (json.RawMessage, error) {
-		if item.Caller.DeviceID != caller.DeviceID || item.CharacterID != "role" || item.ConversationID != "conversation" {
+		if item.Caller.SpaceID != caller.SpaceID || item.Caller.DeviceID != caller.DeviceID {
 			return nil, ErrForbidden
 		}
 		return json.RawMessage(`{"ownerId":"core"}`), nil

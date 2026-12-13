@@ -22,22 +22,9 @@ type Recurrence struct {
 }
 
 type ProactivePolicy struct {
-	RandomMinutes               int     `json:"randomMinutes"`
-	RuleQuietStart              string  `json:"ruleQuietStart"`
-	RuleQuietEnd                string  `json:"ruleQuietEnd"`
-	Enabled                     bool    `json:"enabled"`
-	ActiveLevel                 int     `json:"activeLevel"`
-	QuietStart                  string  `json:"quietStart"`
-	QuietEnd                    string  `json:"quietEnd"`
-	MinInterval                 int     `json:"minInterval"`
-	MaxPerDay                   int     `json:"maxPerDay"`
-	MaxDailyCalls               int     `json:"maxDailyCalls"`
-	UnrepliedSlowdownEnabled    bool    `json:"unrepliedSlowdownEnabled"`
-	UnrepliedSlowdownAfter      int     `json:"unrepliedSlowdownAfter"`
-	UnrepliedCooldownMultiplier float64 `json:"unrepliedCooldownMultiplier"`
-	UnrepliedRecoveryOnReply    bool    `json:"unrepliedRecoveryOnReply"`
-	RuleMaxPerDay               int     `json:"ruleMaxPerDay"`
-	RuleType                    string  `json:"ruleType"`
+	RandomMinutes int    `json:"randomMinutes"`
+	Enabled       bool   `json:"enabled"`
+	RuleType      string `json:"ruleType"`
 }
 
 type Reminder struct {

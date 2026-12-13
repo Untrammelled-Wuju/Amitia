@@ -44,6 +44,25 @@ type SettingDescriptor struct {
 	Description     string   `json:"description"`
 	AllowedValues   []string `json:"allowedValues,omitempty"`
 	RequiresRestart bool     `json:"requiresRestart,omitempty"`
+	RuntimeConsumed bool     `json:"runtimeConsumed,omitempty"`
+}
+
+type SettingKeyClass string
+
+const (
+	SettingClassManaged  SettingKeyClass = "managed"
+	SettingClassInternal SettingKeyClass = "internal"
+	SettingClassGeneric  SettingKeyClass = "generic"
+)
+
+var internalSettingKeys = map[string]struct{}{
+	"last_release_check":       {},
+	"last_update_check":        {},
+	"config_last_reload":       {},
+	"rsi_state_storage":        {},
+	"rsi.runtime.state.v1":     {},
+	"rsi.trusted.cases.v1":     {},
+	"rsi.package.snapshots.v1": {},
 }
 
 type SettingsCatalog struct {
@@ -59,17 +78,17 @@ func NewSettingsCatalog() *SettingsCatalog {
 	}
 	defaults := []SettingDescriptor{
 		{Key: "language", ValueType: "string", Scope: "global", Risk: "medium", Writable: true, Owner: "system.settings", Consumer: "app.locale", Description: "Application UI and assistant locale tag (e.g. zh-CN, en-US)"},
-		{Key: "timezone", ValueType: "string", Scope: "global", Risk: "medium", Writable: true, Owner: "system.settings", Consumer: "app.timezone", Description: "IANA timezone identifier (e.g. Asia/Shanghai, UTC)"},
+		{Key: "timezone", ValueType: "string", Scope: "global", Risk: "medium", Writable: true, Owner: "system.settings", Description: "Display-only IANA timezone label; never a time source"},
 		{Key: "theme", ValueType: "string", Scope: "global", Risk: "high", Writable: true, Owner: "system.settings", Consumer: "ui.theme", Description: "Application UI theme identifier"},
 		{Key: "theme_mode", ValueType: "enum", Scope: "global", Risk: "high", Writable: true, Owner: "system.settings", Consumer: "ui.theme_mode", Description: "Application appearance mode", AllowedValues: []string{"dark", "light", "system", "auto"}},
 		{Key: "theme_accent_color", ValueType: "color", Scope: "global", Risk: "high", Writable: true, Owner: "system.settings", Consumer: "ui.theme_accent_color", Description: "Application accent hex color (#RRGGBB)"},
 		{Key: "onboarding_completed", ValueType: "boolean", Scope: "global", Risk: "medium", Writable: true, Owner: "system.settings", Consumer: "app.onboarding", Description: "Whether initial setup onboarding has completed", AllowedValues: []string{"true", "false"}},
 		{Key: "setup_step", ValueType: "string", Scope: "global", Risk: "medium", Writable: true, Owner: "system.settings", Consumer: "app.onboarding", Description: "Current onboarding setup step identifier"},
-		{Key: "task_runtime_max_concurrent", ValueType: "integer", Scope: "global", Risk: "high", Writable: true, Owner: "system.settings", Consumer: "task_runtime.concurrency", Description: "Maximum concurrent background task runtime slots (1-64)"},
-		{Key: "rsi.auto_reflect", ValueType: "boolean", Scope: "global", Risk: "medium", Writable: true, Owner: "rsi.runtime", Consumer: "rsi.reflection_scheduler", Description: "Enable or disable automatic turn reflection", AllowedValues: []string{"true", "false"}},
-		{Key: "rsi.auto_evolve", ValueType: "boolean", Scope: "global", Risk: "high", Writable: true, Owner: "rsi.runtime", Consumer: "rsi.evolution_scheduler", Description: "Enable or disable automatic autonomous evolution cycles", AllowedValues: []string{"true", "false"}},
+		{Key: "task_runtime_max_concurrent", ValueType: "integer", Scope: "global", Risk: "high", Writable: true, Owner: "system.settings", Consumer: "task_runtime.concurrency", Description: "Maximum concurrent background task runtime slots (1-64)", RuntimeConsumed: true},
+		{Key: "rsi.auto_reflect", ValueType: "boolean", Scope: "global", Risk: "medium", Writable: true, Owner: "rsi.runtime", Consumer: "rsi.reflection_scheduler", Description: "Enable or disable automatic turn reflection", AllowedValues: []string{"true", "false"}, RuntimeConsumed: true},
+		{Key: "rsi.auto_evolve", ValueType: "boolean", Scope: "global", Risk: "high", Writable: true, Owner: "rsi.runtime", Consumer: "rsi.evolution_scheduler", Description: "Enable or disable automatic autonomous evolution cycles", AllowedValues: []string{"true", "false"}, RuntimeConsumed: true},
 		{Key: "features.route-inventory", ValueType: "boolean", Scope: "global", Risk: "high", Writable: false, Owner: "featuregate", Consumer: "router.startup_inventory", Description: "Expose route inventory and RSI endpoints on startup", AllowedValues: []string{"true", "false"}, RequiresRestart: true},
-		{Key: "features.runtime-canary", ValueType: "boolean", Scope: "global", Risk: "high", Writable: true, Owner: "featuregate", Consumer: "featuregate.runtime_canary", Description: "Enable or disable runtime canary verification hooks", AllowedValues: []string{"true", "false"}},
+		{Key: "features.runtime-canary", ValueType: "boolean", Scope: "global", Risk: "high", Writable: true, Owner: "featuregate", Consumer: "featuregate.runtime_canary", Description: "Enable or disable runtime canary verification hooks", AllowedValues: []string{"true", "false"}, RuntimeConsumed: true},
 	}
 	for _, d := range defaults {
 		catalog.descriptors[d.Key] = d
@@ -122,6 +141,41 @@ func (c *SettingsCatalog) UnregisterConsumer(key string) {
 	c.mu.Lock()
 	delete(c.consumers, strings.TrimSpace(key))
 	c.mu.Unlock()
+}
+
+func (c *SettingsCatalog) Classify(key string) SettingKeyClass {
+	if c == nil {
+		return SettingClassGeneric
+	}
+	normalized := strings.TrimSpace(key)
+	c.mu.RLock()
+	_, managed := c.descriptors[normalized]
+	c.mu.RUnlock()
+	if managed {
+		return SettingClassManaged
+	}
+	if _, ok := internalSettingKeys[normalized]; ok {
+		return SettingClassInternal
+	}
+	return SettingClassGeneric
+}
+
+func (c *SettingsCatalog) PruneInvalidConsumers() []string {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pruned := make([]string, 0)
+	for key := range c.consumers {
+		desc, ok := c.descriptors[key]
+		if !ok || !desc.Writable || desc.RequiresRestart {
+			delete(c.consumers, key)
+			pruned = append(pruned, key)
+		}
+	}
+	sort.Strings(pruned)
+	return pruned
 }
 
 func (c *SettingsCatalog) Describe(key string) (SettingDescriptor, bool) {

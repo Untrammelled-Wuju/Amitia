@@ -135,7 +135,6 @@ type MemoryTemporalMetadata struct {
 	TemporalPrecision string     `json:"temporalPrecision"`
 	ValidFromUTC      *time.Time `json:"validFromUtc,omitempty"`
 	ValidToUTC        *time.Time `json:"validToUtc,omitempty"`
-	AnchorIDsJSON     string     `json:"anchorIdsJson,omitempty"`
 	SourceTimeText    string     `json:"sourceTimeText,omitempty"`
 	CreatedAtUTC      time.Time  `json:"createdAtUtc"`
 	UpdatedAtUTC      time.Time  `json:"updatedAtUtc"`

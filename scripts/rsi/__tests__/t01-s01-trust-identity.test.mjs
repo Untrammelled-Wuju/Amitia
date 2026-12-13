@@ -21,7 +21,7 @@ test('T01S01 退出码独占登记值', () => {
 
 test('T01S01 证据行与守卫数量固定', () => {
   assert.equal(EVIDENCE_ROWS.length, 8)
-  assert.equal(SOURCE_GUARDS.length, 6)
+  assert.equal(SOURCE_GUARDS.length, 7)
   assert.equal(ABSENT_GUARDS.length, 2)
 })
 

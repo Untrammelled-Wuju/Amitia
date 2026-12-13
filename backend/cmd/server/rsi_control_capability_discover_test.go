@@ -13,6 +13,7 @@ import (
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	extensionkernel "github.com/u-ai/backend/internal/extension/kernel"
+	"github.com/u-ai/backend/internal/extension/kernel/builtin"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/extension_page_host"
@@ -189,9 +190,15 @@ func TestRSIControlCapabilitiesDiscoverPageFixture(t *testing.T) {
 	if entry.Owner != RSIControlCapabilityOwnerPage || entry.PageKind != string(RSIIntroducePageKindWeb) {
 		t.Fatalf("page contract must come from page host with introduced page kind: %+v", entry)
 	}
+	if entry.RouteKey != "plugin.demo/memory" {
+		t.Fatalf("page route key must be exposed from the page registry: %+v", entry)
+	}
+	if entry.Route != "/extension/page/memory?extensionId=plugin.demo" {
+		t.Fatalf("page route must map to the real extension page route: %+v", entry)
+	}
 	openAction := findRSIControlAction(t, entry, "open")
-	if openAction.Executable || openAction.Reason == "" {
-		t.Fatalf("page open must not claim an executor that does not exist: %+v", openAction)
+	if !openAction.Executable || openAction.Tool != builtin.UIAgentNavigationToolName || openAction.Reason != "" {
+		t.Fatalf("effective page open must name the real navigation tool: %+v", openAction)
 	}
 }
 

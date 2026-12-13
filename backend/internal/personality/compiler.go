@@ -215,7 +215,7 @@ func CompilePersonalityTemplate(name, presetID, gender string) string {
 	return sb.String()
 }
 
-func BuildProactivePersonalityBlock(name, presetID, gender string, aff float64, harass bool) string {
+func BuildProactivePersonalityBlock(name, presetID, gender string, aff float64) string {
 	tmpl, ok := allPersonalityTemplates[presetID]
 	if !ok {
 		return ""
@@ -251,20 +251,6 @@ func BuildProactivePersonalityBlock(name, presetID, gender string, aff float64, 
 	}
 
 	sb.WriteString(fmt.Sprintf("\n【主动消息】用户暂时没回，你要主动发一条短消息。必须像「%s」本人说话，禁止通用温柔助手/客服腔。\n", tmpl.Label))
-
-	if harass {
-		iVal := 50.0
-		if i, ok := presetIValues[presetID]; ok {
-			iVal = i
-		}
-		if iVal < 35 {
-			sb.WriteString(fmt.Sprintf("【骚扰模式】说教话痨表达方式属于「%s」人格，低主动人格也要用极短、克制的方式表达在意，不要突然变话痨撒娇。\n", tmpl.Label))
-		} else if iVal >= 70 {
-			sb.WriteString(fmt.Sprintf("【骚扰模式】按「%s」高主动人格的人设可以更直接地黏人、调侃或表达想念。\n", tmpl.Label))
-		} else {
-			sb.WriteString(fmt.Sprintf("【骚扰模式】按「%s」人设自然程度主动，不要脱离语癖与说话方式。\n", tmpl.Label))
-		}
-	}
 
 	return sb.String()
 }

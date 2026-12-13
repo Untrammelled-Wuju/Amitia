@@ -4,6 +4,7 @@ package character
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 
@@ -112,15 +113,34 @@ func (r *repository) GetActive() (*Character, error) {
 	return &c, err
 }
 
+func (r *repository) uniqueDefaultCharacter(spaceID string) (*Character, error) {
+	query := r.db.Where("is_default = 1 AND status = ? AND deleted_at IS NULL", "enabled")
+	if strings.TrimSpace(spaceID) != "" {
+		query = query.Where("space_id = ?", strings.TrimSpace(spaceID))
+	}
+	var rows []Character
+	if err := query.Order("sort_order, created_at").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if len(rows) > 1 {
+		return nil, errors.New("默认角色不唯一，无法确定发送者")
+	}
+	return &rows[0], nil
+}
+
 func (r *repository) GetRuntimeProfile(id string) (*RoleRuntimeProfile, error) {
 	var c Character
 	var err error
 	if strings.TrimSpace(id) != "" {
 		err = r.db.Where("id = ? AND status = ? AND deleted_at IS NULL", id, "enabled").First(&c).Error
 	} else {
-		err = r.db.Where("is_default = 1 AND status = ? AND deleted_at IS NULL", "enabled").Limit(1).First(&c).Error
-		if err != nil {
-			err = r.db.Where("status = ? AND deleted_at IS NULL", "enabled").Order("sort_order, created_at").Limit(1).First(&c).Error
+		var def *Character
+		def, err = r.uniqueDefaultCharacter("")
+		if err == nil {
+			c = *def
 		}
 	}
 	if err != nil {
@@ -170,9 +190,10 @@ func (r *repository) GetRuntimeProfileForSpace(id, spaceID string) (*RoleRuntime
 	if strings.TrimSpace(id) != "" {
 		err = base.Where("id = ?", strings.TrimSpace(id)).First(&c).Error
 	} else {
-		err = base.Where("is_default = 1").Order("sort_order, created_at").Limit(1).First(&c).Error
-		if err != nil {
-			err = base.Order("sort_order, created_at").Limit(1).First(&c).Error
+		var def *Character
+		def, err = r.uniqueDefaultCharacter(spaceID)
+		if err == nil {
+			c = *def
 		}
 	}
 	if err != nil {

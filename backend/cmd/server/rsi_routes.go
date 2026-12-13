@@ -439,13 +439,13 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 			return
 		}
 		var req struct {
-			StrategyTargetID string                                `json:"strategyTargetId"`
-			StrategyCases    []StrategyBenchmarkCase               `json:"strategyCases"`
-			ToolRankingCases []RSIToolRankingCase                  `json:"toolRankingCases"`
-			SkillTargetID    string                                `json:"skillTargetId"`
-			SkillCases       []RSISkillTrustedCase                 `json:"skillCases"`
-			PluginTargetID   string                                `json:"pluginTargetId"`
-			PluginCases      []acquisition.CandidateContractCase   `json:"pluginCases"`
+			StrategyTargetID string                              `json:"strategyTargetId"`
+			StrategyCases    []StrategyBenchmarkCase             `json:"strategyCases"`
+			ToolRankingCases []RSIToolRankingCase                `json:"toolRankingCases"`
+			SkillTargetID    string                              `json:"skillTargetId"`
+			SkillCases       []RSISkillTrustedCase               `json:"skillCases"`
+			PluginTargetID   string                              `json:"pluginTargetId"`
+			PluginCases      []acquisition.CandidateContractCase `json:"pluginCases"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -485,6 +485,62 @@ func registerRSIRoutes(apiGroup *gin.RouterGroup, services *AppServices) {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"trustedCases": store.Snapshot()})
+	})
+
+	rsi.GET("/budget", func(c *gin.Context) {
+		actor := security.GetActor(c)
+		snapshot, err := services.RSIRuntime.BudgetSnapshot(c.Request.Context(), actor.SpaceID.String(), c.Query("targetKind"), c.Query("targetId"), c.Query("objective"), c.Query("approverId"))
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, snapshot)
+	})
+
+	rsi.PUT("/budget", func(c *gin.Context) {
+		var req struct {
+			Limit            *int   `json:"limit"`
+			ExpectedRevision *int64 `json:"expectedRevision"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if req.Limit == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "rsi: budget limit is required"})
+			return
+		}
+		result, err := services.RSIRuntime.UpdateGlobalBudgetLimitSetting(c.Request.Context(), *req.Limit, req.ExpectedRevision)
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "writeStatus": result.WriteStatus, "account": result.Account})
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	})
+
+	rsi.GET("/history", func(c *gin.Context) {
+		kind := strings.TrimSpace(c.Query("kind"))
+		if kind == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "rsi: history query requires kind"})
+			return
+		}
+		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "40"))
+		offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+		actor := security.GetActor(c)
+		items, total, err := services.RSIRuntime.ListEvolutionHistory(c.Request.Context(), RSIHistoryQuery{
+			Kind:     kind,
+			SpaceID:  actor.SpaceID.String(),
+			GoalID:   c.Query("goalId"),
+			TargetID: c.Query("targetId"),
+			RefID:    c.Query("refId"),
+			Limit:    limit,
+			Offset:   offset,
+		})
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"history": items, "total": total, "limit": limit, "offset": offset})
 	})
 }
 

@@ -45,9 +45,7 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
 	"github.com/u-ai/backend/internal/extension/kernel/providerrouter"
-	"github.com/u-ai/backend/internal/extension/kernel/resource"
 	"github.com/u-ai/backend/internal/extension/kernel/retrievalcutover"
-	"github.com/u-ai/backend/internal/extension/kernel/routecache"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/schedule"
 	"github.com/u-ai/backend/internal/extension/kernel/schema_ui"
@@ -159,7 +157,6 @@ type Container struct {
 	RuntimeObservability   *RuntimeObservabilityBridge
 	RuntimeMaintenance     *RuntimeMaintenanceBridge
 	Workspace              *WorkspaceBridge
-	ChatImport             *ChatImportBridge
 	Storage                *StorageBridge
 	ChatLogs               *ChatLogsBridge
 	ToolFacade             *ToolFacade
@@ -299,11 +296,9 @@ type Container struct {
 
 	ToolExecutor        capability.ToolExecutor
 	ProviderRouter      *providerrouter.Router
-	RouteCache          *routecache.Cache
 	RetrievalCutover    *retrievalcutover.Unit
 	EnablementMetadata  *enablement.MetadataIndex
 	ScopedEventRegistry *event.ScopedRegistry
-	ResourceGovernor    *resource.Governor
 	CreationChain       *acquisition.CreationChain
 	CandidateCatalog    *acquisition.CandidateCatalog
 	ReleaseRegistry     *acquisition.ReleaseRegistry
@@ -378,9 +373,6 @@ func (c *Container) InvalidateRouteState() {
 	if c.ProviderRouter != nil {
 		c.ProviderRouter.InvalidateGeneration()
 	}
-	if c.RouteCache != nil {
-		c.RouteCache.Reset()
-	}
 }
 
 func (c *Container) Close() error {
@@ -438,12 +430,6 @@ func (c *Container) Close() error {
 
 	if c.ExecutionKernel != nil && c.ExecutionKernel.IdempotencyGuard != nil {
 		c.ExecutionKernel.IdempotencyGuard.Close()
-	}
-
-	if c.ResourceGovernor != nil {
-		if err := c.ResourceGovernor.CloseAll(context.Background()); err != nil && firstErr == nil {
-			firstErr = err
-		}
 	}
 
 	if c.Store != nil {

@@ -72,11 +72,7 @@ func (h *Handler) List(c *gin.Context) {
 }
 
 func reminderViewKind(c *gin.Context) string {
-	kind := c.Query("kind")
-	if kind == "" {
-		return UserReminder
-	}
-	return kind
+	return c.Query("kind")
 }
 
 func (h *Handler) Find(c *gin.Context) {

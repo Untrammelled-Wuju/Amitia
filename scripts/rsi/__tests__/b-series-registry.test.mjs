@@ -200,7 +200,7 @@ test('sourceHash 对文件集敏感且缺文件原样报错', () => {
 test('覆盖矩阵工具能生成并与真实锚点对账', () => {
   const matrix = buildMatrix(repoRoot)
   assert.equal(matrix.totals.modules, 51)
-  assert.equal(matrix.totals.anchors, 102)
+  assert.equal(matrix.totals.anchors, 103)
   assert.equal(matrix.totals.emptyAnchors, 0)
   const dir = mkdtempSync(resolve(tmpdir(), 'rsi-bmatrix-'))
   const path = resolve(dir, 'MATRIX.json')

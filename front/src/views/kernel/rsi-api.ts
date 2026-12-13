@@ -281,6 +281,7 @@ export interface RSIStatusResponse {
   capabilities: RSICapabilityRecord[] | null;
   selfSettings: RSISelfSettingView[];
   pendingApprovals?: RSIApprovalRecord[];
+  rollbackStates?: RSIRollbackState[];
   stateRevision: number;
   persistenceError?: string;
 }
@@ -346,8 +347,49 @@ export async function observeRSIRuntime(payload: {
 export async function rollbackRSIChampion(payload: {
   targetId?: string;
   reason?: string;
+  expectedRevision?: number;
 }): Promise<Record<string, unknown>> {
   const res = await apiClient.post<Record<string, unknown>>(`${BASE}/rollback`, payload);
+  return res.data;
+}
+
+export interface RSIRollbackState {
+  targetId: string;
+  championVersion?: string;
+  priorSnapshots: number;
+  bindingModified: boolean;
+  available: boolean;
+}
+
+export interface RSIHistoryRecord {
+  seq: number;
+  kind: string;
+  spaceId?: string;
+  goalId?: string;
+  targetId?: string;
+  refId: string;
+  parentIds?: string[];
+  approvalId?: string;
+  preAuthId?: string;
+  actorId?: string;
+  championVersion?: string;
+  championDigest?: string;
+  payload?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function fetchRSIHistory(params: {
+  kind: string;
+  goalId?: string;
+  targetId?: string;
+  refId?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{ history: RSIHistoryRecord[]; total: number; limit: number; offset: number }> {
+  const res = await apiClient.get<{ history: RSIHistoryRecord[]; total: number; limit: number; offset: number }>(
+    `${BASE}/history`,
+    { params },
+  );
   return res.data;
 }
 
@@ -444,3 +486,119 @@ export async function acquireRSICapability(payload: {
   const res = await apiClient.post<Record<string, unknown>>(`${BASE}/capability/acquire`, payload);
   return res.data;
 }
+
+export interface RSIBudgetScope {
+  kind: string;
+  key: string;
+}
+
+export interface RSIBudgetScopeView {
+  scope: RSIBudgetScope;
+  limit: number;
+  used: number;
+  reserved: number;
+  remaining: number;
+  revision: number;
+  defaulted?: boolean;
+}
+
+export interface RSIBudgetSnapshot {
+  global: RSIBudgetScopeView;
+  user?: RSIBudgetScopeView;
+  target?: RSIBudgetScopeView;
+  round?: RSIBudgetScopeView;
+  scopes: RSIBudgetScope[];
+  settingKey?: string;
+  settingValue?: string;
+}
+
+export interface RSIApplyResult {
+  key: string;
+  previousValue?: string;
+  value?: string;
+  revision?: number;
+  changed?: boolean;
+  writeStatus?: string;
+  class?: string;
+}
+
+export interface RSIBudgetUpdateResult {
+  writeStatus: string;
+  account: RSIBudgetScopeView;
+  applied: RSIApplyResult;
+}
+
+export async function fetchRSIBudget(params?: {
+  targetKind?: string;
+  targetId?: string;
+  objective?: string;
+  approverId?: string;
+}): Promise<RSIBudgetSnapshot> {
+  const res = await apiClient.get<RSIBudgetSnapshot>(`${BASE}/budget`, { params });
+  return res.data;
+}
+
+export async function updateRSIGlobalBudgetLimit(
+  limit: number,
+  expectedRevision?: number,
+): Promise<RSIBudgetUpdateResult> {
+  const res = await apiClient.put<RSIBudgetUpdateResult>(`${BASE}/budget`, {
+    limit,
+    ...(expectedRevision === undefined ? {} : { expectedRevision }),
+  });
+  return res.data;
+}
+
+export interface RSIPreAuthorization {
+  id: string;
+  spaceId: string;
+  targetKind?: string;
+  target: string;
+  permissions?: string[];
+  maxBudget: number;
+  scope: string;
+  grantedBy: string;
+  grantedByType: string;
+  activatedAt: string;
+  expiresAt: string;
+  revoked?: boolean;
+  revokedAt?: string;
+  revokeReason?: string;
+}
+
+export async function fetchRSIPreAuthorizations(): Promise<{
+  preAuthorizations: RSIPreAuthorization[];
+}> {
+  const res = await apiClient.get<{ preAuthorizations: RSIPreAuthorization[] }>(
+    `${BASE}/pre-authorizations`,
+  );
+  return res.data;
+}
+
+export async function grantRSIPreAuthorization(payload: {
+  target: string;
+  targetKind?: string;
+  permissions?: string[];
+  maxBudget: number;
+  scope: string;
+  expiresAt: string;
+}): Promise<{ preAuthorization: RSIPreAuthorization }> {
+  const res = await apiClient.post<{ preAuthorization: RSIPreAuthorization }>(
+    `${BASE}/pre-authorizations`,
+    payload,
+  );
+  return res.data;
+}
+
+export async function revokeRSIPreAuthorization(
+  preAuthId: string,
+  reason?: string,
+): Promise<{ preAuthorization: RSIPreAuthorization }> {
+  const res = await apiClient.post<{ preAuthorization: RSIPreAuthorization }>(
+    `${BASE}/pre-authorizations/revoke`,
+    { preAuthId, ...(reason ? { reason } : {}) },
+  );
+  return res.data;
+}
+
+

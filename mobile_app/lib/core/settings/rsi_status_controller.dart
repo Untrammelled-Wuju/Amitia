@@ -43,6 +43,76 @@ class RsiStatusController extends AutoDisposeAsyncNotifier<RsiStatusSnapshot> {
   Future<String?> reflect() =>
       _run((service) => service.reflect(utterance: '移动端手动反思'));
 
+  Future<Map<String, dynamic>> loadBudget() async {
+    final service = ref.read(rsiStatusServiceProvider);
+    if (service is! RsiBudgetService) {
+      throw StateError('当前 RSI 服务不支持预算查询');
+    }
+    return (service as RsiBudgetService).fetchBudget();
+  }
+
+  Future<String?> updateGlobalBudgetLimit(int limit) async {
+    String? error;
+    try {
+      final service = ref.read(rsiStatusServiceProvider);
+      if (service is! RsiBudgetService) {
+        throw StateError('当前 RSI 服务不支持预算修改');
+      }
+      final result = await (service as RsiBudgetService).updateGlobalBudgetLimit(limit);
+      final rawError = result['error'];
+      if (rawError != null && rawError.toString().trim().isNotEmpty) {
+        error = rawError.toString();
+      }
+    } catch (cause, stackTrace) {
+      error = '$cause\n$stackTrace';
+    }
+    await refresh();
+    return error;
+  }
+
+  Future<RsiHistoryPage> loadHistory({
+    String kind = 'cycle',
+    int limit = 40,
+    int offset = 0,
+  }) async {
+    final service = ref.read(rsiStatusServiceProvider);
+    if (service is! RsiHistoryService) {
+      throw StateError('当前 RSI 服务不支持进化历史查询');
+    }
+    return (service as RsiHistoryService).fetchHistory(
+      kind: kind,
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  Future<String?> rollbackTarget(
+    String targetId, {
+    String reason = '',
+    int? expectedRevision,
+  }) async {
+    String? error;
+    try {
+      final service = ref.read(rsiStatusServiceProvider);
+      if (service is! RsiHistoryService) {
+        throw StateError('当前 RSI 服务不支持撤销操作');
+      }
+      final result = await (service as RsiHistoryService).rollbackTarget(
+        targetId: targetId,
+        reason: reason,
+        expectedRevision: expectedRevision,
+      );
+      final rawError = result['error'];
+      if (rawError != null && rawError.toString().trim().isNotEmpty) {
+        error = rawError.toString();
+      }
+    } catch (cause, stackTrace) {
+      error = '$cause\n$stackTrace';
+    }
+    await refresh();
+    return error;
+  }
+
   Future<String?> _run(
     Future<Map<String, dynamic>> Function(RsiStatusService service) action,
   ) async {

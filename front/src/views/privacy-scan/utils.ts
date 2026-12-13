@@ -5,7 +5,6 @@ export function sourceTableLabel(table: string): string {
     messages: "聊天消息",
     memories: "记忆",
     import_items: "导入内容",
-    import_batches: "导入批次",
     operation_logs: "日志",
   };
   return map[table] || table;

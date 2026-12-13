@@ -41,10 +41,12 @@ class ReminderService {
         ),
       );
 
-  Future<List<ReminderDto>> list({String kind = 'user_reminder'}) async {
+  Future<List<ReminderDto>> list({String? kind}) async {
     final resp = await _api.get<List<dynamic>>(
       '/api/reminders',
-      queryParameters: {'kind': kind},
+      queryParameters: {
+        if (kind != null && kind.isNotEmpty) 'kind': kind,
+      },
       headers: _headers,
     );
     if (resp == null) throw StateError('服务未返回任务列表');
@@ -127,11 +129,13 @@ class ReminderService {
     return result;
   }
 
-  Future<Map<String, dynamic>> status({String kind = 'user_reminder'}) async {
+  Future<Map<String, dynamic>> status({String? kind}) async {
     final result = _required(
       await _api.get<Map<String, dynamic>>(
         '/api/reminders/status',
-        queryParameters: {'kind': kind},
+        queryParameters: {
+          if (kind != null && kind.isNotEmpty) 'kind': kind,
+        },
         headers: _headers,
       ),
     );
@@ -164,12 +168,12 @@ class ReminderService {
 
   Future<List<Map<String, dynamic>>> prospective({
     String characterId = '',
-    String kind = 'user_reminder',
+    String? kind,
   }) async {
     final resp = await _api.get<List<dynamic>>(
       '/api/reminders/prospective',
       queryParameters: {
-        'kind': kind,
+        if (kind != null && kind.isNotEmpty) 'kind': kind,
         if (characterId.isNotEmpty) 'characterId': characterId,
       },
       headers: _headers,
@@ -181,13 +185,13 @@ class ReminderService {
         .toList(growable: false);
   }
 
-  Future<Map<String, dynamic>> queueSummary({
-    String kind = 'user_reminder',
-  }) async {
+  Future<Map<String, dynamic>> queueSummary({String? kind}) async {
     return _required(
       await _api.get<Map<String, dynamic>>(
         '/api/reminders/queue-summary',
-        queryParameters: {'kind': kind},
+        queryParameters: {
+          if (kind != null && kind.isNotEmpty) 'kind': kind,
+        },
         headers: _headers,
       ),
     );
@@ -197,13 +201,13 @@ class ReminderService {
     int page = 1,
     int pageSize = 20,
     String state = '',
-    String kind = 'user_reminder',
+    String? kind,
   }) async {
     final result = _required(
       await _api.get<Map<String, dynamic>>(
         '/api/reminders/trigger-history',
         queryParameters: {
-          'kind': kind,
+          if (kind != null && kind.isNotEmpty) 'kind': kind,
           'page': page,
           'pageSize': pageSize,
           if (state.isNotEmpty) 'state': state,
@@ -218,11 +222,13 @@ class ReminderService {
     return result;
   }
 
-  Future<bool> clearBackpressure({String kind = 'user_reminder'}) async {
+  Future<bool> clearBackpressure({String? kind}) async {
     final result = _required(
       await _api.post<Map<String, dynamic>>(
         '/api/reminders/clear-backpressure',
-        queryParameters: {'kind': kind},
+        queryParameters: {
+          if (kind != null && kind.isNotEmpty) 'kind': kind,
+        },
         headers: _headers,
       ),
     );

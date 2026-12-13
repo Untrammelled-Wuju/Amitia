@@ -3,7 +3,6 @@ package reminder
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"testing"
 	"time"
 
@@ -54,20 +53,6 @@ func TestReminderCleanupPrunesArchivedDetailsWithoutChangingExecution(t *testing
 	}
 	if updatedState.Generation != state.Generation || updated.DefinitionHash != hash || updated.Trigger.RestoredOccurrences != def.Trigger.RestoredOccurrences {
 		t.Fatal("history maintenance changed execution configuration")
-	}
-}
-
-func TestProactiveCooldownPreservesFractionAndSaturates(t *testing.T) {
-	if ScaleCooldown(time.Hour, 1.5) != 90*time.Minute {
-		t.Fatal("fractional slowdown lost")
-	}
-	policy := &ProactivePolicy{MinInterval: 525600, ActiveLevel: 1}
-	gap := ScaleCooldown(ProactiveMinimumInterval(policy), 100)
-	if gap != time.Duration(math.MaxInt64) {
-		t.Fatalf("cooldown overflow: %v", gap)
-	}
-	if ProactiveMinimumInterval(&ProactivePolicy{MinInterval: 60, ActiveLevel: 20}) != 2*time.Hour {
-		t.Fatal("activity level ignored")
 	}
 }
 

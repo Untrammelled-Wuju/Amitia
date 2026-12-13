@@ -51,7 +51,9 @@ type RSIMetaStateRecord struct {
 	BaselinePolicyJSON   string    `gorm:"column:baseline_policy_json;not null"`
 	SearchTraceJSON      string    `gorm:"column:search_trace_json;not null"`
 	LastAdjudicationJSON string    `gorm:"column:last_adjudication_json;not null"`
+	VetoedPoliciesJSON   string    `gorm:"column:vetoed_policies_json;not null"`
 	RollbacksCount       int       `gorm:"column:rollbacks_count;not null"`
+	NoGainRounds         int       `gorm:"column:no_gain_rounds;not null"`
 	Revision             int64     `gorm:"column:revision;not null"`
 	UpdatedAt            time.Time `gorm:"column:updated_at;not null"`
 }
@@ -66,7 +68,9 @@ type RSIMetaSnapshot struct {
 	TraceNodes       int                        `json:"traceNodes"`
 	LastPlan         *metapolicy.MetaSearchPlan `json:"lastPlan,omitempty"`
 	LastAdjudication *metameasure.Adjudication  `json:"lastAdjudication,omitempty"`
+	VetoedPolicies   map[string]string          `json:"vetoedPolicies,omitempty"`
 	RollbacksCount   int                        `json:"rollbacksCount"`
+	NoGainRounds     int                        `json:"noGainRounds"`
 	Revision         int64                      `json:"revision"`
 }
 
@@ -79,6 +83,7 @@ type RSIMetaController struct {
 	lastPlan           *metapolicy.MetaSearchPlan
 	lastAdjudication   *metameasure.Adjudication
 	rollbacksCount     int
+	noGainRounds       int
 	revision           int64
 	promotionObserved  *float64
 	lastPromotedDigest string
@@ -121,13 +126,13 @@ func NewRSIMetaController(db *gorm.DB) (*RSIMetaController, error) {
 				return nil, fmt.Errorf("rsi meta: decode active policy: %w", err)
 			}
 			if len(active.Selection.Values) > 0 {
-				ctrl.activePolicy = active
+				ctrl.activePolicy = active.PruneUnknownKeys()
 			}
 			if err := json.Unmarshal([]byte(row.BaselinePolicyJSON), &base); err != nil {
 				return nil, fmt.Errorf("rsi meta: decode baseline policy: %w", err)
 			}
 			if len(base.Selection.Values) > 0 {
-				ctrl.baselinePolicy = base
+				ctrl.baselinePolicy = base.PruneUnknownKeys()
 			}
 			if err := json.Unmarshal([]byte(row.SearchTraceJSON), &trace); err != nil {
 				return nil, fmt.Errorf("rsi meta: decode search trace: %w", err)
@@ -142,7 +147,17 @@ func NewRSIMetaController(db *gorm.DB) (*RSIMetaController, error) {
 				}
 				ctrl.lastAdjudication = &adj
 			}
+			if strings.TrimSpace(row.VetoedPoliciesJSON) != "" && row.VetoedPoliciesJSON != "null" {
+				var vetoed map[string]string
+				if err := json.Unmarshal([]byte(row.VetoedPoliciesJSON), &vetoed); err != nil {
+					return nil, fmt.Errorf("rsi meta: decode vetoed policies: %w", err)
+				}
+				if len(vetoed) > 0 {
+					ctrl.vetoedPolicies = vetoed
+				}
+			}
 			ctrl.rollbacksCount = row.RollbacksCount
+			ctrl.noGainRounds = row.NoGainRounds
 			ctrl.revision = row.Revision
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("rsi meta: load state: %w", err)
@@ -182,13 +197,23 @@ func (m *RSIMetaController) persistLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	vetoed := m.vetoedPolicies
+	if vetoed == nil {
+		vetoed = map[string]string{}
+	}
+	vetoedRaw, err := json.Marshal(vetoed)
+	if err != nil {
+		return err
+	}
 	row := RSIMetaStateRecord{
 		ID:                   "default",
 		ActivePolicyJSON:     string(activeRaw),
 		BaselinePolicyJSON:   string(baseRaw),
 		SearchTraceJSON:      string(traceRaw),
 		LastAdjudicationJSON: string(adjRaw),
+		VetoedPoliciesJSON:   string(vetoedRaw),
 		RollbacksCount:       m.rollbacksCount,
+		NoGainRounds:         m.noGainRounds,
 		Revision:             m.revision,
 		UpdatedAt:            time.Now().UTC(),
 	}
@@ -243,6 +268,9 @@ func (m *RSIMetaController) RecordSearchOutcomeWithMetric(ctx context.Context, p
 		Unexplored:    unexplored,
 	}
 	m.trace.Nodes = append(m.trace.Nodes, node)
+	if node.OutcomeMetric != nil || node.FailureReason != "" {
+		m.noGainRounds = 0
+	}
 	m.revision++
 	return m.persistLocked(ctx)
 }
@@ -280,8 +308,10 @@ func (m *RSIMetaController) AdjudicateAndApplyPolicy(
 		return metameasure.Adjudication{}, false, err
 	}
 	adj = adj.WithEvidence(budgetFair, holdoutClean)
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	inputVerdict := meta.VerdictNoGain
-	if candidateScore > baselineScore+0.01 {
+	if candidateScore > baselineScore+metaGainThreshold(m.activePolicy) {
 		inputVerdict = meta.VerdictProven
 	} else if candidateScore < baselineScore {
 		inputVerdict = meta.VerdictNotProven
@@ -290,11 +320,11 @@ func (m *RSIMetaController) AdjudicateAndApplyPolicy(
 	if err != nil {
 		return metameasure.Adjudication{}, false, err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.lastAdjudication = &res
 	if res.Verdict != meta.VerdictProven {
-		_ = m.persistLocked(ctx)
+		if err := m.persistLocked(ctx); err != nil {
+			return res, false, fmt.Errorf("rsi meta: persist adjudication: %w", err)
+		}
 		return res, false, nil
 	}
 	if err := nextPolicy.Validate(); err != nil {
@@ -302,11 +332,22 @@ func (m *RSIMetaController) AdjudicateAndApplyPolicy(
 	}
 	m.baselinePolicy = m.activePolicy.Clone()
 	m.activePolicy = nextPolicy.Clone()
+	m.noGainRounds = 0
 	m.revision++
 	if err := m.persistLocked(ctx); err != nil {
 		return res, false, err
 	}
 	return res, true, nil
+}
+
+const rsiDefaultMinGainPermille = 25
+
+func metaGainThreshold(policy metapolicy.MetaPolicy) float64 {
+	permille := policy.EarlyStopValue("min_gain_permille")
+	if permille <= 0 {
+		permille = rsiDefaultMinGainPermille
+	}
+	return float64(permille) / 1000.0
 }
 
 func (m *RSIMetaController) ObserveMetaPerformance(ctx context.Context, baselineScore, observedScore float64) (bool, error) {
@@ -327,6 +368,26 @@ func (m *RSIMetaController) ObserveMetaPerformance(ctx context.Context, baseline
 	return true, nil
 }
 
+func metaStagnation(noGainRounds, plateauLimit int) int {
+	if plateauLimit <= 0 || noGainRounds < plateauLimit {
+		return 0
+	}
+	return noGainRounds - plateauLimit + 1
+}
+
+func (m *RSIMetaController) bumpNoGainRounds(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.noGainRounds++
+	if err := m.persistLocked(ctx); err != nil {
+		return fmt.Errorf("rsi meta: persist no-gain rounds: %w", err)
+	}
+	return nil
+}
+
 func (m *RSIMetaController) MaintainMetaPolicy(ctx context.Context, adjudicatorID, candidateID string) (RSIMetaMaintenanceResult, error) {
 	if m == nil {
 		return RSIMetaMaintenanceResult{}, fmt.Errorf("rsi meta: controller unavailable")
@@ -336,6 +397,7 @@ func (m *RSIMetaController) MaintainMetaPolicy(ctx context.Context, adjudicatorI
 	active := m.activePolicy.Clone()
 	observed := cloneMetric(m.promotionObserved)
 	lastDigest := m.lastPromotedDigest
+	noGainRounds := m.noGainRounds
 	vetoed := make(map[string]string, len(m.vetoedPolicies))
 	for digest, reason := range m.vetoedPolicies {
 		vetoed[digest] = reason
@@ -362,7 +424,7 @@ func (m *RSIMetaController) MaintainMetaPolicy(ctx context.Context, adjudicatorI
 			m.lastPromotedDigest = ""
 			m.mu.Unlock()
 			result.RolledBack = rolled
-			return result, nil
+			return result, m.bumpNoGainRounds(ctx)
 		}
 	}
 	if len(trace.Nodes) < 2 {
@@ -373,17 +435,18 @@ func (m *RSIMetaController) MaintainMetaPolicy(ctx context.Context, adjudicatorI
 		return result, fmt.Errorf("rsi meta: propose next policy: %w", err)
 	}
 	if proposal == nil {
-		return result, nil
+		return result, m.bumpNoGainRounds(ctx)
 	}
 	if _, blocked := vetoed[proposal.Candidate.Digest()]; blocked {
 		result.Vetoed = proposal.Candidate.Digest()
-		return result, nil
+		return result, m.bumpNoGainRounds(ctx)
 	}
 	candidate := strings.TrimSpace(candidateID)
 	if candidate == "" {
 		candidate = proposal.Candidate.Digest()
 	}
-	adj, applied, err := m.AdjudicateAndApplyPolicy(ctx, adjudicatorID, candidate, proposal.Candidate, proposal.BaselineScore, proposal.CandidateScore, true, true, 0)
+	stagnation := metaStagnation(noGainRounds, active.EarlyStopValue("plateau_limit"))
+	adj, applied, err := m.AdjudicateAndApplyPolicy(ctx, adjudicatorID, candidate, proposal.Candidate, proposal.BaselineScore, proposal.CandidateScore, true, true, stagnation)
 	if err != nil {
 		return result, err
 	}
@@ -397,8 +460,9 @@ func (m *RSIMetaController) MaintainMetaPolicy(ctx context.Context, adjudicatorI
 		}
 		m.lastPromotedDigest = proposal.Candidate.Digest()
 		m.mu.Unlock()
+		return result, nil
 	}
-	return result, nil
+	return result, m.bumpNoGainRounds(ctx)
 }
 
 // RSIMetaExplorationEvidence 汇总自主探索可复用的搜索证据。R06-04 在
@@ -435,13 +499,19 @@ func (m *RSIMetaController) Snapshot() RSIMetaSnapshot {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	vetoed := make(map[string]string, len(m.vetoedPolicies))
+	for digest, reason := range m.vetoedPolicies {
+		vetoed[digest] = reason
+	}
 	return RSIMetaSnapshot{
 		ActivePolicy:     m.activePolicy.Clone(),
 		BaselinePolicy:   m.baselinePolicy.Clone(),
 		TraceNodes:       len(m.trace.Nodes),
 		LastPlan:         m.lastPlan,
 		LastAdjudication: m.lastAdjudication,
+		VetoedPolicies:   vetoed,
 		RollbacksCount:   m.rollbacksCount,
+		NoGainRounds:     m.noGainRounds,
 		Revision:         m.revision,
 	}
 }

@@ -1,0 +1,97 @@
+{
+  "db": "/tmp/w6c-backup-20261213-202259/sqlite/app.db",
+  "mode": "dry-run-rolled-back",
+  "rolledBack": true,
+  "before": {
+    "tablesPresent": {
+      "temporal_anchors": true,
+      "temporal_events": true,
+      "chat_import_batches": true,
+      "chat_import_items": true
+    },
+    "temporalProfilesColumns": [
+      "id",
+      "owner_type",
+      "owner_id",
+      "timezone_mode",
+      "timezone",
+      "locale",
+      "calendar_system",
+      "week_start",
+      "holiday_region",
+      "hemisphere",
+      "daypart_config_json",
+      "quiet_hours_json",
+      "auto_detect_timezone",
+      "travel_mode",
+      "awareness_level",
+      "source",
+      "confidence",
+      "pending_timezone",
+      "enabled",
+      "holiday_awareness",
+      "daypart_awareness",
+      "anniversary_awareness",
+      "memory_resonance",
+      "allow_shared_date_mention",
+      "version",
+      "created_at_utc",
+      "updated_at_utc"
+    ],
+    "counts": {
+      "temporal_anchors": 0,
+      "temporal_events": 0,
+      "temporal_profiles": 0,
+      "chat_import_batches": 0,
+      "chat_import_items": 0
+    }
+  },
+  "after": {
+    "tablesPresent": {
+      "temporal_anchors": true,
+      "temporal_events": true,
+      "chat_import_batches": true,
+      "chat_import_items": true
+    },
+    "temporalProfilesColumns": [
+      "id",
+      "owner_type",
+      "owner_id",
+      "timezone_mode",
+      "timezone",
+      "locale",
+      "calendar_system",
+      "week_start",
+      "holiday_region",
+      "hemisphere",
+      "daypart_config_json",
+      "quiet_hours_json",
+      "auto_detect_timezone",
+      "travel_mode",
+      "awareness_level",
+      "source",
+      "confidence",
+      "pending_timezone",
+      "enabled",
+      "holiday_awareness",
+      "daypart_awareness",
+      "anniversary_awareness",
+      "memory_resonance",
+      "allow_shared_date_mention",
+      "version",
+      "created_at_utc",
+      "updated_at_utc"
+    ],
+    "counts": {
+      "temporal_anchors": 0,
+      "temporal_events": 0,
+      "temporal_profiles": 0,
+      "chat_import_batches": 0,
+      "chat_import_items": 0
+    }
+  },
+  "droppedTables": [],
+  "droppedColumns": [],
+  "elapsedMs": 108,
+  "rollbackPlan": "从 /tmp/w6c-backup-<ts>/sqlite-raw/ 重新复制 app.db+app.db-wal+app.db-shm，或重跑本脚本前的 sqlite3 .backup 副本；恢复后校验 SHA-256。"
+}

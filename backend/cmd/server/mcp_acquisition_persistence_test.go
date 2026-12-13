@@ -3,12 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"github.com/u-ai/backend/internal/extension/mcpruntime"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/glebarez/sqlite"
-	"github.com/u-ai/backend/internal/extension/mcpruntime"
 	"github.com/u-ai/backend/internal/migration"
 	"gorm.io/gorm"
 )

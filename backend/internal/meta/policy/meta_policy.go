@@ -129,11 +129,9 @@ type MetaPolicy struct {
 func DefaultMetaPolicy() MetaPolicy {
 	return MetaPolicy{
 		Selection: NewPolicyGroup(
-			map[string]int{"attempt_limit": 3, "beam_width": 4, "novelty_floor_permille": 250},
+			map[string]int{"beam_width": 4},
 			map[string]Bounds{
-				"attempt_limit":          {Min: 1, Max: 6, HardCap: 8},
-				"beam_width":             {Min: 1, Max: 8, HardCap: 12},
-				"novelty_floor_permille": {Min: 0, Max: 1000, HardCap: 1000},
+				"beam_width": {Min: 1, Max: 8, HardCap: 12},
 			},
 		),
 		Priority: NewPolicyGroup(
@@ -170,6 +168,24 @@ func (p MetaPolicy) Clone() MetaPolicy {
 		Budget:    p.Budget.Clone(),
 		EarlyStop: p.EarlyStop.Clone(),
 	}
+}
+
+// PruneUnknownKeys 删除没有对应边界的字段，使旧版本持久化的元策略在新版本
+// 加载后仍可通过 Validate，避免历史 JSON 直接让规划器失败。
+func (p MetaPolicy) PruneUnknownKeys() MetaPolicy {
+	out := p.Clone()
+	for _, section := range policySections {
+		group, ok := out.groupRef(section)
+		if !ok {
+			continue
+		}
+		for key := range group.Values {
+			if _, bounded := group.Bounds[key]; !bounded {
+				delete(group.Values, key)
+			}
+		}
+	}
+	return out
 }
 
 func (p MetaPolicy) Group(section string) (PolicyGroup, bool) {

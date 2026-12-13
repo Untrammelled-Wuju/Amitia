@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +19,13 @@ export const BINDING_FILE = 'backend/internal/extension/kernel/plugincontract/pr
 export const SPEC_FILE = 'backend/internal/extension/kernel/plugincontract/core_descriptors_builtin.go'
 export const EMOTION_BUSINESS_FILE = 'plugins-code/psyche/amitia-extension.json'
 export const RELATIONSHIP_UPDATE_FILE = 'backend/internal/relationship/engine_update.go'
-export const PSYCHE_RUNTIME_FILE = 'backend/internal/psyche/runtime.go'
+export const PSYCHE_PLUGIN_RUNTIME_FILE = 'plugins-code/psyche/src/runtime/index.mjs'
+export const PERSONALITY_COMPILER_FILE = 'backend/internal/personality/compiler.go'
+export const RETIRED_PSYCHE_ROOT_FILES = [
+  'backend/internal/psyche/compiler.go',
+  'backend/internal/psyche/runtime.go',
+  'backend/internal/psyche/model.go'
+]
 export const PROBE_PACKAGE = 'internal/extension/kernel/plugincontract'
 export const PROBE_TAG = 'rsi_b11'
 export const PROBE_RUN = 'TestB11CandidateProbe'
@@ -101,6 +107,16 @@ export const SOURCE_GUARDS = [
     file: RELATIONSHIP_UPDATE_FILE,
     patterns: ['func UpdateRelationship(input UpdateInput) UpdateResult {'],
     why: '关系演化规则收敛于 internal/relationship'
+  },
+  {
+    file: PERSONALITY_COMPILER_FILE,
+    patterns: ['func CompilePersonalityTemplate(name, presetID, gender string) string {'],
+    why: 'psyche 根包删除后，人格编译入口保留在 internal/personality/compiler.go'
+  },
+  {
+    file: PSYCHE_PLUGIN_RUNTIME_FILE,
+    patterns: ['function advance(state, appraisal, at) {'],
+    why: '心理状态演化由 plugins-code/psyche 插件运行时提供'
   }
 ]
 
@@ -116,9 +132,9 @@ export const ABSENT_GUARDS = [
     why: '候选注册表必须是内存结构，不得直连存储写入'
   },
   {
-    file: PSYCHE_RUNTIME_FILE,
+    file: PERSONALITY_COMPILER_FILE,
     patterns: ['os.WriteFile(', 'exec.Command(', 'database/sql'],
-    why: '心理调节计算不得落盘或直连数据库'
+    why: '人格编译为纯计算，不得落盘或直连数据库'
   },
   {
     file: SPEC_FILE,
@@ -216,6 +232,14 @@ export function validateSource(root) {
   return [...checkGuards(root, SOURCE_GUARDS), ...checkAbsent(root, ABSENT_GUARDS)]
 }
 
+export function retiredPsycheRootProblems(root) {
+  const problems = []
+  for (const file of RETIRED_PSYCHE_ROOT_FILES) {
+    if (existsSync(resolve(root, file))) problems.push(`${file} 应按 psyche 迁移删除，不得复活`)
+  }
+  return problems
+}
+
 export function parseRows(log, prefix = 'b11-s03 ') {
   const rows = []
   for (const line of String(log ?? '').split('\n')) {
@@ -278,7 +302,7 @@ export function runGoProbe(root) {
 }
 
 export function evaluate({ root }) {
-  const problems = [...validateSource(root)]
+  const problems = [...validateSource(root), ...retiredPsycheRootProblems(root)]
   const probe = runGoProbe(root)
   if (probe.status !== 0) problems.push(`候选探针未通过：\n${probe.log}`)
   const gates = parseGateRows(probe.rows)
@@ -329,7 +353,7 @@ export function evaluate({ root }) {
 
   return {
     coverage: { candidates: Number(filter.candidates ?? 0), rejected: Number(filter.rejected ?? 0), gates: EXPECTED_GATES.length, adapters: Number(registry.adapters ?? 0), installed: 0, builtinDeclaration: 'NoBuiltin' },
-    sourceHash: sourceHash(root, [FILTER_FILE, REGISTRY_FILE, HASH_FILE, VALIDATE_FILE, BINDING_FILE, EMOTION_BUSINESS_FILE, RELATIONSHIP_UPDATE_FILE, PSYCHE_RUNTIME_FILE, SPEC_FILE]),
+    sourceHash: sourceHash(root, [FILTER_FILE, REGISTRY_FILE, HASH_FILE, VALIDATE_FILE, BINDING_FILE, EMOTION_BUSINESS_FILE, RELATIONSHIP_UPDATE_FILE, PERSONALITY_COMPILER_FILE, PSYCHE_PLUGIN_RUNTIME_FILE, SPEC_FILE]),
     command: `node scripts/rsi/b11-s03-candidate.mjs && cd backend && go test -tags ${PROBE_TAG} -run ${PROBE_RUN} ./${PROBE_PACKAGE}（候选对象在探针内存中构造，不安装插件）`,
     checks,
     rows: evidenceRows,

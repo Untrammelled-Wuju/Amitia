@@ -18,7 +18,6 @@ func (p *meshLocalDataPort) ownedRuntimeContext(ctx context.Context, scope coord
 	interactionScope := interaction.InteractionScope{SpaceID: p.ownerID, CharacterID: scope.RoleID, ConversationID: query.ConversationID, Channel: "web", RequestID: scope.RequestID}
 	if query.ChatRuntime != nil {
 		interactionScope.Channel, interactionScope.Source, interactionScope.PeerID = query.ChatRuntime.Channel, query.ChatRuntime.Source, query.ChatRuntime.PeerID
-		ctx = temporal.ContextWithDeviceTimezone(ctx, query.ChatRuntime.DeviceTimezone)
 	}
 	loaders := []interaction.ContextLoader{interaction.NewUnresolvedThreadContextLoader(p.services.DB)}
 	if p.services.Temporal != nil {

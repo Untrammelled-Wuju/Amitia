@@ -1,6 +1,9 @@
 package temporal
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -16,6 +19,28 @@ type SystemClock struct{}
 func (SystemClock) Now() time.Time                      { return time.Now() }
 func (SystemClock) Since(value time.Time) time.Duration { return time.Since(value) }
 func (SystemClock) Until(value time.Time) time.Duration { return time.Until(value) }
+
+func SystemLocation() *time.Location { return time.Local }
+
+func SystemLocationName() string {
+	if zone := strings.TrimSpace(os.Getenv("TZ")); zone != "" {
+		return zone
+	}
+	if name := time.Local.String(); name != "" && name != "Local" {
+		return name
+	}
+	candidates := []string{"/etc/localtime", "/var/db/timezone/localtime"}
+	for _, candidate := range candidates {
+		resolved, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			continue
+		}
+		if index := strings.Index(resolved, "zoneinfo/"); index >= 0 {
+			return strings.TrimPrefix(resolved[index+len("zoneinfo/"):], "/")
+		}
+	}
+	return time.Local.String()
+}
 
 type FakeClock struct {
 	mu  sync.RWMutex

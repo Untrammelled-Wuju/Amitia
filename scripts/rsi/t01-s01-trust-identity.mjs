@@ -25,9 +25,15 @@ export const SOURCE_GUARDS = [
     why: '授权最终裁决点与信任钩子必须同处可信根'
   },
   {
+    // C01-02 容器装配拆分后，信任检查器注入迁入 container_build_foundation.go。
+    file: 'backend/internal/extension/kernel/container_build_foundation.go',
+    patterns: ['permBroker.SetTrustLevelChecker(newRepositoryPermissionTrustChecker'],
+    why: '信任检查器由容器装配（foundation 阶段），插件无法注入'
+  },
+  {
     file: 'backend/internal/extension/kernel/container_builder.go',
-    patterns: ['permBroker.SetTrustLevelChecker(newRepositoryPermissionTrustChecker', 'authority.MustValidate'],
-    why: '信任检查器由容器装配，插件无法注入'
+    patterns: ['authority.MustValidate()'],
+    why: '容器装配仍调用可信根强校验'
   },
   {
     file: 'backend/internal/agentpermission/policy.go',
@@ -48,7 +54,7 @@ export const SOURCE_GUARDS = [
 
 export const ABSENT_GUARDS = [
   {
-    file: 'backend/internal/extension/kernel/container_builder.go',
+    file: 'backend/internal/extension/kernel/container_build_foundation.go',
     patterns: ['SetTrustLevelChecker(nil)'],
     why: '禁止用 nil 信任检查器静默关闭信任判定'
   },
@@ -104,7 +110,7 @@ function evaluate({ root }) {
     { id: 'source-guards', ok: !problems.some((item) => item.startsWith('backend/')), detail: `${SOURCE_GUARDS.length} 组锚点全部命中` },
     { id: 'absent-guards', ok: !problems.some((item) => item.includes('不得出现')), detail: `${ABSENT_GUARDS.length} 组禁止项全部缺席` },
     { id: 'single-broker', ok: brokerCount === 1, detail: `DefaultPermissionBroker 声明数=${brokerCount}` },
-    { id: 'trust-wiring', ok: !problems.some((item) => item.includes('container_builder.go')), detail: '容器注入 RepositoryPermissionTrustChecker' },
+    { id: 'trust-wiring', ok: !problems.some((item) => item.includes('container_build_foundation.go') || item.includes('container_builder.go')), detail: '容器注入 RepositoryPermissionTrustChecker' },
     { id: 'go-authority-test', ok: go.status === 0, detail: go.status === 0 ? 'TestTrustedRoot 全过' : go.output.trim() }
   ]
   return {
@@ -123,7 +129,8 @@ function evaluate({ root }) {
       'backend/internal/extension/kernel/permission/audit.go',
       'backend/internal/agentpermission/policy.go',
       'backend/internal/extension/kernel/execution/approval_broker.go',
-      'backend/internal/extension/kernel/container_builder.go'
+      'backend/internal/extension/kernel/container_builder.go',
+      'backend/internal/extension/kernel/container_build_foundation.go'
     ]),
     command: `node scripts/rsi/t01-s01-trust-identity.mjs && ${goTestCommand({ goPackages: ['internal/extension/kernel/authority'], goTestTag: '' })} -run TestTrustedRoot`,
     checks,

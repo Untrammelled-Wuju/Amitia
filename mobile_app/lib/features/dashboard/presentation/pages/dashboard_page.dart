@@ -35,7 +35,6 @@ final dashboardOverviewProvider = FutureProvider<Map<String, dynamic>>((
     readUsageView(ref.read(backendServiceProvider), '/api/usage/overview'),
     ref.read(systemServiceProvider).chatStats(),
     _safeGet(ref, '/api/logs/recent/errors', query: const {'limit': 20}),
-    _safeGet(ref, '/api/imports/batches', query: const {'limit': 5}),
     readUsageView(ref.read(backendServiceProvider), '/api/usage/periodic'),
     ref.read(feedbackServiceProvider).stats(),
   ]);
@@ -45,9 +44,8 @@ final dashboardOverviewProvider = FutureProvider<Map<String, dynamic>>((
     'usage': values[2],
     'stats': values[3],
     'errors': values[4],
-    'imports': values[5],
-    'periodic': values[6],
-    'feedback': values[7],
+    'periodic': values[5],
+    'feedback': values[6],
   };
 });
 
@@ -230,10 +228,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final errors = errorsMap?['errors'] is List
         ? errorsMap!['errors'] as List
         : const [];
-    final importsMap = data['imports'] as Map<String, dynamic>?;
-    final imports = importsMap?['items'] is List
-        ? importsMap!['items'] as List
-        : const [];
     final periodicMap = data['periodic'] as Map<String, dynamic>?;
     final feedback = data['feedback'] as Map<String, dynamic>? ?? const {};
     final feedbackRecent = feedback['recent'] is List
@@ -369,28 +363,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   ),
           ),
           SizedBox(height: AppSpacing.sectionGap),
-          AmitiaSectionHeader(title: '最近导入 (${imports.length})'),
-          SizedBox(height: AppSpacing.sm),
-          AmitiaCard(
-            child: imports.isEmpty
-                ? Text('暂无最近导入记录', style: AppTypography.caption(context))
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: imports
-                        .whereType<Map>()
-                        .take(5)
-                        .map(
-                          (row) => Padding(
-                            padding: EdgeInsets.only(bottom: AppSpacing.sm),
-                            child: Text(
-                              '${row['fileName'] ?? row['name'] ?? row['id'] ?? '导入批次'} · ${row['status'] ?? ''}',
-                              style: AppTypography.bodySmall(context),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-          ),
           SizedBox(height: AppSpacing.xl),
         ],
       ),

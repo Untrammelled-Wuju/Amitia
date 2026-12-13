@@ -3,6 +3,7 @@
 package system
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -183,18 +184,7 @@ func (s *service) getAppSetting(key string) string {
 }
 
 func (s *service) setAppSetting(key, val string) {
-	store := NewSettingsStore(s.db)
-	if _, err := store.Upsert(key, val); err != nil {
+	if _, err := s.applyAppSettings(context.Background(), map[string]string{key: val}); err != nil {
 		log.Printf("system settings: persist %q failed: %v", key, err)
 	}
-}
-
-func (s *service) setAppSettingWithRevision(key, val string, baseRevision int64) (int64, error) {
-	store := NewSettingsStore(s.db)
-	return store.SetWithCAS(key, val, baseRevision)
-}
-
-func (s *service) deleteAppSetting(key string, baseRevision int64) (int64, error) {
-	store := NewSettingsStore(s.db)
-	return store.DeleteWithTombstone(key, baseRevision)
 }

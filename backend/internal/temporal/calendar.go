@@ -59,7 +59,7 @@ func (s *Service) resolveCalendarEvents(ctx context.Context, profile Profile, lo
 	if !profile.HolidayAwareness || profile.HolidayRegion == "" {
 		return nil
 	}
-	query := CalendarQuery{From: time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location()), To: time.Date(local.Year(), local.Month(), local.Day(), 23, 59, 59, 0, local.Location()), Timezone: profile.Timezone, HolidayRegion: profile.HolidayRegion, CalendarSystem: profile.CalendarSystem}
+	query := CalendarQuery{From: time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location()), To: time.Date(local.Year(), local.Month(), local.Day(), 23, 59, 59, 0, local.Location()), Timezone: local.Location().String(), HolidayRegion: profile.HolidayRegion, CalendarSystem: profile.CalendarSystem}
 	result := []CalendarEvent{}
 	for _, provider := range s.calendars {
 		events, err := provider.Events(ctx, query)

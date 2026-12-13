@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
+	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/scope"
 	promotioncore "github.com/u-ai/backend/internal/promotion/core"
@@ -248,7 +249,71 @@ func (o *rsiOrchestrator) reconcileSkillChampionLocked(ctx context.Context, cham
 			ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		}
 	}
+	live, reason := o.promotedSkillLiveLocked(ctx, champ.ID, binding)
+	if !live {
+		o.fallbackStaleChampionLocked(champ.ID, champ)
+		delete(o.skillActiveBindings, champ.ID)
+		return &RSIRecoveryDrift{
+			TargetID: champ.ID, Kind: "skill", ChampionVersion: champ.Version,
+			ChampionDigest: champ.Digest, ActualVersion: binding.Version,
+			ActualDigest: binding.SnapshotHash, Outcome: RSIRecoveryOutcomeUnverified,
+			Reason: reason, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		}
+	}
 	return nil
+}
+
+func (o *rsiOrchestrator) promotedSkillLiveLocked(ctx context.Context, targetID string, binding RSISkillBindingState) (bool, string) {
+	container := o.kernelContainer
+	if container == nil || container.InstallationRepository == nil || container.AgentSkillRuntime == nil {
+		return false, "rsi: installation repository or agent skill runtime unavailable for skill verification"
+	}
+	extensionID := strings.TrimSpace(binding.ExtensionID)
+	if extensionID == "" {
+		return false, "restored skill binding has no installation identity"
+	}
+	installation, err := container.InstallationRepository.GetInstallation(ctx, domain.ExtensionID(extensionID))
+	if err != nil {
+		return false, fmt.Sprintf("restored skill installation %s unavailable: %v", extensionID, err)
+	}
+	if installation.InstallationState != domain.InstallationStateInstalled {
+		return false, fmt.Sprintf("restored skill installation %s state=%s", extensionID, installation.InstallationState)
+	}
+	if installation.EnablementState != domain.EnablementEnabled {
+		return false, fmt.Sprintf("restored skill installation %s enablement=%s", extensionID, installation.EnablementState)
+	}
+	packageVersion := strings.TrimSpace(installation.InstalledVersion.String())
+	if packageVersion == "" || packageVersion == "0.0.0" {
+		if raw, ok := installation.Metadata["version"].(string); ok {
+			packageVersion = strings.TrimSpace(raw)
+		}
+	}
+	if expected := strings.TrimSpace(binding.PackageVersion); expected != "" {
+		if packageVersion == "" {
+			return false, fmt.Sprintf("restored skill installation %s has no package version", extensionID)
+		}
+		if packageVersion != expected {
+			return false, fmt.Sprintf("restored skill package version=%s does not match binding version=%s", packageVersion, expected)
+		}
+	}
+	definition, err := container.AgentSkillRuntime.GetInstalled(ctx, binding.SpaceID, extensionID)
+	if err != nil {
+		return false, fmt.Sprintf("promoted skill is not discoverable after restart: %v", err)
+	}
+	if strings.TrimSpace(definition.ExtensionID) != extensionID {
+		return false, fmt.Sprintf("promoted skill identity drift binding=%s installed=%s", extensionID, definition.ExtensionID)
+	}
+	if packageVersion != "" && definition.Version != packageVersion {
+		return false, fmt.Sprintf("promoted skill definition version=%s does not match installation version=%s", definition.Version, packageVersion)
+	}
+	discovered, listErr := agentSkillInstalledContains(ctx, container.AgentSkillRuntime, binding.SpaceID, extensionID)
+	if listErr != nil {
+		return false, fmt.Sprintf("promoted skill %s is not enumerable after restart: %v", extensionID, listErr)
+	}
+	if !discovered {
+		return false, fmt.Sprintf("promoted skill %s is not present in the dynamic directory of scope %s", extensionID, binding.SpaceID)
+	}
+	return true, ""
 }
 
 // fallbackStaleChampionLocked 把陈旧冠军回退到最近一次历史快照；没有历史时

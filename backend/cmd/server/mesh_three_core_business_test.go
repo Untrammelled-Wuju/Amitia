@@ -949,4 +949,3 @@ func TestConsoleSkillsRequireAdministratorAndListCenterSkills(t *testing.T) {
 		t.Fatalf("管理员未读取到统筹中心 skill: %+v error=%v", listed, err)
 	}
 }
-

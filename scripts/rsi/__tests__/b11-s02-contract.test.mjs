@@ -31,8 +31,8 @@ test('B11S02 退出码等于失败面 CONTRACT 登记值', () => {
 })
 
 test('B11S02 证据行与守卫数量固定', () => {
-  assert.equal(EVIDENCE_ROWS.length, 10)
-  assert.equal(SOURCE_GUARDS.length, 6)
+  assert.equal(EVIDENCE_ROWS.length, 11)
+  assert.equal(SOURCE_GUARDS.length, 7)
   assert.equal(ABSENT_GUARDS.length, 3)
 })
 
@@ -42,7 +42,7 @@ test('B11S02 源码守卫在真实仓库全部命中', () => {
 
 test('B11S02 渲染包含全部证据行与退出码', () => {
   const text = renderEvidence(card, EVIDENCE_ROWS, { checks: 10, status: 'PASSED' })
-  assert.ok(text.includes('rows=10 exit=241'))
+  assert.ok(text.includes('rows=11 exit=241'))
   assert.equal((text.match(/b11-s02 /g) ?? []).length, EVIDENCE_ROWS.length + 1)
   for (const row of EVIDENCE_ROWS) assert.ok(text.includes(row))
 })

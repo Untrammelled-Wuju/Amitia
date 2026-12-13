@@ -9,12 +9,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	extensionkernel "github.com/u-ai/backend/internal/extension/kernel"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
 	"github.com/u-ai/backend/internal/extension/kernel/dev_mode"
 	"github.com/u-ai/backend/internal/extension/kernel/plugincontract"
+	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
+	"github.com/u-ai/backend/internal/extension/kernel/update"
 	"github.com/u-ai/backend/internal/interaction"
 )
 
@@ -33,16 +36,17 @@ type rsiPluginCandidateSpec struct {
 // 实例 ID 全部来自 ProductionCandidateRunner / RuntimeSupervisor，调用方不得
 // 用临时 ID 冒充，也不得在缺少健康实例时登记 Ready Provider。
 type rsiPluginCandidateHandle struct {
-	container      *extensionkernel.Container
-	workspaceID    dev_mode.WorkspaceID
-	extensionID    string
-	artifactDir    string
-	runner         *extensionkernel.ProductionCandidateRunner
-	revisionID     dev_mode.RevisionID
-	candidateID    string
-	definitionHash string
-	instanceIDs    []string
-	capability     capability.CapabilityID
+	container          *extensionkernel.Container
+	workspaceID        dev_mode.WorkspaceID
+	extensionID        string
+	artifactDir        string
+	runner             *extensionkernel.ProductionCandidateRunner
+	revisionID         dev_mode.RevisionID
+	candidateID        string
+	definitionHash     string
+	instanceIDs        []string
+	verifiedInstanceID string
+	capability         capability.CapabilityID
 }
 
 func (h *rsiPluginCandidateHandle) RevisionID() dev_mode.RevisionID {
@@ -74,7 +78,13 @@ func (h *rsiPluginCandidateHandle) ExtensionID() string {
 }
 
 func (h *rsiPluginCandidateHandle) RuntimeInstanceID() string {
-	if h == nil || len(h.instanceIDs) == 0 {
+	if h == nil {
+		return ""
+	}
+	if strings.TrimSpace(h.verifiedInstanceID) != "" {
+		return h.verifiedInstanceID
+	}
+	if len(h.instanceIDs) == 0 {
 		return ""
 	}
 	return h.instanceIDs[len(h.instanceIDs)-1]
@@ -233,13 +243,17 @@ func (h *rsiPluginCandidateHandle) Verify(ctx context.Context, cases []acquisiti
 	if h == nil || h.runner == nil {
 		return acquisition.CandidateExecutionReceipt{}, fmt.Errorf("rsi: plugin candidate handle is not initialized")
 	}
-	return h.runner.VerifyCandidateContract(ctx, acquisition.CandidateContractRequest{
+	receipt, err := h.runner.VerifyCandidateContract(ctx, acquisition.CandidateContractRequest{
 		CandidateID:    h.candidateID,
 		DefinitionHash: h.definitionHash,
 		Namespace:      h.extensionID,
 		Capability:     string(h.capability),
 		Cases:          cases,
 	})
+	if err == nil && strings.TrimSpace(receipt.InstanceID) != "" {
+		h.verifiedInstanceID = receipt.InstanceID
+	}
+	return receipt, err
 }
 
 // Promote 走既有 CandidateMgr 健康检查与原子命名空间切换，只有真实健康实例才
@@ -261,7 +275,7 @@ func (h *rsiPluginCandidateHandle) Discard(ctx context.Context) error {
 	}
 	var errs []error
 	if h.container != nil && h.container.CandidateMgr != nil && h.candidateID != "" {
-		if err := h.container.CandidateMgr.DiscardCandidate(ctx, h.candidateID); err != nil {
+		if err := h.discardCandidate(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("rsi: discard plugin candidate %s: %w", h.candidateID, err))
 		}
 	}
@@ -275,6 +289,55 @@ func (h *rsiPluginCandidateHandle) Discard(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("rsi: remove plugin candidate artifact %s: %w", h.artifactDir, err))
 		}
 	}
+	return errors.Join(errs...)
+}
+
+func (h *rsiPluginCandidateHandle) discardCandidate(ctx context.Context) error {
+	if h == nil || h.container == nil || h.container.CandidateMgr == nil {
+		return errors.New("rsi: candidate manager unavailable")
+	}
+	record, ok := h.container.CandidateMgr.GetCandidate(h.candidateID)
+	if ok && record != nil && record.Status == extensionkernel.CandidateStatusPromoted {
+		return h.stopPromotedCandidate(ctx, record)
+	}
+	return h.container.CandidateMgr.DiscardCandidate(ctx, h.candidateID)
+}
+
+func (h *rsiPluginCandidateHandle) stopPromotedCandidate(ctx context.Context, record *extensionkernel.CandidateRecord) error {
+	var errs []error
+	for _, instanceID := range record.InstanceIDs {
+		if err := h.container.RuntimeSupervisor.Stop(ctx, instanceID, runtime_supervisor.StopReasonRollback); err != nil && !errors.Is(err, runtime_supervisor.ErrInstanceNotFound) {
+			errs = append(errs, fmt.Errorf("rsi: stop promoted candidate instance %s: %w", instanceID, err))
+			continue
+		}
+		verifyCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		snapshot, verifyErr := h.container.RuntimeSupervisor.GetInstance(verifyCtx, instanceID)
+		cancel()
+		if verifyErr == nil && snapshot.Actual != runtime_supervisor.ActualStopped && snapshot.Actual != runtime_supervisor.ActualFailed {
+			errs = append(errs, fmt.Errorf("rsi: promoted candidate instance %s not stopped (state=%s)", instanceID, snapshot.Actual))
+		}
+	}
+	if h.container.UpdateGenerationMgr != nil {
+		generation, genErr := h.container.UpdateGenerationMgr.Get(ctx, string(record.ExtensionID), record.GenerationID)
+		if genErr == nil && generation != nil {
+			if generation.State == update.GenerationStateActive || generation.State == update.GenerationStateDraining {
+				if err := h.container.UpdateGenerationMgr.DrainGeneration(ctx, string(record.ExtensionID), record.GenerationID); err != nil {
+					errs = append(errs, fmt.Errorf("rsi: drain promoted candidate generation %s: %w", record.GenerationID, err))
+				}
+			}
+			if len(errs) > 0 {
+				if err := h.container.UpdateGenerationMgr.Transition(ctx, string(record.ExtensionID), record.GenerationID, update.GenerationStateFailed); err != nil {
+					errs = append(errs, fmt.Errorf("rsi: fail promoted candidate generation %s: %w", record.GenerationID, err))
+				}
+			} else if err := h.container.UpdateGenerationMgr.StopGeneration(ctx, string(record.ExtensionID), record.GenerationID); err != nil {
+				errs = append(errs, fmt.Errorf("rsi: stop promoted candidate generation %s: %w", record.GenerationID, err))
+			}
+		}
+		if err := h.container.UpdateGenerationMgr.RemoveGeneration(ctx, string(record.ExtensionID), record.GenerationID); err != nil {
+			errs = append(errs, fmt.Errorf("rsi: remove promoted candidate generation %s: %w", record.GenerationID, err))
+		}
+	}
+	h.container.CandidateMgr.RemovePromotedRecord(h.candidateID)
 	return errors.Join(errs...)
 }
 

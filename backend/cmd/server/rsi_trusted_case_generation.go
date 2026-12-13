@@ -27,10 +27,10 @@ const (
 var rsiGeneratedNegativePermissionCandidates = []string{"system:admin", "admin", "*:write"}
 
 type RSITrustedCaseProposal struct {
-	Capability       string                                 `json:"capability"`
-	Source           string                                 `json:"source"`
-	RequiresApproval bool                                   `json:"requiresApproval"`
-	Cases            []acquisition.CandidateContractCase    `json:"cases"`
+	Capability       string                              `json:"capability"`
+	Source           string                              `json:"source"`
+	RequiresApproval bool                                `json:"requiresApproval"`
+	Cases            []acquisition.CandidateContractCase `json:"cases"`
 }
 
 func rsiGeneratedCaseDigest(capability string) string {

@@ -17,7 +17,7 @@ func TestReminderValidationMessagesAreFieldSpecific(t *testing.T) {
 		want   string
 	}{
 		{name: "empty title", mutate: func(r *CreateReminderRequest) { r.Title = "  " }, want: "任务标题不能为空"},
-		{name: "missing character", mutate: func(r *CreateReminderRequest) { r.CharacterID = "" }, want: "所属角色不能为空"},
+		{name: "invalid kind", mutate: func(r *CreateReminderRequest) { r.Kind = "unknown_kind" }, want: "任务类型无效"},
 		{name: "content too long", mutate: func(r *CreateReminderRequest) { r.Content = strings.Repeat("x", (128<<10)+1) }, want: "任务内容过长"},
 		{name: "title too long", mutate: func(r *CreateReminderRequest) { r.Title = strings.Repeat("x", 513) }, want: "任务标题过长"},
 	}

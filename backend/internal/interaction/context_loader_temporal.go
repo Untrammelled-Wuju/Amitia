@@ -26,7 +26,7 @@ func (l *TemporalContextLoader) Load(ctx context.Context, scope InteractionScope
 	if l.resolver == nil {
 		return FieldUnavailable[any](l.Name()), nil
 	}
-	snapshot, err := l.resolver.ResolveSnapshot(ctx, temporal.SnapshotInput{SpaceID: scope.SpaceID, CharacterID: scope.CharacterID, Channel: scope.Channel, DeviceTimezone: temporal.DeviceTimezoneFromContext(ctx)})
+	snapshot, err := l.resolver.ResolveSnapshot(ctx, temporal.SnapshotInput{SpaceID: scope.SpaceID, CharacterID: scope.CharacterID, Channel: scope.Channel})
 	if err != nil {
 		return FieldUnavailable[any](l.Name()), err
 	}

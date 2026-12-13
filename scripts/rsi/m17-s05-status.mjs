@@ -4,8 +4,8 @@ import { resolve } from 'node:path'
 import { cleanEnv, repoRoot } from './toolchain-preflight.mjs'
 
 export const EXIT_PROMOTION_STATUS = 197
-export const ROUTE_BASELINE_COUNT = 99
-export const ROUTE_BASELINE_DIGEST = '921b824689c96ebed6877733b9dea7abc55b008b9898bb430407e9467330c5d5'
+export const ROUTE_BASELINE_COUNT = 98
+export const ROUTE_BASELINE_DIGEST = '2006330c0f557476209a645acb4306a55a5218ecf23dbba7bc9626d4be590ec9'
 export const ROUTE_BASELINE_PATH = 'scripts/rsi/templates/frontend-route-baseline.json'
 export const ROUTER_SOURCES = ['front/src/router/builtinRoutes.ts', 'front/src/router/index.ts']
 export const FRONT_TEST_COUNT = 9

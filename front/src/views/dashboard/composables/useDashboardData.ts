@@ -28,7 +28,6 @@ export function useDashboardData() {
   const usageBusinessReady = ref(false);
   const usageNotice = computed(() => [usageOverviewNotice.value, usageDailyNotice.value].filter(Boolean).join("；"));
   const recentErrors = ref<any[]>([]);
-  const recentImports = ref<any[]>([]);
   const feedbackTotal = ref(0);
   const feedbackByType = ref<Record<string, number>>({});
   const feedbackRecent = ref<any[]>([]);
@@ -353,15 +352,6 @@ dailyData.value = [];
     }
   }
 
-  async function fetchRecentImports() {
-    try {
-      const r = await get<any>("/api/imports/batches", { limit: 5 });
-      recentImports.value = r?.items || [];
-    } catch (error) {
-  console.error("[original-error]", error);
-}
-  }
-
   function getActiveCharacterId(): string {
     const stored = localStorage.getItem("webchat-char-id");
     if (stored && characters.value.some((c: any) => c.id === stored))
@@ -394,7 +384,6 @@ dailyData.value = [];
       fetchRecentErrors(),
       fetchActiveChar(),
       fetchTodayStats(),
-      fetchRecentImports(),
       fetchFeedbackStats(),
       fetchAccessRisk(),
       fetchUsageOverview(),
@@ -431,7 +420,6 @@ dailyData.value = [];
     usageNotice,
     usageBusinessReady,
     recentErrors,
-    recentImports,
     feedbackTotal,
     feedbackByType,
     feedbackRecent,
@@ -459,7 +447,6 @@ dailyData.value = [];
     fetchActiveChar,
     fetchTodayStats,
     fetchUsageOverview,
-    fetchRecentImports,
     fetchFeedbackStats,
     fetchUsageDaily,
     refreshAll,

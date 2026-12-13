@@ -338,7 +338,13 @@ async function refresh() {
     loading.value = true;
     const roles = await mesh.historicalRoles(characterId.value);
     const items = await listContinuityThreads({ characterId: characterId.value || undefined, memoryView: source.value === "current" ? memoryView.value || undefined : undefined, historicalRoleId: source.value.startsWith("history:") ? source.value.slice(8) : undefined, q: query.value || undefined, status: statusFilter.value || undefined, limit: 100 });
-    if (ticket === generation) { historicalRoles.value = roles; threads.value = items; }
+    if (ticket === generation) {
+      historicalRoles.value = roles;
+      threads.value = items;
+      const linkedThreadId = String(route.params?.id || route.query.threadId || "");
+      const target = linkedThreadId ? items.find(thread => thread.id === linkedThreadId) : undefined;
+      if (target && selectedId.value !== target.id) await selectThread(target);
+    }
   } catch (error) {
     if (ticket === generation) { threads.value = []; ElMessage.error(error instanceof Error ? error.message : "持续事项加载失败"); }
   } finally { if (ticket === generation) loading.value = false; }
@@ -471,6 +477,8 @@ function refreshProviderWhenVisible() {
 }
 watch([characterId, source, memoryView, mesh.coreId, () => mesh.policy.value?.providerEpoch, () => mesh.policy.value?.modeRevision, () => mesh.policy.value?.permissionRevision], invalidate, { flush: "sync" });
 watch(() => route.query.characterId, () => { invalidate(); void refresh(); });
+watch(() => route.params?.id, () => { void refresh(); });
+watch(() => route.query.threadId, () => { void refresh(); });
 watch(() => route.query.create, () => { void maybeOpenCreateFromQuery(); });
 onMounted(() => {
   void refresh();

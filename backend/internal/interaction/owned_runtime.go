@@ -10,7 +10,6 @@ import (
 	"github.com/u-ai/backend/internal/decision"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/safety"
-	"github.com/u-ai/backend/internal/temporal"
 )
 
 type ownedRuntimeContextKey struct{}
@@ -89,7 +88,6 @@ func (o *RuntimeContextService) PrepareOwnedRuntime(ctx context.Context, record 
 			release()
 		}
 	}()
-	ctx = temporal.ContextWithDeviceTimezone(ctx, req.DeviceTimezone)
 	runtime := o.pipeline.Assemble(ctx, record.Scope, req)
 	runtime.ExecutorID = "owned"
 	if runtime.Safety.Blocked {

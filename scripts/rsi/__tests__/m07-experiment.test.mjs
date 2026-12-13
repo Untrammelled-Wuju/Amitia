@@ -135,8 +135,9 @@ test('S06 go list 文件列表解析', () => {
 test('S06 真实插件供给必须被如实计数', () => {
   const unique = countPluginPackages(process.cwd())
   assert.ok(Number.isInteger(unique))
-  assert.ok(unique >= 1)
-  assert.ok(unique < 10)
+  // 现行真实供给 ≥10（plugins-code 官方插件集 + plugins-builtin + testplugins，含 psyche 迁移与 proactive-initiative）；
+  // 与脚本自身 required=10 口径一致：供给低于 required 即暴露缺口，新增官方插件按实际计数如实反映。
+  assert.ok(unique >= 10)
 })
 
 test('S06 标签、包路径与阶梯包固定', () => {

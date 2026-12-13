@@ -102,7 +102,6 @@ const (
 	MethodRuntimeCheckDBIntegrity      Method = "host.runtime.check_db_integrity"
 	MethodWorkspaceRead                Method = "host.workspace.read"
 	MethodWorkspaceWrite               Method = "host.workspace.write"
-	MethodImportExecute                Method = "host.import.execute"
 	MethodStorageCleanup               Method = "host.storage.cleanup"
 	MethodStorageBackup                Method = "host.storage.backup"
 	MethodStorageRestore               Method = "host.storage.restore"

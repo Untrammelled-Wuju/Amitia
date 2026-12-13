@@ -112,12 +112,6 @@ var CapabilityMatrix = []CapabilityEntry{
 		Reason:     "工作区业务页面通过统一 Bridge 访问受控文件与 Git 能力，路径策略、只读限制和 Git 策略仍由核心执行",
 	},
 	{
-		Name:       "Conversation Import",
-		Route:      string(MethodImportExecute),
-		Resolution: ResolutionNewMinimal,
-		Reason:     "聊天导入页面通过受控 Host API 完成解析、批次管理和设备会话晋升，不直接访问管理员导入路由",
-	},
-	{
 		Name:       "Storage Maintenance",
 		Route:      string(MethodStorageCleanup) + "/" + string(MethodStorageBackup) + "/" + string(MethodStorageRestore),
 		Resolution: ResolutionNewMinimal,
@@ -256,7 +250,6 @@ func AllRegisteredMethods() []string {
 		// Provider / Tool / Runtime / mediated network
 		string(MethodProviderInvoke), string(MethodToolExecute), string(MethodPluginPreview), string(MethodPluginInstall), string(MethodPluginUninstall), string(MethodPluginList), string(MethodRuntimeHealth), string(MethodRuntimeResourcePolicy), string(MethodRuntimeSnapshot), string(MethodNetworkRequest),
 		string(MethodWorkspaceRead), string(MethodWorkspaceWrite),
-		string(MethodImportExecute),
 		string(MethodStorageCleanup), string(MethodStorageBackup), string(MethodStorageRestore),
 		string(MethodConversationLogsRead), string(MethodConversationLogsManage), string(MethodConversationLogsExport),
 		string(MethodPluginContributionRegister), string(MethodPluginContributionUnregister),
