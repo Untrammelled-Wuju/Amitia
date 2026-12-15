@@ -41,6 +41,10 @@ func (h *recordingDirectoryPickHost) Navigate(ctx context.Context, extensionID s
 	return NavigationReceipt{}, nil
 }
 
+func (h *recordingDirectoryPickHost) Overlay(ctx context.Context, extensionID string, operation string, payload map[string]interface{}) (json.RawMessage, error) {
+	return nil, ErrOverlayHostUnavailable
+}
+
 func callDirectoryPickRoute(t *testing.T, deps HostAPIRouteDeps, input string) host_api.CallResult {
 	t.Helper()
 	gateway := newConversationMessageTestGateway()

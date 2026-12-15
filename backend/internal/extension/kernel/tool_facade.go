@@ -63,15 +63,10 @@ type ToolFacade struct {
 	capabilityProviders   *capability.ProviderRegistry
 	scopeManager          scope.ScopeManager
 	mcpSyncMu             sync.Mutex
-	gameHostGuard         GameHostExecutionGuard
 	schemaStore           *capability.SchemaStore
 	descriptorIndex       *capability.DescriptorIndex
 	exactRouteIndex       *capability.ExactRouteIndex
 	rankingPolicy         *capability.RankingPolicy
-}
-
-type GameHostExecutionGuard interface {
-	AuthorizeGameHostExecution(ctx context.Context, spaceID, targetDeviceID, toolID string) error
 }
 
 func NewToolFacade(toolRegistry *capability.ToolRegistry, executionKernel *execution.ExecutionPipeline, args ...any) *ToolFacade {
@@ -1160,15 +1155,6 @@ func (f *ToolFacade) SetLocalDeviceID(deviceID runtimeidentity.DeviceID) {
 	}
 }
 
-func (f *ToolFacade) SetGameHostExecutionGuard(guard GameHostExecutionGuard) {
-	if f != nil {
-		f.gameHostGuard = guard
-	}
-}
-
-// WorkbenchOriginDeviceID reports the device that owns locally executed
-// browser tools. It is set from the runtime identity, never from an LLM
-// supplied argument. A missing identity must not be replaced by a guess.
 func (f *ToolFacade) WorkbenchOriginDeviceID() string {
 	if f == nil {
 		return ""
@@ -1180,9 +1166,6 @@ func (f *ToolFacade) resolveExecutionTarget(ctx context.Context, def capability.
 	owned := false
 	if scope.ExecContext != nil {
 		owned, _ = scope.ExecContext.Metadata["ownedDeviceTarget"].(bool)
-	}
-	if !owned && def.Runtime.RuntimeType == capability.RuntimeTypeGameHost {
-		return resolvedExecution{}
 	}
 	if !owned && strings.TrimSpace(string(def.CapabilityID)) == "" && def.Runtime.RuntimeType != "" {
 		return resolvedExecution{}
@@ -1225,22 +1208,11 @@ func (f *ToolFacade) resolveExecutionTarget(ctx context.Context, def capability.
 		device := placement == "device"
 		if placement == "" {
 			switch def.Runtime.RuntimeType {
-			case capability.RuntimeTypeAndroid_Native, capability.RuntimeTypeAndroidLinux, capability.RuntimeTypeIOS_Native, capability.RuntimeTypeDesktop_Extension, capability.RuntimeTypeWorkspace, capability.RuntimeTypeBrowser, capability.RuntimeTypeGameHost, capability.RuntimeTypePluginJS:
+			case capability.RuntimeTypeAndroid_Native, capability.RuntimeTypeAndroidLinux, capability.RuntimeTypeIOS_Native, capability.RuntimeTypeDesktop_Extension, capability.RuntimeTypeWorkspace, capability.RuntimeTypeBrowser, capability.RuntimeTypePluginJS:
 				device = true
 			}
 		}
-		gameHostDeviceID := ""
-		if def.Runtime.RuntimeType == capability.RuntimeTypeGameHost && scope.ExecContext.Metadata != nil {
-			gameHostDeviceID, _ = scope.ExecContext.Metadata["gameHostDeviceId"].(string)
-			gameHostDeviceID = strings.TrimSpace(gameHostDeviceID)
-		}
-		if gameHostDeviceID != "" {
-			req.RequiredPlacement = capability.ProviderPlacementDevice
-			req.PreferredPlacement = capability.ProviderPlacementDevice
-			req.RequiredDeviceID = runtimeidentity.DeviceID(gameHostDeviceID)
-			req.PreferredDeviceID = runtimeidentity.DeviceID(gameHostDeviceID)
-			req.AllowCore = false
-		} else if device {
+		if device {
 			if scope.ExecContext.RuntimeTarget == nil || scope.ExecContext.RuntimeTarget.DeviceID == "" {
 				return resolvedExecution{missingCapability: capID, resolutionCode: "CAPABILITY_DEVICE_TARGET_REQUIRED", resolutionDetail: "设备能力缺少明确的目标设备"}
 			}
@@ -1340,16 +1312,6 @@ func (f *ToolFacade) executeResolvedTool(ctx context.Context, def capability.Too
 	ctx = withInvocationOriginActor(ctx, scope)
 	isBackground := def.Runtime.RuntimeType == capability.RuntimeTypeTask && def.ExecutionPolicy.AllowBackground
 	resolved := f.resolveExecutionTarget(ctx, def, scope)
-	if err := f.authorizeGameHostExecution(ctx, def, scope, resolved); err != nil {
-		return ToolDispatchResult{
-			Status:      "FAILED",
-			VisibleText: err.Error(),
-			Error: &ToolDispatchError{
-				Code:    "GAME_MODE_EXECUTION_DENIED",
-				Message: err.Error(),
-			},
-		}
-	}
 	if resolved.resolverUnavailable {
 		return ToolDispatchResult{
 			Status:      "FAILED",
@@ -1467,26 +1429,6 @@ func (f *ToolFacade) executeResolvedTool(ctx context.Context, def capability.Too
 	}
 	result := f.executionKernel.Execute(ctx, req)
 	return unifiedResultToDispatch(result)
-}
-
-func (f *ToolFacade) authorizeGameHostExecution(ctx context.Context, def capability.ToolDefinition, scope InvocationScope, resolved resolvedExecution) error {
-	if f == nil || f.gameHostGuard == nil || def.Runtime.RuntimeType != capability.RuntimeTypeGameHost || scope.IsInternal {
-		return nil
-	}
-	targetDeviceID := strings.TrimSpace(resolved.target.DeviceID.String())
-	if targetDeviceID == "" {
-		targetDeviceID = strings.TrimSpace(scope.DeviceID)
-	}
-	if targetDeviceID == "" {
-		targetDeviceID = f.localDeviceID.String()
-	}
-	if targetDeviceID == "" {
-		return errors.New("game host execution target device is missing")
-	}
-	if err := f.gameHostGuard.AuthorizeGameHostExecution(ctx, scope.SpaceID, targetDeviceID, string(def.ID)); err != nil {
-		return fmt.Errorf("game host tool %s rejected by game mode authority: %w", def.ID, err)
-	}
-	return nil
 }
 
 func withInvocationOriginActor(ctx context.Context, scope InvocationScope) context.Context {

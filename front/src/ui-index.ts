@@ -12,11 +12,9 @@ export { default as ErrorPanel } from "./components/ErrorPanel.vue";
 // Shared Views
 export { default as WebChatView } from "./views/web-chat/WebChatView.vue";
 export { default as ModelConfigView } from "./views/model-config/ModelConfigView.vue";
-export { default as CharacterConfigView } from "./views/character-config/CharacterConfigView.vue";
 export { default as CharacterVoiceView } from "./views/character-voice/CharacterVoiceView.vue";
 export { default as MemoryManagerView } from "./views/memory-manager/MemoryManagerView.vue";
 export { default as MemoryTimelineView } from "./views/memory-timeline/MemoryTimeline.vue";
-export { default as AiCharacterSettingsView } from "./views/ai-character-settings/AiCharacterSettingsView.vue";
 export { default as SafetySettingsView } from "./views/safety-settings/SafetySettingsView.vue";
 export { default as SettingsView } from "./views/settings/SettingsView.vue";
 export { default as PrivacyScanView } from "./views/privacy-scan/PrivacyScanView.vue";

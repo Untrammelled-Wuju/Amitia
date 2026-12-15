@@ -343,16 +343,12 @@ func (c *PluginActivationCoordinator) SetEnabled(ctx context.Context, pluginID s
 	return nil
 }
 
-// ActivateResidentOnEnable 只对显式常驻插件在启用时启动宿主，普通启用保持冷元数据。
-func (c *PluginActivationCoordinator) ActivateResidentOnEnable(ctx context.Context, extID string, modules []domain.ModuleDefinition, gameHostOwned map[domain.ModuleID]struct{}, generation int64) ([]string, error) {
+func (c *PluginActivationCoordinator) ActivateResidentOnEnable(ctx context.Context, extID string, modules []domain.ModuleDefinition, generation int64) ([]string, error) {
 	if c == nil || !c.Resident(extID) {
 		return nil, nil
 	}
 	var started []string
 	for _, mod := range modules {
-		if isGameHostOwnedRuntimeModule(gameHostOwned, mod.ID) {
-			continue
-		}
 		if mod.Runtime == nil || mod.Runtime.Type == "" || mod.Runtime.Type == domain.RuntimeTypeBuiltin {
 			continue
 		}

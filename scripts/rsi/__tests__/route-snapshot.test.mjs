@@ -5,7 +5,7 @@ import { healthSnapshot, openapiSummary, shapeOf } from '../instance-surface.mjs
 
 const LOG = [
   '[AmitiaCore] [GIN-debug] [WARNING] Running in "debug" mode.',
-  '[AmitiaCore] [GIN-debug] GET    /api/game-center/health   --> github.com/u-ai/backend/internal/gamehost/management.(*Handler).GetCenterHealth-fm (3 handlers)',
+  '[AmitiaCore] [GIN-debug] GET    /api/extensions/center/list --> github.com/u-ai/backend/internal/extension.(*ExtensionCenterHandler).List-fm (3 handlers)',
   '[AmitiaCore] [GIN-debug] POST   /api/extensions/kernel/extensions/enable --> github.com/u-ai/backend/internal/extension.(*Router).EnableExtension-fm (4 handlers)',
   '[AmitiaCore] [GIN-debug] GET    /api/health               --> github.com/u-ai/backend/internal/system.(*Handler).Health-fm (2 handlers)',
   'unrelated line'
@@ -15,12 +15,12 @@ test('GIN 日志解析出方法、路径、处理器与中间件数量', () => {
   const entries = parseGinRoutes(LOG)
   assert.equal(entries.length, 3)
   assert.deepEqual(entries.map((entry) => `${entry.method} ${entry.path}`), [
+    'GET /api/extensions/center/list',
     'POST /api/extensions/kernel/extensions/enable',
-    'GET /api/game-center/health',
     'GET /api/health'
   ])
-  assert.equal(entries[0].handlers, 4)
-  assert.match(entries[0].handler, /EnableExtension-fm$/)
+  assert.equal(entries[1].handlers, 4)
+  assert.match(entries[1].handler, /EnableExtension-fm$/)
 })
 
 test('路由摘要按方法与前缀计数并生成稳定摘要', () => {

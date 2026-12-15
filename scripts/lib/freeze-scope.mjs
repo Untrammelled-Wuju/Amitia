@@ -20,7 +20,6 @@ const DIRECTORY_SPECS = [
     base: "mobile_app/android/app/src/main/kotlin/com/amitia/amitia_app/nativeprovider",
     extensions: [".kt", ".java"],
   },
-  { base: "contracts/desktop-pet", extensions: null },
   { base: "scripts", extensions: [".mjs", ".cjs", ".js", ".ps1", ".py", ".sh"] },
   { base: ".github/workflows", extensions: [".yml", ".yaml"] },
 ];

@@ -29,7 +29,6 @@ const (
 //
 // Do NOT confuse with:
 //   - event.EventEnvelope: durable kernel event stored in outbox
-//   - GameHost stream.EventEnvelope: GameHost protocol transport envelope
 type SSEEventEnvelope struct {
 	EventType   string                 `json:"eventType"`
 	RequestID   string                 `json:"requestId"`

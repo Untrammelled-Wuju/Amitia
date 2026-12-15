@@ -12,7 +12,6 @@ import (
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/interaction"
-	"github.com/u-ai/backend/internal/personality"
 	"github.com/u-ai/backend/internal/psyche/appraisal"
 )
 
@@ -71,7 +70,6 @@ func newGoldenOwnedFixture(t *testing.T, personalityConfig string, emotionEnable
 	tracker := interaction.NewInMemoryTracker()
 	orchestrator := interaction.NewRuntimeContextService(tracker, 16)
 	pipeline := interaction.NewRuntimePipeline(nil, nil, nil)
-	pipeline.SetPersonalityCompiler(personality.NewCompiler(personality.DefaultCompilerConfig()))
 	pipeline.SetAppraisalEngine(appraisal.NewEngine(appraisal.DefaultAppraisalConfig()))
 	orchestrator.SetRuntimePipeline(pipeline)
 	f.model.SetOwnedToolRuntime(&goldenOwnedRuntime{enabled: emotionEnabled, orchestrator: orchestrator, tracker: tracker})

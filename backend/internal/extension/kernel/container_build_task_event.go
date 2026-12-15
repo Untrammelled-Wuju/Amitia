@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/u-ai/backend/internal/desktoppet/integration"
-	"github.com/u-ai/backend/internal/desktoppet/plugin_boundary"
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/event"
 	"github.com/u-ai/backend/internal/extension/kernel/eventbridge"
@@ -38,7 +36,6 @@ func (s *kernelBuildState) buildTaskScheduleEventFoundation() error {
 	packageGenerationStore := s.packageGenerationStore
 	pluginActivation := s.pluginActivation
 	supervisor := s.supervisor
-	contribRepo := s.contribRepo
 	enablementResolver := s.enablementResolver
 	approvalBroker := s.approvalBroker
 	var err error
@@ -198,23 +195,6 @@ func (s *kernelBuildState) buildTaskScheduleEventFoundation() error {
 		lifecycleEmitter = event.NewLifecycleEventEmitter(hostEmitter)
 	}
 
-	var petPluginSource plugin_boundary.KernelContributionSource
-	if contribRepo != nil && instRepo != nil {
-		petPluginSource = plugin_boundary.NewContainerSource(contribRepo, instRepo)
-	}
-	if b.desktopPetPluginCapabilities == nil {
-		caps := integration.NewFixtureCapabilities()
-		b.desktopPetPluginCapabilities = &caps
-	}
-	var petPluginBoundary *plugin_boundary.DesktopPetPluginBoundary
-	if petPluginSource != nil && b.desktopPetPluginCapabilities != nil {
-		boundary, err := plugin_boundary.NewProductionBoundary(petPluginSource, *b.desktopPetPluginCapabilities)
-		if err != nil {
-			return fmt.Errorf("kernel: create production pet plugin boundary: %w", err)
-		}
-		petPluginBoundary = boundary
-	}
-
 	jsFactory := javascript_main.NewRuntimeFactory()
 	eventDeliveryAdapter := javascript_main.NewEventDeliveryAdapter(jsFactory)
 	if eventBridge != nil {
@@ -307,7 +287,6 @@ func (s *kernelBuildState) buildTaskScheduleEventFoundation() error {
 	s.hostEmitter = hostEmitter
 	s.lifecycleEmitter = lifecycleEmitter
 	s.eventBridgePublisher = eventBridgePublisher
-	s.petPluginBoundary = petPluginBoundary
 	s.jsFactory = jsFactory
 	s.eventDeliveryAdapter = eventDeliveryAdapter
 	s.hostAPIGateway = hostAPIGateway

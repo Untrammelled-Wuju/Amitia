@@ -45,7 +45,6 @@ func newDeviceOwnedDataHandler(services *AppServices, dataDir string) (agent.Can
 			Query                    coordination.DataQuery                   `json:"query"`
 			ChatManagement           coordination.ChatManagementRequest       `json:"chatManagement"`
 			ChannelDelivery          coordination.ChannelDeliveryRequest      `json:"channelDelivery"`
-			RelationshipTime         coordination.RelationshipTimeRequest     `json:"relationshipTime"`
 			ChatEffects              coordination.OwnedChatEffectsRequest     `json:"chatEffects"`
 			Interrupted              coordination.InterruptedReply            `json:"interrupted"`
 		}
@@ -117,14 +116,6 @@ func newDeviceOwnedDataHandler(services *AppServices, dataDir string) (agent.Can
 					return coordination.ValidateSourceAuthority(current, services.KernelContainer.DeviceRegistry.Database(), scope)
 				})
 				result, err = port.BusinessUsage(guarded, scope, req.UsageSince)
-			case "relationship-time":
-				guarded := coordination.WithAdditionalGuard(coordination.WithScope(ctx, scope), func(current context.Context) error {
-					if err := coordination.ValidateSourceCall(current, services.KernelContainer.DeviceRegistry.Database(), scope.SpaceID, invocation.InvocationID); err != nil {
-						return err
-					}
-					return coordination.ValidateSourceAuthority(current, services.KernelContainer.DeviceRegistry.Database(), scope)
-				})
-				result, err = port.RelationshipTime(guarded, scope, req.RelationshipTime)
 			case "chat-effects":
 				source := context.WithValue(ctx, chatEffectsSourceCallKey{}, invocation.InvocationID)
 				guarded := coordination.WithAdditionalGuard(coordination.WithScope(source, scope), func(current context.Context) error {

@@ -21,9 +21,8 @@ export const UI_SURFACE_DEFINITIONS: readonly UISurfaceDefinition[] = [
   {
     id: "surface.memory.detail",
     routePrefixes: ["/memory"],
-    exactRoutes: ["/memory-timeline", "/episodic", "/graph", "/profiles", "/world-book", "/knowledge"],
+    exactRoutes: ["/memory-timeline", "/episodic", "/graph", "/profiles", "/knowledge"],
   },
-  { id: "surface.workshop", routePrefixes: ["/creative-workshop"], exactRoutes: [] },
   { id: "surface.settings.devices", routePrefixes: ["/settings/devices"], exactRoutes: [] },
   { id: "surface.kernel", routePrefixes: ["/kernel"], exactRoutes: [] },
   {

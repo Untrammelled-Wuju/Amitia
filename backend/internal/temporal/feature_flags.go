@@ -7,14 +7,12 @@ import (
 )
 
 type FeatureFlags struct {
-	TemporalCoreEnabled     bool `json:"temporalCoreEnabled"`
-	RelationshipTimeEnabled bool `json:"relationshipTimeEnabled"`
+	TemporalCoreEnabled bool `json:"temporalCoreEnabled"`
 }
 
 func FeatureFlagsFromEnvironment() FeatureFlags {
 	return FeatureFlags{
-		TemporalCoreEnabled:     environmentBool("AMITIA_TEMPORAL_CORE_ENABLED", true),
-		RelationshipTimeEnabled: environmentBool("AMITIA_RELATIONSHIP_TIME_ENABLED", true),
+		TemporalCoreEnabled: environmentBool("AMITIA_TEMPORAL_CORE_ENABLED", true),
 	}
 }
 

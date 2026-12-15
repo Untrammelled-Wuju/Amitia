@@ -71,11 +71,3 @@ func FilterByManagementTarget(extensions []ExtensionDefinition, filter Managemen
 func FilterExtensionCenter(extensions []ExtensionDefinition) []ExtensionDefinition {
 	return FilterByDomain(extensions, DomainFilter{Domains: []ExtensionDomain{ExtensionDomainGeneral}})
 }
-
-func FilterGameCenter(extensions []ExtensionDefinition) []ExtensionDefinition {
-	return FilterByDomain(extensions, DomainFilter{Domains: []ExtensionDomain{ExtensionDomainGame}})
-}
-
-func FilterDesktopPetCenter(extensions []ExtensionDefinition) []ExtensionDefinition {
-	return FilterByDomain(extensions, DomainFilter{Domains: []ExtensionDomain{ExtensionDomainDesktopPet}})
-}

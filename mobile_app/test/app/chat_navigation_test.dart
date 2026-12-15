@@ -92,8 +92,6 @@ UIProviderSnapshot _navigationSnapshot({Set<String> omittedTabs = const {}}) {
     AppRoutes.extensionsPackages,
     AppRoutes.me,
     AppRoutes.characters,
-    AppRoutes.workshop,
-    AppRoutes.gameCenter,
     AppRoutes.channelMessages,
     AppRoutes.settings,
   ];
@@ -162,20 +160,6 @@ UIProviderSnapshot _navigationSnapshot({Set<String> omittedTabs = const {}}) {
               'label': '角色',
               'route': AppRoutes.characters,
               'icon': 'character',
-              'profile': true,
-            },
-            {
-              'id': 'workshop',
-              'label': '创意工坊',
-              'route': AppRoutes.workshop,
-              'icon': 'workshop',
-              'profile': true,
-            },
-            {
-              'id': 'game',
-              'label': '游戏模式',
-              'route': AppRoutes.gameCenter,
-              'icon': 'gamepad',
               'profile': true,
             },
             {
@@ -363,9 +347,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('main-tab-我的')));
     await tester.pumpAndSettle();
     expect(find.byType(ProfileHubPage), findsOneWidget);
-    for (final label in ['角色', '创意工坊', '游戏模式', '设置']) {
+    for (final label in ['角色', '设置']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('创意工坊'), findsNothing);
   });
 
   testWidgets('五个底部入口可以切换', (tester) async {
@@ -443,9 +428,10 @@ void main() {
     _expectRootHeaderSurface(tester);
     _expectRootContentTop(tester, find.byType(ProfileHubPage));
     expect(find.text('我的空间'), findsOneWidget);
-    for (final label in ['角色', '创意工坊', '游戏模式', '设置']) {
+    for (final label in ['角色', '设置']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('创意工坊'), findsNothing);
     expect(find.text('渠道消息'), findsNothing);
     expect(find.text('管理和切换对话角色'), findsNothing);
     expect(find.text('角色卡、工作流与桌宠'), findsNothing);
@@ -537,7 +523,7 @@ void main() {
     expect(find.byType(CharacterWorldBookHubPage), findsOneWidget);
   });
 
-  testWidgets('角色与世界书二级页提供两个独立入口', (tester) async {
+  testWidgets('角色二级页默认提供角色管理，且扩展注册世界书路由后动态展示入口', (tester) async {
     final router = GoRouter(
       initialLocation: AppRoutes.meCharacters,
       routes: [
@@ -550,13 +536,74 @@ void main() {
           builder: (context, state) => const Scaffold(body: Text('角色管理目标页')),
         ),
         GoRoute(
-          path: AppRoutes.memoryWorldBook,
+          path: '/world-book',
           builder: (context, state) => const Scaffold(body: Text('世界书目标页')),
         ),
       ],
     );
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          uiRuntimeSnapshotOverrideProvider.overrideWithValue(
+            _emptyNavigationSnapshot(),
+          ),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('角色管理'), findsOneWidget);
+    expect(find.text('世界书'), findsNothing);
+
+    final snapshot = UIProviderSnapshot(
+      providers: <UIProviderDefinition>[
+        _snapshotProvider(
+          id: 'world-book-routes',
+          extensionId: 'com.amitia/world-book',
+          capability: UICapability.routeRegistry,
+          metadata: const <String, dynamic>{
+            'routes': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'world-book',
+                'path': '/world-book',
+                'providerId': 'world-book-page-provider',
+                'capability': 'page.provider',
+                'title': '世界书',
+              },
+            ],
+          },
+        ),
+        _snapshotProvider(
+          id: 'world-book-page-provider',
+          extensionId: 'com.amitia/world-book',
+          capability: UICapability.pageProvider,
+          metadata: const <String, dynamic>{
+            'routes': <String>['/world-book'],
+          },
+        ),
+      ],
+      slots: const <UISlotSnapshotEntry>[],
+      profile: const UIProfile(
+        profileId: 'default',
+        name: 'Default',
+        selections: <String, String>{},
+      ),
+      profileLayers: const <UIProfile>[],
+      context: const UIProviderResolveContext(localRuntime: true),
+      resolved: const <String, UIProviderDefinition>{},
+      version: 1,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          uiRuntimeSnapshotOverrideProvider.overrideWithValue(snapshot),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('角色管理'));

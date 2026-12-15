@@ -120,7 +120,7 @@ func TestCapabilityExposureHTTPPersistsAndSyncsLocalCore(t *testing.T) {
 	router := gin.New()
 	handler.RegisterRoutes(router, func(c *gin.Context) { c.Next() })
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodPut, "/internal/device-mesh/capabilities/game.execute", bytes.NewBufferString(`{"enabled":false,"expectedRevision":1}`)))
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodPut, "/internal/device-mesh/capabilities/extension.invoke", bytes.NewBufferString(`{"enabled":false,"expectedRevision":1}`)))
 	if response.Code != http.StatusOK {
 		t.Fatalf("disable capability status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -136,7 +136,7 @@ func TestCapabilityExposureHTTPPersistsAndSyncsLocalCore(t *testing.T) {
 		t.Fatalf("local core capability exposure was not synced: response=%+v revision=%d error=%q", updated, syncedRevision, updated.SyncError)
 	}
 	for _, capability := range syncedCapabilities {
-		if capability == "game.execute" {
+		if capability == "extension.invoke" {
 			t.Fatal("disabled capability was still published")
 		}
 	}

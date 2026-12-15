@@ -123,17 +123,59 @@ const api = {
   readClipboardText(): Promise<string> {
     return ipcRenderer.invoke(IPC_CHANNELS.clipboardReadText);
   },
-  notifyDesktopPetChatState(payload: {
-    state:
-      | "assistant_listening"
-      | "assistant_thinking"
-      | "assistant_speaking"
-      | "assistant_finished"
-      | "assistant_error";
-    roundId?: string;
+  overlay: {
+    open(spec: {
+      overlayId: string;
+      extensionId?: string;
+      title?: string;
+      url?: string;
+      bounds?: { x?: number; y?: number; width?: number; height?: number };
+      opacity?: number;
+      alwaysOnTop?: boolean;
+      clickThrough?: boolean;
+      draggable?: boolean;
+      focusable?: boolean;
+      visible?: boolean;
+    }): Promise<unknown> {
+      return ipcRenderer.invoke(IPC_CHANNELS.overlayOpen, spec);
+    },
+    update(patch: {
+      overlayId: string;
+      extensionId?: string;
+      title?: string;
+      url?: string;
+      bounds?: { x?: number; y?: number; width?: number; height?: number };
+      opacity?: number;
+      alwaysOnTop?: boolean;
+      clickThrough?: boolean;
+      draggable?: boolean;
+      focusable?: boolean;
+      visible?: boolean;
+    }): Promise<unknown> {
+      return ipcRenderer.invoke(IPC_CHANNELS.overlayUpdate, patch);
+    },
+    close(overlayId: string, extensionId?: string): Promise<{ closed: boolean }> {
+      return ipcRenderer.invoke(IPC_CHANNELS.overlayClose, { overlayId, extensionId });
+    },
+    list(): Promise<{ overlays: unknown[] }> {
+      return ipcRenderer.invoke(IPC_CHANNELS.overlayList);
+    },
+  },
+  emitConversationEvent(payload: {
+    eventType: string;
+    phase: "listening" | "thinking" | "speaking" | "completed" | "failed";
+    conversationId?: string;
+    characterId?: string;
+    turnId?: string;
     error?: string;
+    timestamp?: string;
   }): void {
-    ipcRenderer.send("chat:state-change", payload);
+    ipcRenderer.send(IPC_CHANNELS.conversationRuntimeEvent, payload);
+  },
+  onConversationEvent(callback: (payload: unknown) => void): () => void {
+    const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
+    ipcRenderer.on(IPC_CHANNELS.conversationRuntimeEvent, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.conversationRuntimeEvent, listener);
   },
   async getBackendAuthHeaders(target: "local" | "business" = "business"): Promise<Record<string, string>> {
     try {

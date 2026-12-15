@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, nativeTheme, shell } from "electron";
 import { inspect } from "node:util";
 import { IPC_CHANNELS } from "../shared/ipc";
 import type { BusinessCoreClient } from "./business-core-client";
+import type { OverlayHostManager, OverlaySpec } from "./desktop-host/overlay-host";
 import { getMeshIdentity } from "./device-mesh/local-agent-client";
 import { isHostCommandForLocal, normalizeHostAddress, type LocalHostIdentity } from "./device-mesh/host-target.js";
 import { createDesktopNotification, desktopNotificationMetadata } from "./desktop-notification";
@@ -36,6 +37,7 @@ export interface UIHostSSEOptions {
   mainWindow: () => BrowserWindow | null;
   onExtensionChange?: (eventType: string, extensionId: string) => void;
   hostSessionId?: string;
+  overlayHost?: () => OverlayHostManager | null;
 }
 
 const MAX_RETRIES = 10;
@@ -61,12 +63,14 @@ export class UIHostSSE {
   private reconnectAttempts = 0;
   private readonly processedRequestIds = new Set<string>();
   private readonly hostSessionId: string;
+  private readonly overlayHost?: () => OverlayHostManager | null;
 
   constructor(options: UIHostSSEOptions) {
     this.businessCore = options.businessCore;
     this.mainWindow = options.mainWindow;
     this.onExtensionChange = options.onExtensionChange;
     this.hostSessionId = options.hostSessionId || '';
+    this.overlayHost = options.overlayHost;
   }
 
   private localIdentity(): LocalHostIdentity {
@@ -245,6 +249,9 @@ return;
         break;
       case "ui_navigate":
         this.handleNavigate(envelope);
+        break;
+      case "ui_overlay":
+        void this.handleOverlay(envelope);
         break;
     }
   }
@@ -443,6 +450,75 @@ resultIndex = buttons.length - 1;
       console.error("[original-error]", error);
       void this.reportNavigation(envelope, target, error instanceof Error ? error.message : String(error));
     }
+  }
+
+  private async handleOverlay(envelope: SSEEventEnvelope): Promise<void> {
+    const payload = envelope.payload || {};
+    const requestId = String(payload.requestId || envelope.requestId || "");
+    const operation = String(payload.operation || "");
+    const hostClientId = String(payload.hostClientId || this.localIdentity().hostClientId);
+    const hostSessionId = String(payload.hostSessionId || this.hostSessionId || "");
+    const overlayHost = this.overlayHost?.();
+    if (!overlayHost) {
+      await this.reportOverlayResponse(requestId, hostClientId, hostSessionId, undefined, "overlay host unavailable");
+      return;
+    }
+    try {
+      let result: unknown;
+      switch (operation) {
+        case "open":
+          result = await overlayHost.open({
+            ...(payload as unknown as OverlaySpec),
+            extensionId: envelope.extensionId,
+          });
+          break;
+        case "update":
+          result = await overlayHost.update({
+            ...(payload as unknown as Partial<OverlaySpec> & { overlayId: string }),
+            extensionId: envelope.extensionId,
+          });
+          break;
+        case "close":
+          result = overlayHost.close(String(payload.overlayId || ""), envelope.extensionId);
+          break;
+        case "list":
+          result = { overlays: overlayHost.list() };
+          break;
+        default:
+          throw new Error(`unsupported overlay operation: ${operation}`);
+      }
+      await this.reportOverlayResponse(requestId, hostClientId, hostSessionId, result);
+    } catch (error) {
+      await this.reportOverlayResponse(
+        requestId,
+        hostClientId,
+        hostSessionId,
+        undefined,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async reportOverlayResponse(
+    requestId: string,
+    hostClientId: string,
+    hostSessionId: string,
+    data?: unknown,
+    error?: string,
+  ): Promise<void> {
+    if (!requestId) return;
+    await this.businessCore.fetch("/api/extensions/ui/overlay-response", {
+      method: "POST",
+      body: JSON.stringify({
+        requestId,
+        hostClientId,
+        hostSessionId,
+        data: data ?? {},
+        error: error ?? "",
+      }),
+    }).catch((err) => {
+      console.error("[original-error]", err);
+    });
   }
 
   private async sendDialogResponse(dialogId: string, result: string): Promise<void> {

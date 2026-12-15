@@ -40,12 +40,8 @@ String canonicalUISurfaceId(String rawRoute) {
         '/episodic',
         '/graph',
         '/profiles',
-        '/world-book',
       }.contains(route)) {
     return 'surface.memory.detail';
-  }
-  if (_hasPrefix(route, '/creative-workshop')) {
-    return 'surface.workshop';
   }
   if (_hasPrefix(route, '/workspaces')) {
     return 'surface.workspace';
@@ -176,11 +172,6 @@ const mobileUISurfaceSpecs = <MobileUISurfaceSpec>[
     id: 'surface.tasks',
     providerCapabilities: <String>['page.provider'],
     slotIds: <String>['tasks.page.section'],
-  ),
-  MobileUISurfaceSpec(
-    id: 'surface.workshop',
-    providerCapabilities: <String>['page.provider'],
-    slotIds: <String>[],
   ),
   MobileUISurfaceSpec(
     id: 'surface.kernel',

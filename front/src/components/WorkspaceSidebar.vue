@@ -115,7 +115,8 @@
       </div>
     </div>
 
-    <div class="workspace-scroll">
+    <div class="workspace-scroll-host">
+      <div ref="workspaceScrollRef" class="workspace-scroll">
       <div class="thread-sidebar">
         <div v-if="sidebarView === 'chat' && chatStore.sidebar.pinned.length" class="thread-section">
           <div class="section-caption">置顶</div>
@@ -258,6 +259,8 @@
         <div v-else-if="sidebarView === 'chat' && !chatStore.sidebarHasMore && (chatStore.sidebar.pinned.length || chatStore.sidebar.recent.length)" class="thread-empty thread-list-status" role="status">到底啦～</div>
         <ConversationListEnd :enabled="sidebarPageEnabled" @reach="loadSidebarPage(true)" :key="sidebarView" />
       </div>
+      </div>
+      <OverlayScrollbar :target="workspaceScrollRef" />
     </div>
     <el-dialog
       v-model="projectDialogOpen"
@@ -400,6 +403,7 @@ import { originalErrorMessage, originalErrorText } from "@/runtime/original-erro
 import { ownedProjectReference } from "@/runtime/owned-project-reference";
 import SidebarConversationRow from "./SidebarConversationRow.vue";
 import SidebarProjectBlock from "./SidebarProjectBlock.vue";
+import OverlayScrollbar from "./OverlayScrollbar.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -417,6 +421,7 @@ const {
   setPrimaryWorkspace,
 } = useConversationWorkspace();
 const chatSearchRoot = ref<HTMLElement | null>(null);
+const workspaceScrollRef = ref<HTMLElement | null>(null);
 const chatSearchInput = ref<HTMLInputElement | null>(null);
 const viewSwitchRef = ref<HTMLElement | null>(null);
 const chatViewTabRef = ref<HTMLButtonElement | null>(null);
@@ -1369,7 +1374,9 @@ onUnmounted(() => {
 .workspace-search-message.is-error { color: var(--ac-color-danger); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .sidebar-page-retry { margin-top: 4px; color: var(--ac-color-primary); }
 .workspace-page-error, .workspace-search-message.is-error { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.workspace-scroll { min-height: 0; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; padding: 6px 8px 8px; }
+.workspace-scroll-host { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.workspace-scroll { min-height: 0; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 6px 8px 8px; }
+.workspace-scroll::-webkit-scrollbar { display: none; }
 .thread-sidebar { display: flex; flex-direction: column; padding: 2px 0 8px; }
 .section-caption { padding: 0 9px 5px; color: var(--text-muted); font-size: var(--ac-font-size-xs); font-weight: 550; }
 .thread-row { display: flex; align-items: center; min-height: 30px; border-radius: 6px; color: var(--text-secondary); }

@@ -15,7 +15,7 @@ vi.mock('@/runtime/owned-chat-management', () => ({
 }));
 vi.mock('@/runtime/runtime-adapter', () => ({ resolveApiUrl: vi.fn(async () => '/events') }));
 vi.mock('@/runtime/request-auth', () => ({ createAuthenticatedFetchInit: vi.fn(async (_path: string, init: unknown) => init) }));
-vi.mock('@/runtime/desktop-pet-chat-state', () => ({ notifyDesktopPetChatState: vi.fn() }));
+vi.mock('@/runtime/conversation-runtime-events', () => ({ emitConversationRuntimeEvent: vi.fn() }));
 vi.mock('@/runtime/workbench-agent-event', () => ({ publishWorkbenchEvent: vi.fn() }));
 vi.mock('@/composables/useReplyNotifications', () => ({ notifyReplyCompleted: vi.fn() }));
 

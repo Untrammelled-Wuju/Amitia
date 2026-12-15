@@ -34,7 +34,7 @@ func TestWorkflowControlGuardAllowsTrustedCredentialWithoutRoleScope(t *testing.
 		{"wrong-device", func(x *protocol.RuntimeInvokePayload) { x.DeviceID = "other" }},
 		{"wrong-space", func(x *protocol.RuntimeInvokePayload) { x.SpaceID = "other" }},
 		{"wrong-runtime", func(x *protocol.RuntimeInvokePayload) { x.RuntimeID = "other" }},
-		{"wrong-runtime-type", func(x *protocol.RuntimeInvokePayload) { x.RuntimeType = "game_host" }},
+		{"wrong-runtime-type", func(x *protocol.RuntimeInvokePayload) { x.RuntimeType = "unexpected_runtime" }},
 		{"unknown-workflow-handler", func(x *protocol.RuntimeInvokePayload) { x.Handler = "workflow.unknown" }},
 		{"authority-injection", func(x *protocol.RuntimeInvokePayload) { x.AuthorityCallID = "forged" }},
 		{"scope-injection", func(x *protocol.RuntimeInvokePayload) { x.OwnedExecutionScope = []byte(`{"spaceId":"space"}`) }},

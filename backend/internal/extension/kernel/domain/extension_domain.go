@@ -3,14 +3,11 @@ package domain
 type ExtensionDomain string
 
 const (
-	ExtensionDomainGeneral    ExtensionDomain = "general"
-	ExtensionDomainGame       ExtensionDomain = "gamex"
-	ExtensionDomainDesktopPet ExtensionDomain = "petx"
-	ExtensionDomainMemory     ExtensionDomain = "memory"
-	ExtensionDomainProfile    ExtensionDomain = "profile"
-	ExtensionDomainEpisodic   ExtensionDomain = "episodic"
-	ExtensionDomainWorldbook  ExtensionDomain = "worldbook"
-	ExtensionDomainCompanion  ExtensionDomain = "companion"
+	ExtensionDomainGeneral   ExtensionDomain = "general"
+	ExtensionDomainMemory    ExtensionDomain = "memory"
+	ExtensionDomainProfile   ExtensionDomain = "profile"
+	ExtensionDomainEpisodic  ExtensionDomain = "episodic"
+	ExtensionDomainCompanion ExtensionDomain = "companion"
 )
 
 func DefaultExtensionDomain() ExtensionDomain {
@@ -19,9 +16,9 @@ func DefaultExtensionDomain() ExtensionDomain {
 
 func IsValidExtensionDomain(domain ExtensionDomain) bool {
 	switch domain {
-	case ExtensionDomainGeneral, ExtensionDomainGame, ExtensionDomainDesktopPet,
+	case ExtensionDomainGeneral,
 		ExtensionDomainMemory, ExtensionDomainProfile, ExtensionDomainEpisodic,
-		ExtensionDomainWorldbook, ExtensionDomainCompanion:
+		ExtensionDomainCompanion:
 		return true
 	default:
 		return false
@@ -41,26 +38,8 @@ func (d ExtensionDomain) IsGeneral() bool {
 	return d == ExtensionDomainGeneral
 }
 
-func (d ExtensionDomain) IsGame() bool {
-	return d == ExtensionDomainGame
-}
-
 func DomainConflict(kinds []ContributionKind) bool {
-	hasGame := false
-	hasDesktopPet := false
-	for _, k := range kinds {
-		switch k {
-		case ContributionKindGamePlugin:
-			hasGame = true
-		case ContributionKindPetPlugin:
-			hasDesktopPet = true
-		}
-	}
-	return hasGame && hasDesktopPet
-}
-
-func (d ExtensionDomain) IsDesktopPet() bool {
-	return d == ExtensionDomainDesktopPet
+	return false
 }
 
 func DomainFromContributionKinds(kinds []ContributionKind) ExtensionDomain {

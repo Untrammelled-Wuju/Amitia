@@ -13,14 +13,10 @@ const List<String> _deviceLocalApiPrefixes = <String>[
   '/api/extensions/ui',
   '/api/extensions/kernel',
   '/api/extensions/kernel/extensions',
-  '/api/extensions/pet',
-  '/api/extensions/desktop-pet',
   '/api/extension',
   '/api/mcp',
   '/api/proactive-sse',
   '/api/reminders',
-  '/api/desktop-pets',
-  '/api/desktop-pet',
   '/api/local/workflows',
   '/api/local/workflow-runs',
   '/api/local/workspaces',
@@ -81,14 +77,11 @@ bool isDeviceReminderPath(String path) {
 
 bool isDeviceRoleManagementPath(String path) {
   final normalized = path.split('?').first;
-  if (normalized == '/api/characters/generate-card' ||
-      normalized.endsWith('/test')) {
+  if (normalized.endsWith('/test')) {
     return false;
   }
   return const [
     '/api/characters',
-    '/api/character-templates',
-    '/api/companion/role-profile',
     '/api/roles',
   ].any((prefix) => normalized == prefix || normalized.startsWith('$prefix/'));
 }

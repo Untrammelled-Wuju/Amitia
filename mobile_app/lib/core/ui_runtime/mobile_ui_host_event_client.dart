@@ -11,6 +11,7 @@ import '../backend_connection/backend_connection_availability.dart';
 import '../backend_connection/backend_connection_config.dart';
 import '../backend_transport/providers/backend_transport_providers.dart';
 import '../errors/original_error.dart';
+import '../overlay/mobile_overlay_host.dart';
 import '../services/extension_service.dart';
 import '../services/mcp_interaction_events.dart';
 import '../services/providers.dart';
@@ -74,6 +75,7 @@ final mobileUIHostEventClientProvider = Provider<MobileUIHostEventClient?>((
   final client = MobileUIHostEventClient(
     config: availability.config,
     extensionService: ref.read(extensionServiceProvider),
+    overlayHost: ref.read(mobileOverlayHostProvider),
     applyStyleCommand: (action, expectedRevision, changes, expiresAt) {
       return ref
           .read(uiStyleCommandServiceProvider)
@@ -111,6 +113,7 @@ class MobileUIHostEventClient {
   MobileUIHostEventClient({
     required this.config,
     required ExtensionService extensionService,
+    MobileOverlayHost? overlayHost,
     required Future<Map<String, dynamic>> Function(
       String action,
       int expectedRevision,
@@ -127,6 +130,7 @@ class MobileUIHostEventClient {
     applyClientRuntimeSnapshot,
     required void Function(String conversationId) invalidateClientRuntime,
   }) : _extensionService = extensionService,
+       _overlayHost = overlayHost,
        _applyStyleCommand = applyStyleCommand,
        _refreshConversations = refreshConversations,
        _activeConversationId = activeConversationId,
@@ -135,6 +139,7 @@ class MobileUIHostEventClient {
 
   final BackendConnectionConfig config;
   final ExtensionService _extensionService;
+  final MobileOverlayHost? _overlayHost;
   final Future<Map<String, dynamic>> Function(
     String action,
     int expectedRevision,
@@ -197,6 +202,7 @@ class MobileUIHostEventClient {
       eventType == 'ui_notify' ||
       eventType == 'ui_navigate' ||
       eventType == 'ui_dialog' ||
+      eventType == 'ui_overlay' ||
       eventType == 'ui_style_command' ||
       eventType == 'ui_client_runtime_command';
 
@@ -262,10 +268,18 @@ class MobileUIHostEventClient {
   }
 
   Future<void> _registerHostSession() async {
+    final features = <String>[
+      'ui.notify',
+      'ui.dialog',
+      'ui.navigate',
+      'ui.style',
+      if (_overlayHost?.isSupported == true) 'host.overlay',
+    ];
     final response = await _extensionService.registerUIHostSession(
       hostClientId: _hostClientId,
       deviceId: _deviceId,
       platform: _platformName(),
+      features: features,
     );
     final sessionId = (response['hostSessionId'] ?? '').toString().trim();
     if (sessionId.isEmpty) {
@@ -350,6 +364,12 @@ class MobileUIHostEventClient {
     if (eventType == 'ui_style_command') {
       if (!_shouldProcessEnvelope(envelope)) return;
       unawaited(_handleStyleCommand(envelope));
+      return;
+    }
+
+    if (eventType == 'ui_overlay') {
+      if (!_shouldProcessEnvelope(envelope)) return;
+      unawaited(_handleOverlay(envelope));
       return;
     }
 
@@ -452,6 +472,51 @@ class MobileUIHostEventClient {
       _invalidateClientRuntime(conversationId);
     } catch (error) {
       await respond(const <String, dynamic>{}, error.toString());
+    }
+  }
+
+  Future<void> _handleOverlay(Map<String, dynamic> envelope) async {
+    final rawPayload = envelope['payload'];
+    if (rawPayload is! Map) return;
+    final payload = rawPayload.cast<String, dynamic>();
+    final requestId = (payload['requestId'] ?? envelope['requestId'] ?? '')
+        .toString()
+        .trim();
+    if (requestId.isEmpty) return;
+    final hostClientId =
+        (payload['hostClientId'] ?? envelope['hostClientId'] ?? _hostClientId)
+            .toString()
+            .trim();
+    final hostSessionId =
+        (payload['hostSessionId'] ??
+                envelope['hostSessionId'] ??
+                _hostSessionId)
+            .toString()
+            .trim();
+    final extensionId = (envelope['extensionId'] ?? '').toString().trim();
+
+    try {
+      final overlayHost = _overlayHost;
+      if (overlayHost == null) {
+        throw StateError('overlay host unavailable');
+      }
+      final data = await overlayHost.executeOverlayCommand(
+        payload,
+        extensionId: extensionId,
+      );
+      await _extensionService.sendUIOverlayResponse(
+        requestId: requestId,
+        hostClientId: hostClientId,
+        hostSessionId: hostSessionId,
+        data: data,
+      );
+    } catch (error) {
+      await _extensionService.sendUIOverlayResponse(
+        requestId: requestId,
+        hostClientId: hostClientId,
+        hostSessionId: hostSessionId,
+        error: error.toString(),
+      );
     }
   }
 

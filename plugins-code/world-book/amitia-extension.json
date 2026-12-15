@@ -1,0 +1,654 @@
+{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "com.amitia/world-book",
+    "name": {
+      "default": "世界书"
+    },
+    "description": {
+      "default": "管理全局与指定角色的世界书规则，支持关键词/精确/正则触发、在线匹配测试、JSON 导入导出及对话实时提示注入。"
+    },
+    "version": "1.0.0",
+    "license": "AGPL-3.0-only",
+    "homepage": "https://amitia.untrammelled.top",
+    "categories": [
+      "companion",
+      "world-building"
+    ],
+    "keywords": [
+      "世界书",
+      "Lorebook",
+      "世界观",
+      "角色设定"
+    ],
+    "publisher": {
+      "id": "com.amitia",
+      "displayName": "Amitia",
+      "trustLevel": "official"
+    }
+  },
+  "compatibility": {
+    "minHostVersion": "0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos",
+      "android",
+      "ios"
+    ]
+  },
+  "modules": [
+    {
+      "id": "world-book-runtime",
+      "name": {
+        "default": "世界书运行时"
+      },
+      "description": {
+        "default": "存储与匹配全局及指定角色的世界书规则，在对话前注入命中设定。"
+      },
+      "runtime": {
+        "adapter": "javascript",
+        "entry": "dist/index.js",
+        "timeout": "120s",
+        "memoryBytes": 134217728,
+        "capabilities": {
+          "network": false,
+          "filesystem": false
+        },
+        "hostAccess": {
+          "filesystem": {
+            "mode": "none"
+          },
+          "network": {
+            "mode": "none"
+          },
+          "process": {
+            "mode": "none"
+          }
+        }
+      },
+      "contributions": [
+        {
+          "id": "world-book-command",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "管理世界书规则"
+          },
+          "description": {
+            "default": "加载、筛选、保存、启停、删除、测试匹配与导入导出世界书规则"
+          },
+          "spec": {
+            "toolId": "com.amitia/world-book/command",
+            "modelName": "world_book_command",
+            "handlerName": "command",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "load",
+                    "filter",
+                    "openCreate",
+                    "openEdit",
+                    "closePanel",
+                    "saveRule",
+                    "toggleRule",
+                    "deleteRule",
+                    "testMatch",
+                    "toggleTestPanel",
+                    "toggleImportPanel",
+                    "applySampleJson",
+                    "importJson",
+                    "exportJson"
+                  ]
+                },
+                "contextCharacterId": {
+                  "type": "string"
+                },
+                "characterId": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "filter": {
+                  "type": "object"
+                },
+                "editor": {
+                  "type": "object"
+                },
+                "test": {
+                  "type": "object"
+                },
+                "importExport": {
+                  "type": "object"
+                },
+                "ui": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": true
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "medium",
+            "sideEffect": "write",
+            "internal": true,
+            "runtime": {
+              "runtimeType": "javascript",
+              "entry": "dist/index.js"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write",
+            "character.read"
+          ]
+        },
+        {
+          "id": "world-book-context",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "世界书对话上下文"
+          },
+          "description": {
+            "default": "根据当前角色与对话内容匹配世界书规则并注入提示词上下文"
+          },
+          "spec": {
+            "toolId": "com.amitia/world-book/context",
+            "modelName": "world_book_context",
+            "handlerName": "context",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "characterId": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "userMessage": {
+                  "type": "string"
+                },
+                "assistantMessage": {
+                  "type": "string"
+                },
+                "history": {
+                  "type": "array"
+                }
+              },
+              "additionalProperties": true
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "low",
+            "sideEffect": "read",
+            "internal": true,
+            "runtime": {
+              "runtimeType": "javascript",
+              "entry": "dist/index.js"
+            }
+          },
+          "metadata": {
+            "amitia.context.provides": [
+              "chat.realtime.prompt"
+            ],
+            "amitia.context.priority": 235,
+            "amitia.context.key": "world-book"
+          },
+          "requiredPermissions": [
+            "storage.state.read"
+          ]
+        }
+      ],
+      "placement": "device"
+    },
+    {
+      "id": "world-book-ui",
+      "name": {
+        "default": "世界书界面"
+      },
+      "description": {
+        "default": "提供桌面端与移动端世界书独立管理页以及角色详情页标签"
+      },
+      "contributions": [
+        {
+          "id": "world-book-desktop-page",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "世界书"
+          },
+          "description": {
+            "default": "管理全局与指定角色世界书规则"
+          },
+          "spec": {
+            "contribution_id": "world-book-desktop-page",
+            "extension_id": "com.amitia/world-book",
+            "module_id": "world-book-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "provider.page.provider",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "世界书"
+              },
+              "description": {
+                "default": "管理全局与指定角色世界书规则"
+              },
+              "icon": "files"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/world-book-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 220
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/world-book",
+              "cell_id": "world-book-desktop-page"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "执行世界书操作"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/world-book/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "world-book-desktop-page-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "world-book-mobile-page",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "世界书"
+          },
+          "description": {
+            "default": "管理全局与指定角色世界书规则"
+          },
+          "spec": {
+            "contribution_id": "world-book-mobile-page",
+            "extension_id": "com.amitia/world-book",
+            "module_id": "world-book-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "provider.page.provider",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "世界书"
+              },
+              "description": {
+                "default": "管理全局与指定角色世界书规则"
+              },
+              "icon": "files"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/world-book-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 220
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/world-book",
+              "cell_id": "world-book-mobile-page"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "执行世界书操作"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/world-book/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "world-book-mobile-page-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "world-book-character-desktop",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "世界书"
+          },
+          "description": {
+            "default": "配置当前角色专属及全局世界书设定"
+          },
+          "spec": {
+            "contribution_id": "world-book-character-desktop",
+            "extension_id": "com.amitia/world-book",
+            "module_id": "world-book-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "世界书"
+              },
+              "description": {
+                "default": "配置当前角色专属及全局世界书设定"
+              },
+              "icon": "files"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/world-book-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 235
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/world-book",
+              "cell_id": "world-book-character-desktop"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "执行世界书操作"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/world-book/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "world-book-character-desktop-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "world-book-character-mobile",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "世界书"
+          },
+          "description": {
+            "default": "配置当前角色专属及全局世界书设定"
+          },
+          "spec": {
+            "contribution_id": "world-book-character-mobile",
+            "extension_id": "com.amitia/world-book",
+            "module_id": "world-book-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "世界书"
+              },
+              "description": {
+                "default": "配置当前角色专属及全局世界书设定"
+              },
+              "icon": "files"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/world-book-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 235
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/world-book",
+              "cell_id": "world-book-character-mobile"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "执行世界书操作"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/world-book/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "world-book-character-mobile-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "world-book-routes",
+          "kind": "ui_provider",
+          "adapter": "ui_provider",
+          "contractVersion": 1,
+          "name": {
+            "default": "世界书导航路由"
+          },
+          "spec": {
+            "providerId": "world-book-routes",
+            "capability": "route.registry",
+            "mode": "replace",
+            "priority": 220,
+            "trustLevel": "official",
+            "entries": {
+              "web": {
+                "type": "declarative"
+              },
+              "electron_windows": {
+                "type": "declarative"
+              },
+              "electron_macos": {
+                "type": "declarative"
+              },
+              "electron_linux": {
+                "type": "declarative"
+              },
+              "mobile": {
+                "type": "declarative"
+              }
+            },
+            "metadata": {
+              "routes": [
+                {
+                  "id": "world-book",
+                  "path": "/world-book",
+                  "providerId": "world-book-page-provider",
+                  "capability": "page.provider",
+                  "title": "世界书",
+                  "priority": 220
+                }
+              ],
+              "sectionEntries": [
+                {
+                  "id": "world-book",
+                  "section": "character",
+                  "route": "/world-book",
+                  "label": "世界书",
+                  "order": 300
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "world-book-page-provider",
+          "kind": "ui_provider",
+          "adapter": "ui_provider",
+          "contractVersion": 1,
+          "name": {
+            "default": "世界书页面 Provider"
+          },
+          "spec": {
+            "providerId": "world-book-page-provider",
+            "capability": "page.provider",
+            "mode": "replace",
+            "priority": 220,
+            "trustLevel": "official",
+            "entries": {
+              "web": {
+                "type": "schema_renderer",
+                "contributionId": "world-book-desktop-page"
+              },
+              "electron_windows": {
+                "type": "schema_renderer",
+                "contributionId": "world-book-desktop-page"
+              },
+              "electron_macos": {
+                "type": "schema_renderer",
+                "contributionId": "world-book-desktop-page"
+              },
+              "electron_linux": {
+                "type": "schema_renderer",
+                "contributionId": "world-book-desktop-page"
+              },
+              "mobile": {
+                "type": "schema_renderer",
+                "contributionId": "world-book-mobile-page"
+              }
+            },
+            "metadata": {
+              "routes": [
+                "/world-book"
+              ]
+            }
+          }
+        }
+      ],
+      "placement": "device"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "storage.state.read",
+      "reason": "读取全局与指定角色的世界书规则。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "storage.state.write",
+      "reason": "保存、启停、删除与批量导入世界书规则。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "character.read",
+      "reason": "读取可用角色列表，将世界书规则绑定到指定角色。",
+      "required": true,
+      "scope": "global"
+    },
+    {
+      "name": "tool.invoke",
+      "reason": "在扩展页面与角色详情页中执行世界书管理动作。",
+      "required": true,
+      "scope": "extension"
+    }
+  ],
+  "data": {
+    "schemaVersion": 1,
+    "backup": true,
+    "export": true,
+    "uninstall": "retain"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "contentTreeHash": ""
+  }
+}

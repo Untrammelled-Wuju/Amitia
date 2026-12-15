@@ -7,10 +7,21 @@ import (
 )
 
 type Request struct {
-	SpaceID        string
-	CharacterID    string
-	ConversationID string
-	At             time.Time
+	SpaceID            string
+	CharacterID        string
+	ConversationID     string
+	RequestID          string
+	TurnID             string
+	Channel            string
+	Source             string
+	Message            string
+	IsInternal         bool
+	Phase              string
+	MessageID          string
+	UserMessage        string
+	AssistantInitiated bool
+	Abort              bool
+	At                 time.Time
 }
 
 type Contribution struct {

@@ -48,6 +48,7 @@ type Handler struct {
 	readyMu                 sync.RWMutex
 	onReady                 ReadyHandler
 	onReadyObservers        []ReadyHandler
+	onDisconnectObservers   []ReadyHandler
 	onInvocationResult      InvocationResultHandler
 	onInvocationError       InvocationErrorHandler
 	onInvocationCancelAck   InvocationCancelAckHandler
@@ -108,6 +109,15 @@ func (h *Handler) AddOnReady(handler ReadyHandler) {
 	}
 	h.readyMu.Lock()
 	h.onReadyObservers = append(h.onReadyObservers, handler)
+	h.readyMu.Unlock()
+}
+
+func (h *Handler) AddOnDeviceDisconnect(handler ReadyHandler) {
+	if handler == nil {
+		return
+	}
+	h.readyMu.Lock()
+	h.onDisconnectObservers = append(h.onDisconnectObservers, handler)
 	h.readyMu.Unlock()
 }
 
@@ -264,6 +274,12 @@ func (h *Handler) handleConnection(ctx context.Context, conn *websocket.Conn, pr
 		now := time.Now().UTC()
 		if closeErr := h.sessions.Close(ctx, session.ID, session.ConnectionGeneration, "connection_closed", now); closeErr != nil {
 			log.Printf("devicemesh: session close on disconnect: sessionId=%s gen=%d err=%v", session.ID, session.ConnectionGeneration, closeErr)
+		}
+		h.readyMu.RLock()
+		observers := append([]ReadyHandler(nil), h.onDisconnectObservers...)
+		h.readyMu.RUnlock()
+		for _, observer := range observers {
+			observer(principal.SpaceID, principal.DeviceID)
 		}
 	}()
 

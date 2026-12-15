@@ -239,9 +239,7 @@ export type ContributionAdapter =
   | "ui_provider"
   | "ui_slot"
   | "background"
-  | "provider"
-  | "game"
-  | "desktop_pet";
+  | "provider";
 
 export type AdapterID = ContributionAdapter | (string & {});
 

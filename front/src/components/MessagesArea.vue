@@ -3,16 +3,18 @@ SPDX-FileCopyrightText: 2026 彭旭
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
-  <div
-    ref="rootEl"
-    class="messages-area"
-    data-amitia-ui="chat.messages"
-    @scroll="$emit('scroll')"
-    @wheel="$emit('wheel', $event)"
-    @touchstart="$emit('touchStart', $event)"
-    @touchmove="$emit('touchMove', $event)"
-    @touchend="$emit('touchEnd')"
-  >
+  <div class="messages-area-host">
+    <div
+      ref="rootEl"
+      v-bind="$attrs"
+      class="messages-area"
+      data-amitia-ui="chat.messages"
+      @scroll="$emit('scroll')"
+      @wheel="$emit('wheel', $event)"
+      @touchstart="$emit('touchStart', $event)"
+      @touchmove="$emit('touchMove', $event)"
+      @touchend="$emit('touchEnd')"
+    >
     <div class="pull-indicator" :class="{ pulling: isPulling, ready: pullReady }">
       <el-icon :size="18" class="pull-icon" :class="{ spin: pullLoading }">
         <Loading v-if="pullLoading" />
@@ -182,20 +184,53 @@ SPDX-License-Identifier: AGPL-3.0-only
       <div
         v-else
         class="conversation-flow-item conversation-flow-item--error"
+        data-amitia-ui="chat.error.notice"
       >
-        <ConversationDividerLine
-          class="conversation-error-divider"
-          :text="errorNoticeText(item.detail)"
-        />
-        <button
-          v-if="item.message"
-          type="button"
-          class="conversation-error-retry"
-          data-amitia-ui="chat.error.retry"
-          @click="$emit('retry', item.message)"
-        >
-          重试
-        </button>
+        <div class="conversation-error-card">
+          <p class="conversation-error-summary">{{ item.notice.summary }}</p>
+          <div v-if="item.notice.metadata.length" class="conversation-error-meta">
+            <span
+              v-for="entry in item.notice.metadata"
+              :key="entry.key"
+              class="conversation-error-tag"
+            >
+              {{ entry.key }}: {{ entry.value }}
+            </span>
+          </div>
+          <div class="conversation-error-actions">
+            <button
+              v-if="item.message"
+              type="button"
+              class="conversation-error-retry"
+              data-amitia-ui="chat.error.retry"
+              @click="$emit('retry', item.message)"
+            >
+              重试
+            </button>
+            <button
+              v-if="item.notice.hasDetails"
+              type="button"
+              class="conversation-error-action"
+              data-amitia-ui="chat.error.toggle-detail"
+              @click="toggleErrorDetail(item.key)"
+            >
+              {{ expandedErrorKeys.has(item.key) ? "收起原始报错" : "查看原始报错" }}
+            </button>
+            <button
+              type="button"
+              class="conversation-error-action"
+              data-amitia-ui="chat.error.copy"
+              @click="copyErrorDetail(item.notice.rawDetail)"
+            >
+              复制原始报错
+            </button>
+          </div>
+          <pre
+            v-if="item.notice.hasDetails && expandedErrorKeys.has(item.key)"
+            class="conversation-error-raw"
+            data-amitia-ui="chat.error.raw"
+          >{{ item.notice.rawDetail }}</pre>
+        </div>
       </div>
     </template>
     </div>
@@ -229,11 +264,14 @@ SPDX-License-Identifier: AGPL-3.0-only
         />
       </div>
     </transition>
+    </div>
+    <OverlayScrollbar :target="rootEl" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { ElMessage } from "element-plus";
 import { ChatDotRound, ArrowDown, Loading } from "@element-plus/icons-vue";
 import ChatBubble from "./ChatBubble.vue";
 import ChatBanners from "./ChatBanners.vue";
@@ -245,6 +283,7 @@ import MessageBadgeExtensionHost from "./extension/chat/MessageBadgeExtensionHos
 import ConversationProjectionHost from "./extension/chat/ConversationProjectionHost.vue";
 import ExtensionSlot from "./extension/ExtensionSlot.vue";
 import UIProviderHost from "./ui-runtime/UIProviderHost.vue";
+import OverlayScrollbar from "./OverlayScrollbar.vue";
 import { useExtensionUIStore } from "@/stores/extensionUI";
 import { browserClientPluginRuntime } from "@/ui-runtime/clientPluginRuntime";
 import { hasUnifiedSlotItem } from "@/ui-runtime/slotLedger";
@@ -252,9 +291,9 @@ import { acknowledgeClientRuntimeSessionState, fetchClientRuntimeSessionState, f
 import { createConversationUIEventStream } from "@/composables/useConversationUIEventStream";
 import { resolveMessageRenderer } from "@/ui-runtime/messageRendererRegistry";
 import {
-errorNoticeText,
-formatTurnErrorDetail,
+projectTurnErrorNotice,
 shouldShowTurnErrorNotice,
+type TurnErrorNotice,
 } from "@/conversation/rendering/errorNoticeProjection";
 import {
   getMessageCharacterId,
@@ -276,6 +315,8 @@ import {
   type DurableConversationUIEventRecord,
   type RuntimeConversationEvent,
 } from "@/ui-runtime/conversationProjection";
+
+defineOptions({ inheritAttrs: false });
 
 const props = defineProps<{
   messages: any[];
@@ -324,6 +365,7 @@ const rootEl = ref<HTMLElement>();
 const runtimeEvents = ref<RuntimeConversationEvent[]>([]);
 const durableEvents = ref<RuntimeConversationEvent[]>([]);
 const conversationNodes = ref<ConversationNode[]>([]);
+const expandedErrorKeys = reactive(new Set<string>());
 const conversationAssembler = new ConversationNodeAssembler();
 let unsubscribeConversationEvents: (() => void) | null = null;
 let unsubscribeConversationDefinitions: (() => void) | null = null;
@@ -362,7 +404,7 @@ type FlowItem =
       roleSwitchCharacterId?: string;
     }
   | { kind: "node"; key: string; node: ConversationNode; sequence?: number; timestamp: string }
-  | { kind: "error"; key: string; detail: string; message?: any; sequence?: number; timestamp: string };
+  | { kind: "error"; key: string; notice: TurnErrorNotice; message?: any; sequence?: number; timestamp: string };
 
 const flowItems = computed<FlowItem[]>(() => {
   const items: FlowItem[] = visibleMessages.value.map((message, index) => ({
@@ -430,9 +472,9 @@ const flowItems = computed<FlowItem[]>(() => {
         key: assistantFailed
           ? `error:${lastMessage.assistantTurn?.id || lastMessage.id}`
           : `error:send:${lastMessage.id}`,
-        detail: assistantFailed
-          ? formatTurnErrorDetail(lastMessage.assistantTurn, props.modelError)
-          : props.modelError?.trim() || "发送失败",
+        notice: assistantFailed
+          ? projectTurnErrorNotice(lastMessage.assistantTurn, props.modelError)
+          : projectTurnErrorNotice(undefined, props.modelError?.trim() || "发送失败"),
         message: retrySourceFor(lastMessage, visibleMessages.value),
         sequence: finiteNumber(lastMessage?.seq ?? lastMessage?.sequence),
         timestamp: String(lastMessage?.createdAt ?? lastMessage?.timestamp ?? ""),
@@ -441,6 +483,27 @@ const flowItems = computed<FlowItem[]>(() => {
   }
   return ordered;
 });
+
+function toggleErrorDetail(key: string) {
+  if (expandedErrorKeys.has(key)) {
+    expandedErrorKeys.delete(key);
+  } else {
+    expandedErrorKeys.add(key);
+  }
+}
+
+async function copyErrorDetail(detail: string) {
+  try {
+    if (!navigator.clipboard?.writeText) {
+      throw new Error("当前环境不支持剪贴板写入");
+    }
+    await navigator.clipboard.writeText(detail);
+    ElMessage.success("已复制完整原始报错");
+  } catch (error) {
+    console.error("[original-error]", error);
+    ElMessage.error(error instanceof Error ? error.message : String(error));
+  }
+}
 
 function resolveCharacter(characterId: unknown) {
   const id = String(characterId || "").trim();
@@ -793,15 +856,29 @@ defineExpose({ rootEl });
 </script>
 
 <style scoped>
+.messages-area-host {
+  position: relative;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .messages-area {
   width: 100%;
   margin: 0 auto;
   flex: 1 1 0;
   min-height: 0;
-  overflow-y: scroll;
+  overflow-y: auto;
+  scrollbar-width: none;
   overscroll-behavior-y: contain;
   padding: calc(var(--chat-header-h, 0px) + 24px) 32px calc(var(--chat-composer-h, 0px) + 32px);
   position: relative;
+}
+
+.messages-area::-webkit-scrollbar {
+  display: none;
 }
 
 .conversation-flow-content {
@@ -858,12 +935,51 @@ defineExpose({ rootEl });
 }
 
 .conversation-flow-item--error {
-  margin-bottom: 38px;
+  width: min(100%, 820px);
+  margin: 0 auto 38px;
 }
 
-.conversation-error-retry {
-  display: block;
-  margin: 6px auto 0;
+.conversation-error-card {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--ac-color-danger, #e5484d) 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ac-color-danger, #e5484d) 6%, transparent);
+  color: var(--ac-color-danger, #e5484d);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.conversation-error-summary {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.conversation-error-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.conversation-error-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ac-color-danger, #e5484d) 28%, transparent);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.conversation-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.conversation-error-retry,
+.conversation-error-action {
   padding: 2px 12px;
   border: 1px solid var(--ac-color-danger, #e5484d);
   border-radius: 999px;
@@ -874,15 +990,29 @@ defineExpose({ rootEl });
   cursor: pointer;
 }
 
-.conversation-error-retry:hover {
+.conversation-error-action {
+  border-color: color-mix(in srgb, var(--ac-color-danger, #e5484d) 40%, transparent);
+}
+
+.conversation-error-retry:hover,
+.conversation-error-action:hover {
   background: color-mix(in srgb, var(--ac-color-danger, #e5484d) 12%, transparent);
 }
 
-.conversation-error-divider :deep(.conversation-divider-text) {
-  max-width: 100%;
-  color: var(--ac-color-danger, #e5484d);
-  text-align: left;
+.conversation-error-raw {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow: auto;
+  border-radius: 8px;
+  border: 1px solid var(--ac-color-border);
+  background: var(--bg-secondary, rgba(0, 0, 0, 0.04));
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .conversation-role-switch {

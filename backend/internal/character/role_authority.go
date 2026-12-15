@@ -12,7 +12,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/u-ai/backend/internal/auth"
-	"github.com/u-ai/backend/internal/character/card"
 	"github.com/u-ai/backend/internal/middleware/security"
 	"github.com/u-ai/backend/internal/requestidentity"
 	"github.com/u-ai/backend/pkg/util"
@@ -71,10 +70,7 @@ func (h *Handler) guardRoleAuthority() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		supplied := c.GetHeader(RoleAuthorityHeader)
 		if strings.HasPrefix(strings.ToLower(c.ContentType()), "multipart/form-data") {
-			limit := int64(card.MaxInputBytes + 1024*1024)
-			if strings.HasSuffix(c.FullPath(), "/avatar") {
-				limit = 8 * 1024 * 1024
-			}
+			limit := int64(8 * 1024 * 1024)
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 			if err := c.Request.ParseMultipartForm(1024 * 1024); err != nil {
 				if c.Request.MultipartForm != nil {
@@ -120,14 +116,6 @@ func (h *Handler) stampRoleAuthority(c *gin.Context, data any) {
 		return
 	}
 	switch item := data.(type) {
-	case *CardPreviewResult:
-		if item != nil {
-			item.RoleAuthority = token
-		}
-	case *CardImportResult:
-		if item != nil {
-			item.RoleAuthority = token
-		}
 	case *Character:
 		if item != nil {
 			item.RoleAuthority = token
@@ -135,18 +123,6 @@ func (h *Handler) stampRoleAuthority(c *gin.Context, data any) {
 	case []Character:
 		for i := range item {
 			item[i].RoleAuthority = token
-		}
-	case *CharacterTemplate:
-		if item != nil {
-			item.RoleAuthority = token
-		}
-	case []CharacterTemplate:
-		for i := range item {
-			item[i].RoleAuthority = token
-		}
-	case *RoleProfileResponse:
-		if item != nil {
-			item.RoleAuthority = token
 		}
 	}
 }

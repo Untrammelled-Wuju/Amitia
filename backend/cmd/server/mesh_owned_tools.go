@@ -16,7 +16,6 @@ import (
 	"github.com/u-ai/backend/internal/chat"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
-	"github.com/u-ai/backend/internal/devicemesh/gamemode"
 	"github.com/u-ai/backend/internal/execution"
 	"github.com/u-ai/backend/internal/extension/kernel"
 	"github.com/u-ai/backend/internal/extension/kernel/builtin"
@@ -84,19 +83,7 @@ func ownedToolScope(inference business.Inference, call string) kernel.Invocation
 }
 
 func (r *meshOwnedToolRuntime) executionScope(ctx context.Context, inference business.Inference, call string) (kernel.InvocationScope, error) {
-	scope := ownedToolScope(inference, call)
-	if r == nil || r.services == nil || r.services.GameMode == nil || scope.ExecContext == nil {
-		return scope, nil
-	}
-	session, err := r.services.GameMode.Get(ctx, inference.Scope.SpaceID)
-	if err != nil {
-		return scope, fmt.Errorf("read game mode for owned tool scope: %w", err)
-	}
-	if session.DeviceID == "" || (session.State != gamemode.StateActive && session.State != gamemode.StatePaused) {
-		return scope, nil
-	}
-	scope.ExecContext.Metadata["gameHostDeviceId"] = session.DeviceID
-	return scope, nil
+	return ownedToolScope(inference, call), nil
 }
 
 func (r *meshOwnedToolRuntime) definition(ctx context.Context, inference business.Inference, name string) (capability.ToolDefinition, error) {
@@ -146,17 +133,6 @@ func (r *meshOwnedToolRuntime) authorizeDefinition(ctx context.Context, inferenc
 	if err := mesh.Coordination.RequireCapability(ctx, inference.Scope.SpaceID, inference.Scope.InitiatorDeviceID, inference.Scope.TargetDeviceID, capabilityID); err != nil {
 		return capability.ToolDefinition{}, err
 	}
-	if definition.Runtime.RuntimeType == capability.RuntimeTypeGameHost {
-		session, err := r.services.GameMode.Get(ctx, inference.Scope.SpaceID)
-		if err != nil {
-			return capability.ToolDefinition{}, err
-		}
-		if session.DeviceID != "" && (session.State == gamemode.StateActive || session.State == gamemode.StatePaused) {
-			if err := mesh.Coordination.RequireCapability(ctx, inference.Scope.SpaceID, inference.Scope.InitiatorDeviceID, session.DeviceID, "game.execute"); err != nil {
-				return capability.ToolDefinition{}, fmt.Errorf("game host device %s: %w", session.DeviceID, err)
-			}
-		}
-	}
 	if !inference.Scope.Coordinated && (definition.Runtime.RuntimeType == capability.RuntimeTypeInternal || definition.Runtime.RuntimeType == capability.RuntimeTypeTask || definition.Runtime.RuntimeType == capability.RuntimeTypeWorkflow) {
 		aware, _ := definition.Metadata["deviceMeshOwnershipAware"].(bool)
 		if !aware {
@@ -186,9 +162,6 @@ func (r *meshOwnedToolRuntime) authorizeExtensionTool(ctx context.Context, infer
 		if !decision.Allowed {
 			return fmt.Errorf("能力 %s（扩展 %s）未通过 scope 授权：%s", definition.ID, definition.ExtensionID, describeScopeReasons(decision.Reasons))
 		}
-	}
-	if definition.Runtime.RuntimeType == capability.RuntimeTypeGameHost {
-		return nil
 	}
 	if container.CapabilityProviders != nil && strings.TrimSpace(string(definition.CapabilityID)) != "" {
 		if instances := container.CapabilityProviders.ListExecutableInstances(definition.CapabilityID); len(instances) == 0 {
@@ -627,12 +600,16 @@ func rsiControlCapabilitiesToolDefinition() tool.Tool {
 	return tool.Tool{Type: "function", Function: tool.Function{
 		Name:        RSIControlCapabilitiesToolName,
 		Description: "Discover the real controllable capabilities of this space: settings, pages, plugins, devices and feature contracts. Every entry names its authoritative owner, whether it is read-only browsing or has side effects, and which actions are executable now. 发现本空间可控制的设置、页面、插件、设备与功能开关；默认 dry-run，只读浏览，不产生副作用。",
-		Parameters: tool.Parameters{Type: "object", Properties: map[string]tool.Property{
-			"query":  {Type: "string", Description: "Search keywords matched against real capability names, identifiers and descriptions; empty lists all (bounded by limit)"},
-			"kinds":  {Type: "array", Items: &tool.Property{Type: "string"}, Description: "Optional filter: setting, page, plugin, device, feature"},
-			"dryRun": {Type: "boolean", Description: "When true (default) only read-only browse actions are returned; when false side-effect actions appear with executable/approval requirements"},
-			"limit":  {Type: "integer", Description: "Maximum entries to return (1-200, default 50)"},
-		}},
+		Parameters: tool.Parameters{
+			Type: "object",
+			Properties: map[string]tool.Property{
+				"query":  {Type: "string", Description: "Search keywords matched against real capability names, identifiers and descriptions; empty lists all (bounded by limit)"},
+				"kinds":  {Type: "array", Items: &tool.Property{Type: "string"}, Description: "Optional filter: setting, page, plugin, device, feature"},
+				"dryRun": {Type: "boolean", Description: "When true (default) only read-only browse actions are returned; when false side-effect actions appear with executable/approval requirements"},
+				"limit":  {Type: "integer", Description: "Maximum entries to return (1-200, default 50)"},
+			},
+			Required: []string{},
+		},
 	}}
 }
 

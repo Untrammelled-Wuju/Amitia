@@ -91,11 +91,19 @@ func (s *kernelBuildState) buildRecoveryFacadesAndRoutes() error {
 	workspaceBridge.SetConversationWorkspaceResolver(b.conversationWorkspace)
 	storageBridge := NewStorageBridge()
 	chatLogsBridge := NewChatLogsBridge()
+	deviceMeshControl := &DeviceMeshControlHolder{}
+	agentWakeup := &AgentWakeupHolder{}
 	if err := setupDefaultHostAPIRoutes(hostAPIGateway, HostAPIRouteDeps{
 		StateStore:              extensionStateStore,
+		DeviceStateStore:        s.extensionDeviceStateStore,
+		LeaseStore:              s.extensionDeviceLeaseStore,
+		AgentWakeup:             agentWakeup,
+		DeviceMeshControl:       deviceMeshControl,
+		LocalDeviceID:           b.runtimeIdentity.DeviceID.String(),
 		CharacterReader:         charReader,
 		CharacterRevisionReader: b.characterRevisionReader,
 		CharacterLister:         characterListerFromReader(charReader),
+		CharacterManager:        b.characterManager,
 		ConversationReader:      convReader,
 		MemoryQueryService:      memQuerySvc,
 		UIHostNotifier:          uiHostNotifier,
@@ -190,5 +198,7 @@ func (s *kernelBuildState) buildRecoveryFacadesAndRoutes() error {
 	s.workspaceBridge = workspaceBridge
 	s.storageBridge = storageBridge
 	s.chatLogsBridge = chatLogsBridge
+	s.agentWakeup = agentWakeup
+	s.deviceMeshControl = deviceMeshControl
 	return nil
 }

@@ -49,6 +49,10 @@ func DefaultPermissionMapping() map[Method][]PermissionMappingEntry {
 		MethodPluginAdapterCancel:          {{PermissionID: "plugin.compose", Resource: "plugin_adapter"}},
 		MethodCharacterRead:                {{PermissionID: "character.read", Resource: "character"}},
 		MethodCharacterList:                {{PermissionID: "character.read", Resource: "character"}},
+		MethodCharacterCreate:              {{PermissionID: "character.write", Resource: "character"}},
+		MethodCharacterUpdate:              {{PermissionID: "character.write", Resource: "character"}},
+		MethodCharacterDelete:              {{PermissionID: "character.write", Resource: "character"}},
+		MethodCharacterSetActive:           {{PermissionID: "character.write", Resource: "character"}},
 		MethodConversationList:             {{PermissionID: "conversation.read", Resource: "conversation"}},
 		MethodConversationRead:             {{PermissionID: "conversation.read", Resource: "conversation"}},
 		MethodConversationTurns:            {{PermissionID: "conversation.read", Resource: "conversation"}},
@@ -87,10 +91,22 @@ func DefaultPermissionMapping() map[Method][]PermissionMappingEntry {
 		MethodUINotify:                     {{PermissionID: "ui.notify", Resource: "ui"}},
 		MethodUIDialog:                     {{PermissionID: "ui.dialog", Resource: "ui"}},
 		MethodUINavigate:                   {{PermissionID: "ui.navigate", Resource: "ui"}},
+		MethodOverlayOpen:                  {{PermissionID: "overlay.manage", Resource: "overlay"}},
+		MethodOverlayUpdate:                {{PermissionID: "overlay.manage", Resource: "overlay"}},
+		MethodOverlayClose:                 {{PermissionID: "overlay.manage", Resource: "overlay"}},
+		MethodOverlayList:                  {{PermissionID: "overlay.manage", Resource: "overlay"}},
+		MethodDeviceList:                   {{PermissionID: "device.read", Resource: "device"}},
+		MethodDevicePluginInvoke:           {{PermissionID: "extension.remote.invoke", Resource: "extension"}},
+		MethodDeviceStateGet:               {{PermissionID: "storage.state.read", Resource: "state"}},
+		MethodDeviceStateSet:               {{PermissionID: "storage.state.write", Resource: "state"}},
+		MethodDeviceStateList:              {{PermissionID: "storage.state.read", Resource: "state"}},
+		MethodLeaseAcquire:                 {{PermissionID: "device.lease", Resource: "device"}},
+		MethodLeaseRelease:                 {{PermissionID: "device.lease", Resource: "device"}},
+		MethodLeaseStatus:                  {{PermissionID: "device.read", Resource: "device"}},
+		MethodAgentWake:                    {{PermissionID: "agent.wake", Resource: "conversation"}},
 		MethodClipboardWrite:               {{PermissionID: "clipboard.write", Resource: "clipboard"}},
 		MethodClipboardRead:                {{PermissionID: "clipboard.read", Resource: "clipboard"}},
 		MethodRuntimeHealth:                {{PermissionID: "runtime.health.read", Resource: "runtime"}},
-		MethodRuntimeResourcePolicy:        {{PermissionID: "runtime.health.read", Resource: "runtime"}},
 		MethodRuntimeSnapshot:              {{PermissionID: "runtime.health.read", Resource: "runtime"}},
 		MethodRuntimeMaintenanceStatus:     {{PermissionID: "runtime.maintenance.read", Resource: "runtime"}},
 		MethodRuntimeMaintenanceOverview:   {{PermissionID: "runtime.maintenance.read", Resource: "runtime"}},
@@ -155,7 +171,7 @@ func RouteScopeForMethod(method Method) ScopePolicy {
 		return ScopePolicy{Namespaced: true}
 	case MethodCharacterRead:
 		return ScopePolicy{RequireRoles: []string{"character"}}
-	case MethodCharacterList:
+	case MethodCharacterList, MethodCharacterCreate, MethodCharacterUpdate, MethodCharacterDelete, MethodCharacterSetActive:
 		return ScopePolicy{Namespaced: true}
 	case MethodConversationRead, MethodConversationSearch, MethodConversationTurns, MethodApprovalRequest:
 		return ScopePolicy{RequireRoles: []string{"conversation"}}
@@ -181,13 +197,14 @@ func RouteScopeForMethod(method Method) ScopePolicy {
 		return ScopePolicy{Namespaced: true}
 	case MethodVectorUpsert, MethodVectorSearch, MethodVectorDelete:
 		return ScopePolicy{Namespaced: true}
-	case MethodUINotify, MethodUIDialog, MethodUINavigate:
+	case MethodUINotify, MethodUIDialog, MethodUINavigate, MethodOverlayOpen, MethodOverlayUpdate, MethodOverlayClose, MethodOverlayList:
 		return ScopePolicy{RequireRoles: []string{"session"}}
+	case MethodDeviceList, MethodDevicePluginInvoke, MethodDeviceStateGet, MethodDeviceStateSet, MethodDeviceStateList,
+		MethodLeaseAcquire, MethodLeaseRelease, MethodLeaseStatus, MethodAgentWake:
+		return ScopePolicy{Namespaced: true}
 	case MethodClipboardWrite, MethodClipboardRead:
 		return ScopePolicy{RequireRoles: []string{"session"}}
 	case MethodRuntimeHealth:
-		return ScopePolicy{Namespaced: true}
-	case MethodRuntimeResourcePolicy:
 		return ScopePolicy{Namespaced: true}
 	case MethodWorkspaceRead, MethodWorkspaceWrite:
 		return ScopePolicy{Namespaced: true}
@@ -209,9 +226,10 @@ func IsDataRouteMethod(method Method) bool {
 		return true
 	}
 	switch method {
-	case MethodStateGet, MethodStateCAS, MethodStateDelete, MethodStateList,
+	case MethodStateGet, MethodStateCAS, MethodStateDelete, MethodStateList, MethodDeviceStateGet, MethodDeviceStateSet, MethodDeviceStateList,
+		MethodLeaseAcquire, MethodLeaseRelease, MethodLeaseStatus,
 		MethodResourceOpen, MethodResourceRead, MethodResourceWrite, MethodResourceClose, MethodResourceStat, MethodResourceLink, MethodResourceDelete,
-		MethodCharacterRead, MethodCharacterList, MethodConversationList, MethodConversationRead, MethodConversationSearch, MethodConversationTurns, MethodConversationCreate, MethodConversationDelete, MethodConversationScope, MethodMemoryQuery, MethodRuntimeHealth, MethodRuntimeResourcePolicy, MethodWorkspaceRead, MethodWorkspaceWrite, MethodStorageCleanup, MethodStorageBackup, MethodStorageRestore, MethodConversationLogsRead, MethodConversationLogsManage, MethodConversationLogsExport, MethodExtensionDataRead,
+		MethodCharacterRead, MethodCharacterList, MethodCharacterCreate, MethodCharacterUpdate, MethodCharacterDelete, MethodCharacterSetActive, MethodConversationList, MethodConversationRead, MethodConversationSearch, MethodConversationTurns, MethodConversationCreate, MethodConversationDelete, MethodConversationScope, MethodMemoryQuery, MethodRuntimeHealth, MethodWorkspaceRead, MethodWorkspaceWrite, MethodStorageCleanup, MethodStorageBackup, MethodStorageRestore, MethodConversationLogsRead, MethodConversationLogsManage, MethodConversationLogsExport, MethodExtensionDataRead,
 		MethodConversationArchive, MethodConversationPin, MethodConversationFork, MethodConversationReorder, MethodConversationUpdate, MethodConversationTurnSteer, MethodProjectList, MethodProjectCreate, MethodProjectUpdate, MethodProjectDelete, MethodProjectReorder,
 		MethodVectorUpsert, MethodVectorSearch, MethodVectorDelete:
 		return true
@@ -228,8 +246,10 @@ func RouteRiskForMethod(method Method) RiskLevel {
 		return RiskMedium
 	}
 	switch method {
-	case MethodStateCAS, MethodStateDelete, MethodResourceWrite:
+	case MethodStateCAS, MethodStateDelete, MethodDeviceStateSet, MethodLeaseAcquire, MethodLeaseRelease, MethodAgentWake, MethodResourceWrite, MethodOverlayOpen, MethodOverlayUpdate:
 		return RiskMedium
+	case MethodCharacterDelete:
+		return RiskHigh
 	case MethodRuntimeMaintenanceUpdate, MethodRuntimeCleanupTemp, MethodRuntimeRotateLogs, MethodRuntimeCheckDBIntegrity:
 		return RiskHigh
 	case MethodWorkspaceWrite:
@@ -242,7 +262,7 @@ func RouteRiskForMethod(method Method) RiskLevel {
 		return RiskMedium
 	case MethodScheduleCreate, MethodScheduleCancel, MethodScheduleRun, MethodScheduleUpdate:
 		return RiskMedium
-	case MethodDirectoryCreate, MethodDirectoryPick, MethodConversationReorder, MethodProjectReorder, MethodConversationUpdate:
+	case MethodDirectoryCreate, MethodDirectoryPick, MethodConversationReorder, MethodProjectReorder, MethodConversationUpdate, MethodCharacterCreate, MethodCharacterUpdate, MethodCharacterSetActive:
 		return RiskMedium
 	case MethodApprovalRequest:
 		return RiskMedium
@@ -264,6 +284,8 @@ func RouteRiskForMethod(method Method) RiskLevel {
 		MethodNetworkUDPOpen, MethodNetworkUDPReceive, MethodNetworkUDPSend, MethodNetworkUDPClose,
 		MethodNetworkWebSocketOpen, MethodNetworkWebSocketReceive, MethodNetworkWebSocketSend, MethodNetworkWebSocketClose:
 		return RiskMedium
+	case MethodDevicePluginInvoke:
+		return RiskHigh
 	case MethodMigrationSQLExecute:
 		return RiskHigh
 	default:
@@ -282,17 +304,15 @@ func RouteSideEffectForMethod(method Method) SideEffectLevel {
 		return SideEffectWrite
 	}
 	switch method {
-	case MethodStateGet, MethodStateList, MethodResourceOpen, MethodResourceRead, MethodResourceStat,
-		MethodResourceLink, MethodCharacterRead, MethodCharacterList, MethodConversationList, MethodConversationRead, MethodConversationSearch, MethodConversationTurns, MethodConversationTurnAwait, MethodConversationScope, MethodMemoryQuery, MethodScheduleList, MethodScheduleHistory, MethodExtensionDataRead, MethodPluginList, MethodVectorSearch, MethodProjectList:
+	case MethodStateGet, MethodStateList, MethodDeviceStateGet, MethodDeviceStateList, MethodDeviceList, MethodLeaseStatus, MethodResourceOpen, MethodResourceRead, MethodResourceStat,
+		MethodResourceLink, MethodCharacterRead, MethodCharacterList, MethodConversationList, MethodConversationRead, MethodConversationSearch, MethodConversationTurns, MethodConversationTurnAwait, MethodConversationScope, MethodMemoryQuery, MethodScheduleList, MethodScheduleHistory, MethodExtensionDataRead, MethodPluginList, MethodVectorSearch, MethodProjectList, MethodOverlayList:
 		return SideEffectReadOnly
-	case MethodStateCAS, MethodStateDelete, MethodResourceWrite, MethodResourceDelete, MethodScheduleCreate, MethodScheduleCancel, MethodScheduleRun, MethodScheduleUpdate, MethodVectorUpsert, MethodVectorDelete, MethodConversationCreate, MethodConversationDelete, MethodConversationTurnInterrupt, MethodConversationTurnSteer, MethodUINavigate:
+	case MethodStateCAS, MethodStateDelete, MethodDeviceStateSet, MethodLeaseAcquire, MethodLeaseRelease, MethodResourceWrite, MethodResourceDelete, MethodScheduleCreate, MethodScheduleCancel, MethodScheduleRun, MethodScheduleUpdate, MethodVectorUpsert, MethodVectorDelete, MethodConversationCreate, MethodConversationDelete, MethodConversationTurnInterrupt, MethodConversationTurnSteer, MethodUINavigate, MethodOverlayOpen, MethodOverlayUpdate, MethodOverlayClose:
 		return SideEffectWrite
-	case MethodConversationArchive, MethodConversationPin, MethodConversationFork, MethodConversationReorder, MethodConversationUpdate, MethodProjectCreate, MethodProjectUpdate, MethodProjectDelete, MethodProjectReorder:
+	case MethodConversationArchive, MethodConversationPin, MethodConversationFork, MethodConversationReorder, MethodConversationUpdate, MethodProjectCreate, MethodProjectUpdate, MethodProjectDelete, MethodProjectReorder, MethodCharacterCreate, MethodCharacterUpdate, MethodCharacterDelete, MethodCharacterSetActive:
 		return SideEffectWrite
 	case MethodRuntimeMaintenanceUpdate, MethodRuntimeCleanupTemp, MethodRuntimeRotateLogs, MethodRuntimeCheckDBIntegrity:
 		return SideEffectWrite
-	case MethodRuntimeResourcePolicy:
-		return SideEffectReadOnly
 	case MethodWorkspaceRead, MethodDirectoryList, MethodDirectoryPick:
 		return SideEffectReadOnly
 	case MethodWorkspaceWrite, MethodDirectoryCreate:
@@ -311,7 +331,7 @@ func RouteSideEffectForMethod(method Method) SideEffectLevel {
 		return SideEffectExternal
 	case MethodEventEmit:
 		return SideEffectWrite
-	case MethodToolExecute, MethodPluginPreview, MethodPluginInstall, MethodPluginUninstall, MethodConversationMessageSend, MethodConversationMessageAppend, MethodNetworkRequest, MethodNetworkTCPOpen, MethodNetworkTCPRead, MethodNetworkTCPWrite, MethodNetworkTCPClose,
+	case MethodToolExecute, MethodPluginPreview, MethodPluginInstall, MethodPluginUninstall, MethodDevicePluginInvoke, MethodAgentWake, MethodConversationMessageSend, MethodConversationMessageAppend, MethodNetworkRequest, MethodNetworkTCPOpen, MethodNetworkTCPRead, MethodNetworkTCPWrite, MethodNetworkTCPClose,
 		MethodNetworkUDPOpen, MethodNetworkUDPReceive, MethodNetworkUDPSend, MethodNetworkUDPClose,
 		MethodNetworkWebSocketOpen, MethodNetworkWebSocketReceive, MethodNetworkWebSocketSend, MethodNetworkWebSocketClose:
 		return SideEffectExternal
@@ -355,6 +375,11 @@ func RegisterPermissionDefinitions(registry *permission.PermissionDefinitionRegi
 		{ID: "ui.notify", Name: "Show Notification", Description: "Display a host notification in the active user session", Category: permission.CategoryDesktop, RiskLevel: capability.RiskLow, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeSession}, PersistentGrantable: true, BackgroundAllowed: true, ChildInvocation: permission.ChildInherit, DefaultApproval: permission.ApprovalAuto},
 		{ID: "ui.dialog", Name: "Show Dialog", Description: "Display an interactive host dialog in the active user session", Category: permission.CategoryDesktop, RiskLevel: capability.RiskMedium, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeSession}, PersistentGrantable: true, BackgroundAllowed: false, ChildInvocation: permission.ChildReevaluate, DefaultApproval: permission.ApprovalManual},
 		{ID: "ui.navigate", Name: "Navigate UI", Description: "Navigate the host UI in the active user session", Category: permission.CategoryDesktop, RiskLevel: capability.RiskLow, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeSession, permission.ScopeCharacter, permission.ScopeConversation}, PersistentGrantable: true, BackgroundAllowed: false, ChildInvocation: permission.ChildInherit, DefaultApproval: permission.ApprovalAuto},
+		{ID: "overlay.manage", Name: "Manage Floating Overlay", Description: "Open, update, close, and inspect floating host overlay windows", Category: permission.CategoryDesktop, RiskLevel: capability.RiskMedium, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeSession, permission.ScopeExtension, permission.ScopeModule}, PersistentGrantable: true, BackgroundAllowed: false, ChildInvocation: permission.ChildReevaluate, DefaultApproval: permission.ApprovalManual},
+		{ID: "device.read", Name: "Read Mesh Devices", Description: "List trusted devices and online presence in the current Space", Category: permission.CategoryExtension, RiskLevel: capability.RiskLow, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeExtension, permission.ScopeModule}, PersistentGrantable: true, BackgroundAllowed: true, ChildInvocation: permission.ChildInherit, DefaultApproval: permission.ApprovalAuto},
+		{ID: "device.lease", Name: "Manage Device Lease", Description: "Acquire and release exclusive device leases within the extension namespace", Category: permission.CategoryExtension, RiskLevel: capability.RiskMedium, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeExtension, permission.ScopeModule}, PersistentGrantable: true, BackgroundAllowed: true, ChildInvocation: permission.ChildReevaluate, DefaultApproval: permission.ApprovalManual},
+		{ID: "agent.wake", Name: "Wake Agent Turn", Description: "Trigger a background or interactive agent wake turn with untrusted payload isolation", Category: permission.CategoryHostData, RiskLevel: capability.RiskMedium, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeExtension, permission.ScopeModule, permission.ScopeCharacter, permission.ScopeConversation}, PersistentGrantable: true, BackgroundAllowed: true, ChildInvocation: permission.ChildReevaluate, DefaultApproval: permission.ApprovalManual},
+		{ID: "extension.remote.invoke", Name: "Invoke Remote Plugin Action", Description: "Dispatch plugin tool invocations to another trusted device in the Space", Category: permission.CategoryExtension, RiskLevel: capability.RiskHigh, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeExtension, permission.ScopeModule}, PersistentGrantable: true, BackgroundAllowed: true, ChildInvocation: permission.ChildReevaluate, DefaultApproval: permission.ApprovalManual},
 		{ID: "clipboard.write", Name: "Write Clipboard", Description: "Write data to the user clipboard", Category: permission.CategoryDesktop, RiskLevel: capability.RiskMedium, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeSession}, PersistentGrantable: true, BackgroundAllowed: false, ChildInvocation: permission.ChildReevaluate, DefaultApproval: permission.ApprovalManual},
 		{ID: "clipboard.read", Name: "Read Clipboard", Description: "Read data from the user clipboard", Category: permission.CategoryDesktop, RiskLevel: capability.RiskHigh, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeSession}, PersistentGrantable: false, RequiresPerUse: true, BackgroundAllowed: false, ChildInvocation: permission.ChildDeny, DefaultApproval: permission.ApprovalManual},
 		{ID: "runtime.health.read", Name: "Read Runtime Health", Description: "Read health state for the current runtime scope", Category: permission.CategoryService, RiskLevel: capability.RiskLow, AllowedScopes: []permission.ScopeType{permission.ScopeGlobal, permission.ScopeExtension, permission.ScopeModule}, PersistentGrantable: true, BackgroundAllowed: true, ChildInvocation: permission.ChildInherit, DefaultApproval: permission.ApprovalAuto},

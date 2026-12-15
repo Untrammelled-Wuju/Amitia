@@ -92,7 +92,6 @@ func TestCoreModuleExceptionsAreNotPluginSources(t *testing.T) {
 		"com.amitia/user-space-hub":        true,
 		"com.amitia/chat-logs":             true,
 		"com.amitia/channels-hub":          true,
-		"com.amitia/game-center-hub":       true,
 		"com.amitia/chat-import":           true,
 		"com.amitia/runtime-insights":      true,
 		"com.amitia/workspace":             true,

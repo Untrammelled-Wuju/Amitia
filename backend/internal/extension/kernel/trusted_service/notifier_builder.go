@@ -82,6 +82,6 @@ func NewBridgeNotifier() *bridgeNotifier {
 	return newBridgeNotifier()
 }
 
-func (b *bridgeNotifier) AsGameHostNotifier() GameHostNotifier {
+func (b *bridgeNotifier) AsServiceNotifier() ServiceNotifier {
 	return b
 }

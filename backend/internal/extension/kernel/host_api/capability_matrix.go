@@ -23,9 +23,9 @@ type CapabilityEntry struct {
 var CapabilityMatrix = []CapabilityEntry{
 	{
 		Name:       "Character",
-		Route:      "host.character.read",
+		Route:      string(MethodCharacterRead) + "/" + string(MethodCharacterList) + "/" + string(MethodCharacterCreate) + "/" + string(MethodCharacterUpdate) + "/" + string(MethodCharacterDelete) + "/" + string(MethodCharacterSetActive),
 		Resolution: ResolutionReuseExisting,
-		Reason:     "Existing Gateway 已注册；G12 #8-#12 直接复用",
+		Reason:     "Existing Gateway 已注册；读写操作均复用统一角色服务与权限校验",
 	},
 	{
 		Name:       "Conversation",
@@ -86,12 +86,6 @@ var CapabilityMatrix = []CapabilityEntry{
 		Route:      string(MethodRuntimeHealth),
 		Resolution: ResolutionReuseExisting,
 		Reason:     "Existing Gateway 已注册；G12 #30-#32 直接复用",
-	},
-	{
-		Name:       "Runtime Resource Policy",
-		Route:      string(MethodRuntimeResourcePolicy),
-		Resolution: ResolutionNewMinimal,
-		Reason:     "GameHost ResourcePolicyViewer.BuildView 的限额与实测使用量经独立只读 Host API 暴露，不新建第二套资源视图",
 	},
 	{
 		Name:       "Runtime Snapshot",
@@ -246,9 +240,9 @@ func AllRegisteredMethods() []string {
 		// Clipboard
 		string(MethodClipboardWrite), string(MethodClipboardRead),
 		// Data
-		string(MethodCharacterRead), string(MethodCharacterList), string(MethodConversationList), string(MethodConversationRead), string(MethodConversationSearch), string(MethodConversationTurns), string(MethodConversationScope), string(MethodMemoryQuery),
+		string(MethodCharacterRead), string(MethodCharacterList), string(MethodCharacterCreate), string(MethodCharacterUpdate), string(MethodCharacterDelete), string(MethodCharacterSetActive), string(MethodConversationList), string(MethodConversationRead), string(MethodConversationSearch), string(MethodConversationTurns), string(MethodConversationScope), string(MethodMemoryQuery),
 		// Provider / Tool / Runtime / mediated network
-		string(MethodProviderInvoke), string(MethodToolExecute), string(MethodPluginPreview), string(MethodPluginInstall), string(MethodPluginUninstall), string(MethodPluginList), string(MethodRuntimeHealth), string(MethodRuntimeResourcePolicy), string(MethodRuntimeSnapshot), string(MethodNetworkRequest),
+		string(MethodProviderInvoke), string(MethodToolExecute), string(MethodPluginPreview), string(MethodPluginInstall), string(MethodPluginUninstall), string(MethodPluginList), string(MethodRuntimeHealth), string(MethodRuntimeSnapshot), string(MethodNetworkRequest),
 		string(MethodWorkspaceRead), string(MethodWorkspaceWrite),
 		string(MethodStorageCleanup), string(MethodStorageBackup), string(MethodStorageRestore),
 		string(MethodConversationLogsRead), string(MethodConversationLogsManage), string(MethodConversationLogsExport),
@@ -263,6 +257,7 @@ func AllRegisteredMethods() []string {
 		string(MethodConversationArchive), string(MethodConversationPin), string(MethodConversationFork), string(MethodConversationReorder), string(MethodConversationUpdate), string(MethodConversationTurnSteer), string(MethodProjectReorder), string(MethodDirectoryList), string(MethodDirectoryCreate), string(MethodDirectoryPick), string(MethodSkillList),
 		string(MethodProjectList), string(MethodProjectCreate), string(MethodProjectUpdate), string(MethodProjectDelete),
 		string(MethodVectorUpsert), string(MethodVectorSearch), string(MethodVectorDelete),
+		string(MethodAgentWake), string(MethodLeaseAcquire), string(MethodLeaseRelease), string(MethodLeaseStatus),
 		string(MethodNetworkTCPOpen), string(MethodNetworkTCPRead), string(MethodNetworkTCPWrite), string(MethodNetworkTCPClose),
 		string(MethodNetworkUDPOpen), string(MethodNetworkUDPReceive), string(MethodNetworkUDPSend), string(MethodNetworkUDPClose),
 		string(MethodNetworkWebSocketOpen), string(MethodNetworkWebSocketReceive), string(MethodNetworkWebSocketSend), string(MethodNetworkWebSocketClose),

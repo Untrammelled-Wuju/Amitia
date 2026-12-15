@@ -1,0 +1,387 @@
+{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "com.amitia/character-persona",
+    "name": {
+      "default": "人设与性格"
+    },
+    "description": {
+      "default": "配置角色的性别画像、称呼风格与性格行为维度，并在实时对话提示中注入角色表达规则。"
+    },
+    "version": "1.0.0",
+    "license": "AGPL-3.0-only",
+    "homepage": "https://amitia.untrammelled.top",
+    "categories": [
+      "companion",
+      "persona"
+    ],
+    "keywords": [
+      "角色性别",
+      "性格设置",
+      "人设",
+      "称呼风格"
+    ],
+    "publisher": {
+      "id": "com.amitia",
+      "displayName": "Amitia",
+      "trustLevel": "official"
+    }
+  },
+  "compatibility": {
+    "minHostVersion": "0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos",
+      "android",
+      "ios"
+    ]
+  },
+  "modules": [
+    {
+      "id": "character-persona-runtime",
+      "name": {
+        "default": "人设与性格运行时"
+      },
+      "description": {
+        "default": "管理角色性别画像、性格行为维度，并在对话前生成角色人设提示上下文。"
+      },
+      "runtime": {
+        "adapter": "javascript",
+        "entry": "dist/index.js",
+        "timeout": "120s",
+        "memoryBytes": 134217728,
+        "capabilities": {
+          "network": false,
+          "filesystem": false
+        },
+        "hostAccess": {
+          "filesystem": {
+            "mode": "none"
+          },
+          "network": {
+            "mode": "none"
+          },
+          "process": {
+            "mode": "none"
+          }
+        }
+      },
+      "contributions": [
+        {
+          "id": "character-persona-command",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "管理角色人设与性格"
+          },
+          "description": {
+            "default": "读取、保存或重置角色性别画像与性格参数配置"
+          },
+          "spec": {
+            "toolId": "com.amitia/character-persona/command",
+            "modelName": "character_persona_command",
+            "handlerName": "command",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "load",
+                    "save",
+                    "reset"
+                  ]
+                },
+                "characterId": {
+                  "type": "string"
+                },
+                "config": {
+                  "type": "object"
+                },
+                "payload": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": true
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "medium",
+            "sideEffect": "write",
+            "internal": true,
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "command"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write",
+            "character.read"
+          ]
+        },
+        {
+          "id": "character-persona-context",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "注入角色性别与性格行为上下文"
+          },
+          "description": {
+            "default": "为实时对话生成角色性别画像、代词及行为风格提示片段"
+          },
+          "spec": {
+            "toolId": "com.amitia/character-persona/context",
+            "modelName": "character_persona_context",
+            "handlerName": "context",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "characterId"
+              ],
+              "properties": {
+                "spaceId": {
+                  "type": "string"
+                },
+                "characterId": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "phase": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "low",
+            "sideEffect": "read",
+            "internal": true,
+            "metadata": {
+              "amitia.context.provides": [
+                "chat.realtime.prompt"
+              ],
+              "amitia.context.priority": 240,
+              "amitia.context.key": "character-persona"
+            },
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "context"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "character.read"
+          ]
+        }
+      ],
+      "placement": "device"
+    },
+    {
+      "id": "character-persona-ui",
+      "name": {
+        "default": "人设与性格设置"
+      },
+      "description": {
+        "default": "提供角色详情页的人设与性格设置标签页"
+      },
+      "contributions": [
+        {
+          "id": "character-persona-character-desktop",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "人设与性格"
+          },
+          "description": {
+            "default": "配置角色性别画像、称呼风格与性格维度"
+          },
+          "spec": {
+            "contribution_id": "character-persona-character-desktop",
+            "extension_id": "com.amitia/character-persona",
+            "module_id": "character-persona-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "人设与性格"
+              },
+              "description": {
+                "default": "配置角色性别画像、称呼风格与性格维度"
+              },
+              "icon": "user"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/character-persona-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 240
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/character-persona",
+              "cell_id": "character-persona-character-desktop"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "保存人设与性格"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/character-persona/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "character-persona-desktop-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "character-persona-character-mobile",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "人设与性格"
+          },
+          "description": {
+            "default": "配置角色性别画像、称呼风格与性格维度"
+          },
+          "spec": {
+            "contribution_id": "character-persona-character-mobile",
+            "extension_id": "com.amitia/character-persona",
+            "module_id": "character-persona-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "人设与性格"
+              },
+              "description": {
+                "default": "配置角色性别画像、称呼风格与性格维度"
+              },
+              "icon": "user"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/character-persona-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 240
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/character-persona",
+              "cell_id": "character-persona-character-mobile"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "保存人设与性格"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/character-persona/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "character-persona-mobile-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        }
+      ],
+      "placement": "device"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "storage.state.read",
+      "reason": "读取角色性别画像与性格参数设置。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "storage.state.write",
+      "reason": "保存和重置角色性别画像与性格参数设置。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "character.read",
+      "reason": "校验所属角色并解析角色名称与默认状态。",
+      "required": true,
+      "scope": "global"
+    },
+    {
+      "name": "tool.invoke",
+      "reason": "执行扩展页面上的读取与保存操作。",
+      "required": true,
+      "scope": "extension"
+    }
+  ],
+  "data": {
+    "schemaVersion": 1,
+    "backup": true,
+    "export": true,
+    "uninstall": "retain"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "contentTreeHash": ""
+  }
+}

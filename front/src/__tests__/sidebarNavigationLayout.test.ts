@@ -12,7 +12,7 @@ vi.mock("../runtime/runtime-capabilities", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../runtime/runtime-capabilities")>();
   return {
     ...actual,
-    isRuntimeCapabilityAvailable: (capability: string) => capability === "gameMode",
+    isRuntimeCapabilityAvailable: () => true,
   };
 });
 
@@ -35,7 +35,6 @@ describe("图标导航栏布局", () => {
         "角色",
         "记忆",
         "任务",
-        "游戏模式",
         "创意工坊",
       ]);
       expect(wrapper.find(".user-profile").exists()).toBe(true);

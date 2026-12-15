@@ -95,10 +95,6 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	if err != nil {
 		return fmt.Errorf("kernel: list modules: %w", err)
 	}
-	gameHostOwnedModules, err := r.gameHostOwnedRuntimeModules(ctx, extID)
-	if err != nil {
-		return fmt.Errorf("kernel: resolve game runtime ownership: %w", err)
-	}
 	if err := r.validateInstalledPluginServiceChange(extID, true); err != nil {
 		return fmt.Errorf("kernel: validate plugin service activation: %w", err)
 	}
@@ -173,7 +169,7 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 
 	var startedInstanceIDs []string
 	if r.container.PluginActivation != nil {
-		activated, actErr := r.container.PluginActivation.ActivateResidentOnEnable(ctx, extensionID, modules, gameHostOwnedModules, candidateGeneration)
+		activated, actErr := r.container.PluginActivation.ActivateResidentOnEnable(ctx, extensionID, modules, candidateGeneration)
 		if actErr != nil {
 			var rtErr *runtime_supervisor.RuntimeError
 			if errors.As(actErr, &rtErr) {
@@ -325,12 +321,6 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 		}
 	}
 
-	if r.container.DesktopPetPluginBoundary != nil {
-		if err := r.container.DesktopPetPluginBoundary.HandleExtensionEnabled(ctx, extID, inst.InstalledVersion.String(), operationID); err != nil {
-			log.Printf("[enable-tx] petx boundary error: %v", err)
-		}
-	}
-
 	if r.container.UIContributionRepo != nil {
 		uiDefs, uiErr := r.container.UIContributionRepo.ListByExtension(ctx, extensionID)
 		if uiErr != nil {
@@ -388,22 +378,7 @@ func (r *Runtime) enable(ctx context.Context, extensionID string, force bool) er
 	r.logEnableStep(operationID, extensionID, "register_ui", "succeeded", nil)
 	r.persistLifecycleStep(ctx, operationID, "register_ui", LifecycleStepSucceeded, nil)
 
-	r.container.ensureGameHostServicePermissionGrants(ctx, extID, gameHostOwnedModules, modules)
-
-	if err := r.reconcileGameHostExtension(ctx, extensionID); err != nil {
-		rbErr := tx.rollback(ctx)
-		var rollbackReconcileErr error
-		if recErr := r.reconcileGameHostExtension(ctx, extensionID); recErr != nil {
-			rollbackReconcileErr = fmt.Errorf("kernel: reconcile game host during rollback: %w", recErr)
-		}
-		r.logEnableStep(operationID, extensionID, "reconcile_game_host", "failed", err)
-		r.persistLifecycleStep(ctx, operationID, "reconcile_game_host", LifecycleStepFailed, err)
-		r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompensating, "reconcile_game_host", err)
-		return errors.Join(fmt.Errorf("kernel: reconcile game host after enable: %w", err), rbErr, rollbackReconcileErr)
-	}
-	r.logEnableStep(operationID, extensionID, "reconcile_game_host", "succeeded", nil)
-	r.persistLifecycleStep(ctx, operationID, "reconcile_game_host", LifecycleStepSucceeded, nil)
-	r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompleted, "reconcile_game_host", nil)
+	r.updateLifecycleOperationStatus(ctx, operationID, LifecycleOperationCompleted, "register_ui", nil)
 
 	if r.container != nil && r.container.UIHostNotifier != nil {
 		r.container.UIHostNotifier.BroadcastExtensionChange("extension_enabled", extensionID, nil)
@@ -730,10 +705,6 @@ func (r *Runtime) Disable(ctx context.Context, extensionID string) error {
 	if err != nil {
 		return fmt.Errorf("kernel: list modules: %w", err)
 	}
-	gameHostOwnedModules, err := r.gameHostOwnedRuntimeModules(ctx, extID)
-	if err != nil {
-		return fmt.Errorf("kernel: resolve game runtime ownership: %w", err)
-	}
 	if err := r.validateInstalledPluginServiceChange(extID, false); err != nil {
 		return fmt.Errorf("kernel: validate plugin service deactivation: %w", err)
 	}
@@ -768,9 +739,6 @@ func (r *Runtime) Disable(ctx context.Context, extensionID string) error {
 	var stopErrs []error
 	if r.container.RuntimeSupervisor != nil {
 		for _, mod := range modules {
-			if isGameHostOwnedRuntimeModule(gameHostOwnedModules, mod.ID) {
-				continue
-			}
 			if mod.Runtime != nil && mod.Runtime.Type != "" && mod.Runtime.Type != domain.RuntimeTypeBuiltin {
 				defID := runtime_supervisor.BuildRuntimeDefinitionID(extensionID, string(mod.ID), mod.Runtime.Type)
 				snap := r.container.RuntimeSupervisor.Snapshot(ctx, defID)
@@ -809,17 +777,6 @@ func (r *Runtime) Disable(ctx context.Context, extensionID string) error {
 		disableErrs = append(disableErrs, fmt.Errorf("deactivate plugin services: %w", err))
 	}
 
-	if r.container.DesktopPetPluginBoundary != nil {
-		disableOpID := fmt.Sprintf("disable-%s-%d", extensionID, time.Now().UnixNano())
-		if err := r.container.DesktopPetPluginBoundary.HandleExtensionDisabled(ctx, extID, inst.InstalledVersion.String(), disableOpID, ""); err != nil {
-			log.Printf("[disable-tx] petx boundary error: %v", err)
-		}
-	}
-
-	if r.container.GameHost != nil && r.container.GameHost.SecretSubscriptions != nil {
-		r.container.GameHost.SecretSubscriptions.OnExtensionDisabled(extensionID)
-	}
-
 	if r.container.ProviderInstanceReconciler != nil {
 		if err := r.container.ProviderInstanceReconciler.DeactivateExtension(extensionID); err != nil {
 			log.Printf("[disable-tx] failed to deactivate provider instances for %s: %v", extensionID, err)
@@ -836,15 +793,6 @@ func (r *Runtime) Disable(ctx context.Context, extensionID string) error {
 	newGeneration := inst.Generation
 	if err := r.container.InstallationRepository.PutInstallation(ctx, inst); err != nil {
 		return fmt.Errorf("kernel: update installation: %w", err)
-	}
-
-	if err := r.reconcileGameHostExtension(ctx, extensionID); err != nil {
-		inst.EnablementState = domain.EnablementPartiallyDisabled
-		inst.UpdatedAt = time.Now().UTC()
-		if putErr := r.container.InstallationRepository.PutInstallation(ctx, inst); putErr != nil {
-			return errors.Join(fmt.Errorf("kernel: reconcile game host after disable: %w", err), fmt.Errorf("persist partially disabled state: %w", putErr))
-		}
-		return fmt.Errorf("kernel: reconcile game host after disable: %w", err)
 	}
 
 	if r.container.UIHostNotifier != nil {
@@ -875,18 +823,9 @@ func (r *Runtime) Uninstall(ctx context.Context, extensionID string) error {
 		}
 	}
 
-	gameHostOwnedModules, ownershipErr := r.gameHostOwnedRuntimeModules(ctx, extID)
-	if ownershipErr != nil {
-		return fmt.Errorf("kernel: resolve game runtime ownership: %w", ownershipErr)
-	}
 	if err == nil {
 		if err := r.validateInstalledPluginServiceRemoval(extID); err != nil {
 			return fmt.Errorf("kernel: validate plugin service removal: %w", err)
-		}
-	}
-	if r.container.GameHost != nil {
-		if err := r.container.GameHost.QuiesceExtension(ctx, extensionID); err != nil {
-			return fmt.Errorf("kernel: quiesce game runtime before uninstall: %w", err)
 		}
 	}
 
@@ -895,9 +834,6 @@ func (r *Runtime) Uninstall(ctx context.Context, extensionID string) error {
 		if modErr == nil {
 			var stopErrs []error
 			for _, mod := range uninstallModules {
-				if isGameHostOwnedRuntimeModule(gameHostOwnedModules, mod.ID) {
-					continue
-				}
 				if mod.Runtime != nil && mod.Runtime.Type != "" && mod.Runtime.Type != domain.RuntimeTypeBuiltin {
 					defID := runtime_supervisor.BuildRuntimeDefinitionID(extensionID, string(mod.ID), mod.Runtime.Type)
 					snap := r.container.RuntimeSupervisor.Snapshot(ctx, defID)
@@ -972,16 +908,6 @@ func (r *Runtime) Uninstall(ctx context.Context, extensionID string) error {
 	}
 
 	var cleanupErrs []error
-	if r.container.DesktopPetPluginBoundary != nil {
-		if err := r.container.DesktopPetPluginBoundary.HandleExtensionUninstalled(ctx, extID, version, "", ""); err != nil {
-			cleanupErrs = append(cleanupErrs, fmt.Errorf("uninstall petx boundary: %w", err))
-		}
-	}
-
-	if r.container.GameHost != nil && r.container.GameHost.SecretSubscriptions != nil {
-		r.container.GameHost.SecretSubscriptions.OnExtensionUninstalled(extensionID)
-	}
-
 	if r.container.HookService != nil && r.container.HookService.Lifecycle != nil {
 		if err := r.container.HookService.Lifecycle.UninstallByExtension(ctx, extensionID); err != nil {
 			cleanupErrs = append(cleanupErrs, fmt.Errorf("uninstall hooks: %w", err))
@@ -1025,9 +951,6 @@ func (r *Runtime) Uninstall(ctx context.Context, extensionID string) error {
 		if err := r.container.UIContributionRepo.DeleteByExtension(ctx, extensionID); err != nil {
 			cleanupErrs = append(cleanupErrs, fmt.Errorf("delete ui contribution records: %w", err))
 		}
-	}
-	if err := r.finalizeGameHostExtensionUninstall(ctx, extensionID); err != nil {
-		cleanupErrs = append(cleanupErrs, fmt.Errorf("cleanup gamehost authority: %w", err))
 	}
 
 	if len(cleanupErrs) > 0 {
@@ -1099,10 +1022,6 @@ func (r *Runtime) Uninstall(ctx context.Context, extensionID string) error {
 	r.mu.Lock()
 	delete(r.installed, extensionID)
 	r.mu.Unlock()
-
-	if err := r.reconcileGameHostExtension(ctx, extensionID); err != nil {
-		return fmt.Errorf("kernel: reconcile game host after uninstall: %w", err)
-	}
 
 	if r.container.UIHostNotifier != nil {
 		r.container.UIHostNotifier.BroadcastExtensionChange("extension_uninstalled", extensionID, nil)

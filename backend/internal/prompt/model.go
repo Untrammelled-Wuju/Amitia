@@ -13,7 +13,6 @@ const (
 	SectionTypeWorldbook                SectionType = "worldbook"
 	SectionTypeTemporalContext          SectionType = "temporal_context"
 	SectionTypeContinuityContext        SectionType = "continuity_context"
-	SectionTypeRelationshipTime         SectionType = "relationship_time"
 	SectionTypeBaseIdentity             SectionType = "base_identity"
 	SectionTypePersonalityRaw           SectionType = "personality_raw"
 	SectionTypeEmotionFusionRaw         SectionType = "emotion_fusion_raw"

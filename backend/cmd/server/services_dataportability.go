@@ -23,7 +23,6 @@ import (
 	"github.com/u-ai/backend/internal/system/dataportability"
 	"github.com/u-ai/backend/internal/tts"
 	"github.com/u-ai/backend/internal/workspace"
-	"github.com/u-ai/backend/internal/worldbook"
 	"github.com/u-ai/backend/log"
 	"gorm.io/gorm"
 )
@@ -52,7 +51,6 @@ func buildDataPortabilityCoordinator(deps dataPortabilityDeps) (*dataportability
 		business.NewMemoryBackupContributor(deps.Memory),
 		chat.NewChatBackupContributor(deps.KernelDB),
 		business.NewRuntimeStateBackupContributor(deps.KernelDB),
-		worldbook.NewWorldbookBackupContributor(deps.KernelDB),
 		system.NewSettingsBackupContributor(deps.DB),
 		chat.NewModelConfigBackupContributor(deps.DB),
 		localmodel.NewArtifactBackupContributor(deps.DB, deps.DataDir),

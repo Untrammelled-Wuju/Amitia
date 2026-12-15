@@ -7,7 +7,6 @@ import '../../features/characters/presentation/pages/character_detail_page.dart'
 import '../../features/characters/presentation/pages/character_list_page.dart';
 import '../../features/characters/presentation/pages/character_teams_page.dart';
 import '../../features/characters/presentation/pages/character_voice_page.dart';
-import '../../features/memory/presentation/pages/world_book_page.dart';
 import '../../features/memory/presentation/pages/episodic_memory_page.dart';
 import '../../features/memory/presentation/pages/memory_graph_page.dart';
 import '../../features/memory/presentation/pages/memory_overview_page.dart';
@@ -19,13 +18,6 @@ import '../../features/profile/presentation/pages/profile_hub_page.dart';
 import '../../features/tasks/presentation/pages/task_hub_page.dart';
 import '../../features/memory/presentation/pages/memory_hub_page.dart';
 import '../../features/extensions/presentation/pages/extension_center_page.dart';
-import '../../features/characters/presentation/pages/character_card_workshop_page.dart';
-import '../../features/workshop/presentation/pages/pet_center_page.dart';
-import '../../features/workshop/presentation/pages/pet_installations_page.dart';
-import '../../features/workshop/presentation/pages/workshop_home_page.dart';
-import '../../features/game_center/presentation/pages/game_center_page.dart';
-import '../../features/game_center/presentation/pages/plugin_detail_page.dart'
-    as game_center;
 import '../../features/extensions/presentation/pages/extension_packages_page.dart';
 import '../../features/extensions/presentation/pages/mcp_list_page.dart';
 import '../../features/extensions/presentation/pages/mcp_detail_page.dart';
@@ -46,7 +38,6 @@ import '../../features/developer/presentation/pages/desktop_contributions_page.d
 import '../../features/developer/presentation/pages/updates_page.dart';
 import '../../features/developer/presentation/pages/dev_console_page.dart';
 import '../../features/developer/presentation/pages/dev_mode_page.dart';
-import '../../features/desktop_pet/presentation/pages/desktop_pet_page.dart';
 import '../../features/channels/presentation/pages/channel_messages_page.dart';
 
 class MobileNativePageHost extends StatelessWidget {
@@ -89,9 +80,6 @@ class MobileNativePageHost extends StatelessWidget {
     if (path == '/characters/teams') {
       return const CharacterTeamsPage();
     }
-    if (path == '/memory/world-book') {
-      return const WorldBookPage();
-    }
     if (path == '/memory' || path == '/memory-manager') {
       return const MemoryOverviewPage();
     }
@@ -113,39 +101,8 @@ class MobileNativePageHost extends StatelessWidget {
     if (path == '/me/characters') {
       return const CharacterWorldBookHubPage();
     }
-    if (path == '/workshop') {
-      return const WorkshopHomePage();
-    }
-    if (path == '/workshop/character-cards') {
-      return const CharacterCardWorkshopPage();
-    }
-    if (path == '/workshop/pet') {
-      return const PetCenterPage();
-    }
-    if (path == '/workshop/pet/installations') {
-      final query = context['queryParameters'];
-      final releaseId = query is Map
-          ? (query['releaseId'] ?? '').toString()
-          : '';
-      return PetInstallationsPage(initialReleaseId: releaseId);
-    }
-    if (path == '/desktop-pet') {
-      return const DesktopPetPage();
-    }
     if (path == '/channel-center') {
       return const ChannelMessagesPage();
-    }
-    if (path == '/game-center') {
-      return const GameCenterPage();
-    }
-    if (path == '/game-center/plugin') {
-      final query = context['queryParameters'];
-      return game_center.PluginDetailPage(
-        pluginId: query is Map ? (query['pluginId'] ?? '').toString() : '',
-        extensionId: query is Map
-            ? (query['extensionId'] ?? '').toString()
-            : '',
-      );
     }
     if (path == '/extensions/packages') {
       return const ExtensionPackagesPage();
@@ -167,10 +124,10 @@ class MobileNativePageHost extends StatelessWidget {
     if (path == '/extensions/agent-skills') {
       return const AgentSkillsPage();
     }
-    if (path == '/workshop/workflows') {
+    if (path == '/extensions/workflows') {
       return const WorkflowListPage();
     }
-    if (path.startsWith('/workshop/workflows/')) {
+    if (path.startsWith('/extensions/workflows/')) {
       final query = context['queryParameters'];
       return WorkflowEditorPage(
         workflowId: path.split('/').last,

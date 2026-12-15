@@ -55,30 +55,6 @@ func TestParseValidManifest(t *testing.T) {
 	}
 }
 
-func TestPetxRequiresExactlyOneEmbeddedPetResource(t *testing.T) {
-	manifest, err := Parse([]byte(validManifest))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pet := manifest.Modules[0].Contributions[0]
-	pet.Kind = "petx"
-	pet.Adapter = "desktop_pet"
-	pet.Spec = map[string]any{"contributionKind": "pet_resource", "resourceRef": "assets/pet/manifest.json"}
-	manifest.Modules[0].Contributions = []ContributionDescriptor{pet}
-	if report := manifest.Validate(); hasIssue(report, "petx_one_resource") || hasIssue(report, "pet_resource_ref") {
-		t.Fatalf("valid pet resource rejected: %+v", report.Issues)
-	}
-	manifest.Modules[0].Contributions = append(manifest.Modules[0].Contributions, pet)
-	if report := manifest.Validate(); !hasIssue(report, "petx_one_resource") {
-		t.Fatalf("multiple pets accepted: %+v", report.Issues)
-	}
-	manifest.Modules[0].Contributions = []ContributionDescriptor{pet}
-	manifest.Modules[0].Contributions[0].Spec = map[string]any{"contributionKind": "pet_resource"}
-	if report := manifest.Validate(); !hasIssue(report, "pet_resource_ref") {
-		t.Fatalf("missing resource accepted: %+v", report.Issues)
-	}
-}
-
 func TestParseRejectsLegacyManifestFields(t *testing.T) {
 	legacy := `{
 	  "manifestVersion": 1,

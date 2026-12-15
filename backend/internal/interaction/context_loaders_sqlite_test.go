@@ -140,16 +140,11 @@ func createRuntimeLoaderTestSchema(t *testing.T, db *gorm.DB) {
 			relationship_style TEXT,
 			system_prompt TEXT,
 			boundary_rules TEXT,
-			personality_sliders TEXT,
 			base_prompt TEXT,
 			generated_prompt TEXT,
 			personality_config TEXT,
 			chat_style_config TEXT,
 			scene_rules TEXT,
-			gender TEXT,
-			pronoun TEXT,
-			self_reference TEXT,
-			gender_expression INTEGER,
 			life_identity TEXT,
 			status TEXT,
 			is_default INTEGER,
@@ -186,13 +181,13 @@ func insertRuntimeLoaderTestData(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	if err := db.Exec(`INSERT INTO characters (
 		id, name, identity, personality, speaking_style, relationship_style, system_prompt,
-		boundary_rules, personality_sliders, base_prompt, generated_prompt, personality_config,
-		chat_style_config, scene_rules, gender, pronoun, self_reference, gender_expression,
+		boundary_rules, base_prompt, generated_prompt, personality_config,
+		chat_style_config, scene_rules,
 		life_identity, status, is_default, sort_order, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"char-runtime", "Amitia", "assistant", "warm", "direct", "steady", "system",
-		"boundaries", "{}", "base", "generated", `{"openness":0.7}`,
-		`{"version":"chat-v1"}`, `{"version":"scene-v1"}`, "FEMALE", "她", "我", 60,
+		"boundaries", "base", "generated", `{"openness":0.7}`,
+		`{"version":"chat-v1"}`, `{"version":"scene-v1"}`,
 		"CUSTOM", "enabled", 1, 1, "2026-07-01 10:00:00").Error; err != nil {
 		t.Fatalf("insert character: %v", err)
 	}

@@ -111,18 +111,11 @@ type threeCoreModel struct {
 	calls      atomic.Int32
 	forwarded  chan *business.ForwardedContext
 	roles      chan string
-	worldbooks chan []coordination.Resource
 }
 
 func (m *threeCoreModel) GenerateOwnedReply(ctx context.Context, input business.Inference) (business.Generation, error) {
 	m.calls.Add(1)
 	m.roles <- input.Snapshot.Role.Name
-	if m.worldbooks != nil {
-		select {
-		case m.worldbooks <- append([]coordination.Resource(nil), input.Snapshot.Resources...):
-		default:
-		}
-	}
 	if input.Message == "等待切换" {
 		close(m.started)
 		<-ctx.Done()
@@ -267,7 +260,7 @@ func newThreeCoreFixture(t *testing.T, core string, schemas *threeCoreSchemas, p
 		t.Fatal(err)
 	}
 	rt.BusinessCoordinationReady = true
-	model := &threeCoreModel{core: core, started: make(chan struct{}), cancelled: make(chan struct{}), forwarded: make(chan *business.ForwardedContext, 4), roles: make(chan string, 8), worldbooks: make(chan []coordination.Resource, 16)}
+	model := &threeCoreModel{core: core, started: make(chan struct{}), cancelled: make(chan struct{}), forwarded: make(chan *business.ForwardedContext, 4), roles: make(chan string, 8)}
 	services := sourceServices
 	services.LocalSpaceID = core
 	services.DeviceMesh, services.OwnedBusiness = rt, business.NewEngine(rt.Coordination, rt, model)

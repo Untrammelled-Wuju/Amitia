@@ -368,9 +368,6 @@ func (r *Runtime) ExecutePackageRollback(ctx context.Context, extensionID, versi
 		if generationErr == nil && forwardErr == nil {
 			forwardErr = r.rebindPackageInstallationGeneration(context.Background(), stableGeneration, forwardPoint.InstalledPath)
 		}
-		if generationErr == nil && forwardErr == nil {
-			forwardErr = r.prepareGameHostExtensionAfterPackageGenerationChange(context.Background(), extensionID)
-		}
 		if generationErr != nil || forwardErr != nil {
 			detail := errors.Join(cause, generationErr, forwardErr)
 			persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "requires_recovery", "forward_recovery_failed", "PACKAGE_RECOVERY_REQUIRED", detail.Error(), false, guard)
@@ -493,9 +490,6 @@ func (r *Runtime) ExecutePackageRollback(ctx context.Context, extensionID, versi
 	if err := leaseGuard.AssertAlive(ctx); err != nil {
 		return KernelInstallResult{}, compensateRollback("renew_lease", err)
 	}
-	if err := r.prepareGameHostExtensionAfterPackageGenerationChange(ctx, extensionID); err != nil {
-		return KernelInstallResult{}, compensateRollback("prepare_game_host_generation", err)
-	}
 	if err := r.restoreExtensionAfterPackageSwap(ctx, current.ExtensionID, wasEnabled); err != nil {
 		persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "failed", StepActivateRestoredGeneration, PackageErrCodeUpdateActivationFailed, err.Error(), true, guard)
 		return KernelInstallResult{}, errors.Join(err, persistErr)
@@ -510,11 +504,7 @@ func (r *Runtime) ExecutePackageRollback(ctx context.Context, extensionID, versi
 		if compErr == nil && restoreErr == nil {
 			rebindErr = r.rebindPackageInstallationGeneration(context.Background(), stableGeneration, forwardPoint.InstalledPath)
 		}
-		var gameHostErr error
-		if compErr == nil && restoreErr == nil && rebindErr == nil {
-			gameHostErr = r.prepareGameHostExtensionAfterPackageGenerationChange(context.Background(), extensionID)
-		}
-		compensationErr := errors.Join(compErr, restoreErr, rebindErr, gameHostErr)
+		compensationErr := errors.Join(compErr, restoreErr, rebindErr)
 		if compensationErr != nil {
 			return KernelInstallResult{}, errors.Join(err, fmt.Errorf("rollback compensation failed: %w", compensationErr))
 		}
@@ -1122,12 +1112,6 @@ func (r *Runtime) ExecutePackageUninstall(ctx context.Context, req ExecutePackag
 	if err := r.container.PackageRepository.SetOperationGenerationEvidence(ctx, op.OperationID, currentPointer.GenerationID, "", packageGenerationJSON(currentPointer), uninstallGuard); err != nil {
 		return op, err
 	}
-	if r.container.GameHost != nil {
-		if err := r.container.GameHost.QuiesceExtension(ctx, extensionID); err != nil {
-			persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "failed", "quiesce_game_runtime", "PACKAGE_GAME_RUNTIME_QUIESCE_FAILED", err.Error(), true, uninstallGuard)
-			return op, errors.Join(fmt.Errorf("kernel: quiesce game runtime before uninstall: %w", err), persistErr)
-		}
-	}
 	if r.container.ContributionInstaller != nil {
 		if err := r.container.ContributionInstaller.UninstallContributions(ctx, domain.ExtensionID(extensionID)); err != nil {
 			persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "failed", "uninstall_runtime_contributions", "PACKAGE_RUNTIME_CONTRIBUTION_UNINSTALL_FAILED", err.Error(), true, uninstallGuard)
@@ -1268,10 +1252,6 @@ func (r *Runtime) ExecutePackageUninstall(ctx context.Context, req ExecutePackag
 		persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "requires_recovery", "cleanup_kernel_repositories", "PACKAGE_RECOVERY_REQUIRED", err.Error(), false, uninstallGuard)
 		return op, errors.Join(err, persistErr)
 	}
-	if err := r.reconcileGameHostExtension(ctx, extensionID); err != nil {
-		persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "requires_recovery", "reconcile_game_host", "PACKAGE_GAME_RUNTIME_RECONCILE_FAILED", err.Error(), false, uninstallGuard)
-		return op, errors.Join(fmt.Errorf("kernel: reconcile game host after uninstall repository cleanup: %w", err), persistErr)
-	}
 	if err := r.executeRemoveArtifactStep(ctx, op, preview, ArtifactPolicy(claims.ArtifactPolicy), uninstallGuard); err != nil {
 		persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "requires_recovery", StepRemoveArtifact, "PACKAGE_UNINSTALL_ARTIFACT_REMOVAL_FAILED", err.Error(), false, uninstallGuard)
 		return op, errors.Join(err, persistErr)
@@ -1331,41 +1311,12 @@ func (r *Runtime) ExecutePackageUninstall(ctx context.Context, req ExecutePackag
 		persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "requires_recovery", "release_quarantine", PackageErrCodeQuarantineReleaseFailed, err.Error(), false, uninstallGuard)
 		return op, errors.Join(err, persistErr)
 	}
-	if err := r.finalizeGameHostExtensionUninstall(ctx, extensionID); err != nil {
-		persistErr := r.container.PackageRepository.SetOperation(context.Background(), op.OperationID, "requires_recovery", "cleanup_gamehost_authority", "PACKAGE_GAMEHOST_AUTHORITY_CLEANUP_FAILED", err.Error(), false, uninstallGuard)
-		return op, errors.Join(fmt.Errorf("kernel: cleanup gamehost authority after uninstall: %w", err), persistErr)
-	}
-	if r.container.DesktopPetPluginBoundary != nil {
-		if err := r.completeSimplePackageStep(ctx, op.OperationID, stepDesktopPetUninstallReady, 6, uninstallGuard); err != nil {
-			return op, err
-		}
-		if err := r.cleanupDesktopPetAfterPackageUninstall(ctx, uninstallOp, uninstallGuard); err != nil {
-			return op, err
-		}
-	}
 	if err := r.FinalizePackageOperation(ctx, op.OperationID, extensionID, leaseGuard, uninstallGuard); err != nil {
 		return op, err
 	}
 	op.Status = "completed"
 	op.CurrentStep = "completed"
 	return op, nil
-}
-
-const stepDesktopPetUninstallReady = "desktop_pet_uninstall_ready"
-
-func (r *Runtime) cleanupDesktopPetAfterPackageUninstall(ctx context.Context, operation PackageOperationRecord, guard PackageWriteGuard) error {
-	boundary := r.container.DesktopPetPluginBoundary
-	var err error
-	if boundary == nil {
-		err = errors.New("kernel: desktop pet plugin boundary unavailable")
-	} else {
-		err = boundary.HandleExtensionUninstalled(ctx, domain.ExtensionID(operation.ExtensionID), operation.TargetVersion, operation.OperationID, operation.SpaceID)
-	}
-	if err != nil {
-		persistErr := r.container.PackageRepository.SetOperation(context.Background(), operation.OperationID, "requires_recovery", "cleanup_desktop_pet_installations", "PACKAGE_DESKTOP_PET_CLEANUP_FAILED", err.Error(), false, guard)
-		return errors.Join(fmt.Errorf("kernel: cleanup desktop pet installations after uninstall: %w", err), persistErr)
-	}
-	return nil
 }
 
 func samePackageUninstallPreview(left, right PackageUninstallPreviewResult) bool {

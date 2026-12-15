@@ -59,6 +59,7 @@ const (
 	EndpointFeatureClipboardRead   EndpointFeature = "clipboard.read"
 	EndpointFeatureDesktopMenu     EndpointFeature = "desktop.menu"
 	EndpointFeatureDesktopTray     EndpointFeature = "desktop.tray"
+	EndpointFeatureOverlay         EndpointFeature = "host.overlay"
 )
 
 type RuntimeEntry struct {

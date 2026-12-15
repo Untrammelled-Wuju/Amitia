@@ -6,7 +6,6 @@ import (
 
 const GlobalMemoryRole = "@global-memory"
 const AllMemoryRole = "@all-memory"
-const GlobalWorldbookRole = "@global-worldbook"
 
 const (
 	RuntimeStateKindRelationship = "relationship"
@@ -47,7 +46,7 @@ func MemoryKind(kind string) bool {
 
 func CoreOwnedKind(kind string) bool {
 	switch kind {
-	case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity", "worldbook", RuntimeStateKindRelationship, RuntimeStateKindNeeds:
+	case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity", RuntimeStateKindRelationship, RuntimeStateKindNeeds:
 		return true
 	}
 	return false
@@ -67,9 +66,6 @@ func StorageRole(scope ExecutionScope, kind string) string {
 	if kind == "continuity" && scope.ContinuityRoleID != "" {
 		return scope.ContinuityRoleID
 	}
-	if kind == "worldbook" && scope.WorldbookRoleID != "" {
-		return scope.WorldbookRoleID
-	}
 	if scope.MemoryRoleID == "" {
 		return scope.RoleID
 	}
@@ -77,13 +73,6 @@ func StorageRole(scope ExecutionScope, kind string) string {
 		return scope.MemoryRoleID
 	}
 	return scope.RoleID
-}
-
-func ResolveWorldbookScope(scope *ExecutionScope, global bool) {
-	scope.WorldbookRoleID = scope.RoleID
-	if global {
-		scope.WorldbookRoleID = GlobalWorldbookRole
-	}
 }
 
 func ResolveMemoryScope(scope *ExecutionScope, view string) error {

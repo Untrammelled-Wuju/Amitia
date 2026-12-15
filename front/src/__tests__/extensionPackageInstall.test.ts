@@ -10,10 +10,7 @@ vi.mock("@/composables/useApi", () => ({
   },
 }));
 
-import {
-  installExtensionPackage,
-  setGameCenterExtensionEnabled,
-} from "@/views/extensions/api";
+import { installExtensionPackage } from "@/views/extensions/api";
 
 describe("extension package install", () => {
   beforeEach(() => {
@@ -44,7 +41,6 @@ describe("extension package install", () => {
         configMigration: false,
       },
       "",
-      "game-center",
     );
 
     const operationRequest = mocks.post.mock.calls[1];
@@ -53,7 +49,6 @@ describe("extension package install", () => {
     expect(operationRequest[0]).toBe("/api/extensions/packages/operations/install");
     expect(operationRequest[1].idempotencyKey).toBe(expectedKey);
     expect(operationRequest[2].headers).toEqual({
-      "X-Amitia-Management-Target": "game-center",
       "Idempotency-Key": expectedKey,
     });
     expect(operationRequest[2].timeout).toBe(300000);
@@ -67,7 +62,7 @@ describe("extension package install", () => {
     await installExtensionPackage(
       {
         sessionId: "preview-2",
-        id: "com.amitiax/minecraft",
+        id: "com.amitiax/sample",
         currentVersion: "0.7.0-dev.1",
         scopeType: "global",
         scopeId: "",
@@ -82,23 +77,11 @@ describe("extension package install", () => {
         configMigration: true,
       },
       "",
-      "game-center",
     );
 
     const operationRequest = mocks.post.mock.calls[1];
     expect(operationRequest[0]).toBe("/api/extensions/packages/operations/update");
-    expect(operationRequest[1].expectedExtensionId).toBe("com.amitiax/minecraft");
+    expect(operationRequest[1].expectedExtensionId).toBe("com.amitiax/sample");
     expect(operationRequest[1].idempotencyKey).toContain("package:update:preview-2:");
-  });
-
-  it("enables an installed game center extension", async () => {
-    mocks.post.mockResolvedValueOnce({ data: { state: "enabled" } });
-
-    await setGameCenterExtensionEnabled("com.amitiax/minecraft", true);
-
-    expect(mocks.post).toHaveBeenCalledWith(
-      "/api/game-center/extensions/enable",
-      { extensionId: "com.amitiax/minecraft" },
-    );
   });
 });

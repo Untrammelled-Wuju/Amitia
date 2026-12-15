@@ -222,7 +222,7 @@ func privacyDeletionSelection(records []ownedChatManagementRecord, target coordi
 			continue
 		}
 		include := selection == "all"
-		if row.Kind == "project" || row.Kind == "worldbook" || row.Kind == "character" {
+		if row.Kind == "project" || row.Kind == "character" {
 			include = false
 		}
 		if selection == "memory" {

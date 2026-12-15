@@ -25,19 +25,13 @@ func ApplyBaseline(db *gorm.DB) error {
 		if err := ensureRolePurgeJobsTable(db); err != nil {
 			return err
 		}
-		if err := ensureDesktopPetInstallationOperationColumns(db); err != nil {
-			return err
-		}
 		if err := ensureTeamMemberOwnershipColumns(db); err != nil {
 			return err
 		}
 		if err := ensureEvolutionGoalLongTermColumns(db); err != nil {
 			return err
 		}
-		if err := ensureRSIMetaStateColumns(db); err != nil {
-			return err
-		}
-		return ensureDesktopPetInstallationIndexes(db)
+		return ensureRSIMetaStateColumns(db)
 	}
 	statements := splitSQLStatements(baselineSQL)
 	if err := db.Transaction(func(tx *gorm.DB) error {
@@ -56,9 +50,6 @@ func ApplyBaseline(db *gorm.DB) error {
 		}
 		return nil
 	}); err != nil {
-		return err
-	}
-	if err := ensureDesktopPetInstallationOperationColumns(db); err != nil {
 		return err
 	}
 	if err := ensureTeamMemberOwnershipColumns(db); err != nil {
@@ -159,71 +150,6 @@ func ensureRolePurgeJobsTable(db *gorm.DB) error {
 	}
 	if err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_role_purge_due ON role_data_purge_jobs(state, next_attempt_at)`).Error; err != nil {
 		return fmt.Errorf("create role data purge jobs index: %w", err)
-	}
-	return nil
-}
-
-func ensureDesktopPetInstallationIndexes(db *gorm.DB) error {
-	var indexes []string
-	if err := db.Raw(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'desktop_pet_installations'
-		AND name IN ('uq_dpinst_live_space_device_pet', 'uq_dpinst_user_device_pet', 'idx_dpinst_package_version')`).Scan(&indexes).Error; err != nil {
-		return fmt.Errorf("inspect desktop pet installation indexes: %w", err)
-	}
-	if len(indexes) == 1 && indexes[0] == "uq_dpinst_live_space_device_pet" {
-		return nil
-	}
-	return db.Transaction(func(tx *gorm.DB) error {
-		for _, statement := range []string{
-			"CREATE UNIQUE INDEX IF NOT EXISTS uq_dpinst_live_space_device_pet ON desktop_pet_installations(space_id, device_id, pet_id) WHERE lifecycle_state <> 'uninstalled'",
-			"DROP INDEX IF EXISTS uq_dpinst_user_device_pet",
-			"DROP INDEX IF EXISTS idx_dpinst_package_version",
-		} {
-			if err := tx.Exec(statement).Error; err != nil {
-				return fmt.Errorf("apply desktop pet installation indexes: %w", err)
-			}
-		}
-		return nil
-	})
-}
-
-func ensureDesktopPetInstallationOperationColumns(db *gorm.DB) error {
-	columns := []struct {
-		table string
-		name  string
-		ddl   string
-	}{
-		{table: "desktop_pet_installation_operations", name: "runtime_id", ddl: "ALTER TABLE desktop_pet_installation_operations ADD COLUMN runtime_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_operations", name: "source_release_id", ddl: "ALTER TABLE desktop_pet_installation_operations ADD COLUMN source_release_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_operations", name: "execution_id", ddl: "ALTER TABLE desktop_pet_installation_operations ADD COLUMN execution_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_operations", name: "heartbeat_at", ddl: "ALTER TABLE desktop_pet_installation_operations ADD COLUMN heartbeat_at TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_operations", name: "desired_revision", ddl: "ALTER TABLE desktop_pet_installation_operations ADD COLUMN desired_revision INTEGER NOT NULL DEFAULT 0"},
-		{table: "desktop_pet_installation_commit_journals", name: "runtime_id", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN runtime_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_commit_journals", name: "pet_id", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN pet_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_commit_journals", name: "source_release_id", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN source_release_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_commit_journals", name: "stage", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN stage TEXT NOT NULL DEFAULT 'operation_created'"},
-		{table: "desktop_pet_installation_commit_journals", name: "status", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"},
-		{table: "desktop_pet_installation_commit_journals", name: "execution_id", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN execution_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_commit_journals", name: "expected_old_status", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN expected_old_status TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_commit_journals", name: "rollback_path_key", ddl: "ALTER TABLE desktop_pet_installation_commit_journals ADD COLUMN rollback_path_key TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_switch_journals", name: "runtime_id", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN runtime_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_switch_journals", name: "old_binding_revision", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN old_binding_revision INTEGER NOT NULL DEFAULT 0"},
-		{table: "desktop_pet_installation_switch_journals", name: "new_binding_revision", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN new_binding_revision INTEGER NOT NULL DEFAULT 0"},
-		{table: "desktop_pet_installation_switch_journals", name: "old_release_id", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN old_release_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_switch_journals", name: "new_release_id", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN new_release_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_switch_journals", name: "stage", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN stage TEXT NOT NULL DEFAULT 'created'"},
-		{table: "desktop_pet_installation_switch_journals", name: "status", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"},
-		{table: "desktop_pet_installation_switch_journals", name: "execution_id", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN execution_id TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_switch_journals", name: "expected_old_stage", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN expected_old_stage TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_switch_journals", name: "error_code", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN error_code TEXT NOT NULL DEFAULT ''"},
-		{table: "desktop_pet_installation_switch_journals", name: "error_message", ddl: "ALTER TABLE desktop_pet_installation_switch_journals ADD COLUMN error_message TEXT NOT NULL DEFAULT ''"},
-	}
-	for _, column := range columns {
-		if !db.Migrator().HasTable(column.table) || db.Migrator().HasColumn(column.table, column.name) {
-			continue
-		}
-		if err := db.Exec(column.ddl).Error; err != nil {
-			return fmt.Errorf("add desktop pet operation column %s: %w", column.name, err)
-		}
 	}
 	return nil
 }

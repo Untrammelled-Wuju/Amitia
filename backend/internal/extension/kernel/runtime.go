@@ -383,29 +383,11 @@ func (r *Runtime) Install(ctx context.Context, archivePath string) (InstalledExt
 		}
 	}
 
-	if r.container != nil && r.container.DesktopPetPluginBoundary != nil {
-		extID := domain.ExtensionID(pkg.Manifest.Plugin.ID)
-		version := pkg.Manifest.Plugin.Version
-		if err := r.container.DesktopPetPluginBoundary.HandleExtensionInstalled(ctx, extID, version, ""); err != nil {
-			log.Printf("[install] petx boundary error: %v", err)
-		}
-	}
-
 	return item, nil
 }
 
 func (r *Runtime) Update(ctx context.Context, archivePath string) (InstalledExtension, error) {
-	item, err := r.Install(ctx, archivePath)
-	if err != nil {
-		return item, err
-	}
-	if r.container != nil && r.container.DesktopPetPluginBoundary != nil {
-		extID := domain.ExtensionID(item.ID)
-		if err := r.container.DesktopPetPluginBoundary.HandleExtensionUpdated(ctx, extID, "", item.Version, ""); err != nil {
-			log.Printf("[update] petx boundary error: %v", err)
-		}
-	}
-	return item, nil
+	return r.Install(ctx, archivePath)
 }
 
 func installedFromManifest(manifest plugincontract.Manifest, path string, installedAt time.Time) InstalledExtension {

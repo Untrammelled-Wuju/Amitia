@@ -39,11 +39,6 @@ export async function getNativeProviderTransition() {
   return window.amitiaDesktop?.getMeshStatus ? window.amitiaDesktop.getMeshStatus() : null;
 }
 
-// Canonical registry for Desktop Pet state-authority routes. Cloud deployment
-// code must consult this registry rather than open-coding singular/plural path
-// checks in individual feature modules. Both namespaces are local because the
-// API historically uses /desktop-pets for package/installation resources and
-// /desktop-pet for Behavior control.
 export const DEVICE_LOCAL_ROUTE_PREFIXES = [
   "/api/extension-center",
   "/api/extensions/packages",
@@ -51,8 +46,6 @@ export const DEVICE_LOCAL_ROUTE_PREFIXES = [
   "/api/extensions/versions",
   "/api/extensions/kernel/extensions",
   "/api/proactive-sse",
-  "/api/desktop-pets",
-  "/api/desktop-pet",
   "/api/local/workflows",
   "/api/local/workflow-runs",
   "/api/local/workspaces",
@@ -121,8 +114,8 @@ export function centerConsoleSkillPath(path: string): string {
 
 export function isDeviceRoleManagementPath(path: string): boolean {
   const normalized = path.split("?", 1)[0];
-  if (normalized === "/api/characters/generate-card" || normalized.endsWith("/test")) return false;
-  return ["/api/characters", "/api/character-templates", "/api/companion/role-profile", "/api/roles"].some((prefix) => normalized === prefix || normalized.startsWith(prefix+"/"));
+  if (normalized.endsWith("/test")) return false;
+  return ["/api/characters", "/api/roles"].some((prefix) => normalized === prefix || normalized.startsWith(prefix+"/"));
 }
 
 function normalizeHTTPBaseURL(raw: string): string {

@@ -35,10 +35,9 @@ type characterExportRecord struct {
 	Personality         string  `json:"personality"`
 	SpeakingStyle       string  `json:"speakingStyle"`
 	RelationshipStyle   string  `json:"relationshipStyle"`
-	CharacterBase       string  `json:"characterBase"`
-	BoundaryRules       string  `json:"boundaryRules"`
-	PersonalitySliders  string  `json:"personalitySliders"`
-	Description         string  `json:"description"`
+	CharacterBase     string  `json:"characterBase"`
+	BoundaryRules     string  `json:"boundaryRules"`
+	Description       string  `json:"description"`
 	BasePrompt          string  `json:"basePrompt"`
 	GeneratedPrompt     string  `json:"generatedPrompt"`
 	IsDefault           int     `json:"isDefault"`
@@ -49,14 +48,8 @@ type characterExportRecord struct {
 	IsActive            int     `json:"isActive"`
 	SortOrder           int     `json:"sortOrder"`
 	CreatedAt           string  `json:"createdAt"`
-	UpdatedAt           string  `json:"updatedAt"`
-	Gender              string  `json:"gender"`
-	GenderLabel         *string `json:"genderLabel"`
-	Pronoun             string  `json:"pronoun"`
-	SelfReference       string  `json:"selfReference"`
-	UserAddressingStyle *string `json:"userAddressingStyle"`
-	GenderExpression    int     `json:"genderExpression"`
-	LifeIdentity        string  `json:"lifeIdentity"`
+	UpdatedAt       string  `json:"updatedAt"`
+	LifeIdentity    string  `json:"lifeIdentity"`
 	VoiceConfigID       string  `json:"voiceConfigId"`
 	VoiceType           string  `json:"voiceType"`
 	VoiceSpeed          float64 `json:"voiceSpeed"`
@@ -67,7 +60,6 @@ type characterExportRecord struct {
 	Emotion             string  `json:"emotion"`
 	EmotionScale        int     `json:"emotionScale"`
 	SilenceDuration     int     `json:"silenceDuration"`
-	CardDataJSON        string  `json:"cardData"`
 	Revision            int64   `json:"revision"`
 }
 
@@ -253,10 +245,9 @@ func (c *CharacterContributor) RestoreCharacters(ctx context.Context, in BackupR
 				"personality":           rec.Personality,
 				"speaking_style":        rec.SpeakingStyle,
 				"relationship_style":    rec.RelationshipStyle,
-				"character_base":        rec.CharacterBase,
-				"boundary_rules":        rec.BoundaryRules,
-				"personality_sliders":   rec.PersonalitySliders,
-				"description":           rec.Description,
+				"character_base":     rec.CharacterBase,
+				"boundary_rules":     rec.BoundaryRules,
+				"description":        rec.Description,
 				"base_prompt":           rec.BasePrompt,
 				"generated_prompt":      rec.GeneratedPrompt,
 				"is_default":            rec.IsDefault,
@@ -268,14 +259,8 @@ func (c *CharacterContributor) RestoreCharacters(ctx context.Context, in BackupR
 				"sort_order":            rec.SortOrder,
 				"created_at":            rec.CreatedAt,
 				"updated_at":            rec.UpdatedAt,
-				"deleted_at":            nil,
-				"gender":                rec.Gender,
-				"gender_label":          rec.GenderLabel,
-				"pronoun":               rec.Pronoun,
-				"self_reference":        rec.SelfReference,
-				"user_addressing_style": rec.UserAddressingStyle,
-				"gender_expression":     rec.GenderExpression,
-				"life_identity":         rec.LifeIdentity,
+				"deleted_at":    nil,
+				"life_identity": rec.LifeIdentity,
 				"voice_config_id":       "",
 				"voice_type":            rec.VoiceType,
 				"voice_speed":           rec.VoiceSpeed,
@@ -286,7 +271,6 @@ func (c *CharacterContributor) RestoreCharacters(ctx context.Context, in BackupR
 				"emotion":               rec.Emotion,
 				"emotion_scale":         rec.EmotionScale,
 				"silence_duration":      rec.SilenceDuration,
-				"card_data_json":        rec.CardDataJSON,
 				"revision":              rec.Revision,
 			}
 

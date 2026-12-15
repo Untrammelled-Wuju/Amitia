@@ -8,7 +8,7 @@ vi.mock("../composables/useDeviceOwnedConversation", () => ({ useDeviceOwnedConv
 vi.mock("../composables/useConversationWorkspace", () => ({ useConversationWorkspace: () => ({ currentWorkspace: mocks.workspace, getWorkspaceRequestFields: () => ({}) }) }));
 vi.mock("../composables/useApi", () => ({ useApi: () => ({ post: mocks.post, del: vi.fn() }) }));
 vi.mock("element-plus", () => ({ ElMessage: { warning: mocks.warning, error: vi.fn(), success: vi.fn() }, ElMessageBox: { confirm: vi.fn() } }));
-vi.mock("../runtime/desktop-pet-chat-state", () => ({ notifyDesktopPetChatState: vi.fn() }));
+vi.mock("../runtime/conversation-runtime-events", () => ({ emitConversationRuntimeEvent: vi.fn() }));
 
 describe("项目中首次对话的保存确认", () => {
   let scope: any;

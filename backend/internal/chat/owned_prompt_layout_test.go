@@ -13,7 +13,6 @@ import (
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/interaction"
-	"github.com/u-ai/backend/internal/temporal"
 )
 
 func TestOwnedPromptStablePrefixAndLateRuntime(t *testing.T) {
@@ -153,17 +152,23 @@ func TestOwnedPromptDropsEmptyHistoricalMessages(t *testing.T) {
 	}
 }
 
-func TestOwnedPromptIncludesOwnerReunionPolicy(t *testing.T) {
+func TestOwnedPromptIncludesExtensionPromptSections(t *testing.T) {
 	ctx, inference, runtime := cachePromptFixture(t, "same-role", 0)
-	runtime.Context.Temporal.Status = interaction.LoadStatusReady
-	runtime.Context.Temporal.Value.RelationshipTime = &temporal.RelationshipTimeContext{Reunion: &temporal.ReunionContext{Kind: temporal.ReunionKindGlobalReturn, Level: temporal.ReunionLevelLong, ShouldExpress: true}, RelationshipGapSeconds: 864000, GlobalGapSeconds: 864000, Policy: &temporal.RelationshipTimePolicy{MentionMode: temporal.ReunionMentionWarm, MaxMentionSentences: 1}}
+	runtime.Context.PromptExtensions = interaction.FieldReady(interaction.PromptExtensionSet{
+		Count: 1,
+		Sections: []interaction.PromptExtensionSection{{
+			ID:      "relationship-time",
+			Content: "当前可自然表达久别重逢感。",
+			Source:  "com.amitia/relationship-time",
+		}},
+	}, "extension", "v1")
 	messages, err := ownedPromptContext(ctx, inference)
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(messages)
-	if !strings.Contains(string(raw), "关系时间上下文") || !strings.Contains(string(raw), "用户整体回归") {
-		t.Fatalf("reunion omitted: %s", raw)
+	if !strings.Contains(string(raw), "当前可自然表达久别重逢感") {
+		t.Fatalf("extension prompt section omitted: %s", raw)
 	}
 }
 

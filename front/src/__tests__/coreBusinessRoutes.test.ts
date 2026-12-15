@@ -5,11 +5,6 @@ import { shadowsProtectedRoute } from "@/ui-runtime/providerRoutes";
 const coreRoutes = [
   "/channel-center",
   "/storage",
-  "/creative-workshop",
-  "/creative-workshop/character-cards",
-  "/creative-workshop/pet/installations",
-  "/game-center",
-  "/game-center/plugin",
   "/runtime-debug",
   "/decision-viz",
   "/long-running",

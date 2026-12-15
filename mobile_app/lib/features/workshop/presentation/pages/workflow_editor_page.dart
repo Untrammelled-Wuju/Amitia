@@ -5900,7 +5900,7 @@ class _WorkflowEditorPageState extends ConsumerState<WorkflowEditorPage> {
           ),
         ),
         showBackButton: true,
-        fallbackRoute: AppRoutes.workshopWorkflows,
+        fallbackRoute: AppRoutes.extensionsWorkflows,
         actions: [
           if (_aiWorking)
             const Padding(

@@ -168,7 +168,7 @@ const groupDescriptions: Record<string, string> = {
   memory: "知识库、记忆总览、图谱和时间线。",
   tasks: "定时消息和角色主动任务。",
   continuity: "长期目标、承诺和进展。",
-  workshop: "游戏模式、角色卡和桌宠。",
+  workshop: "游戏模式与角色卡。",
   extensions: "扩展包、工作流、MCP 与服务。",
   channels: "渠道插件和宿主消息。",
 };

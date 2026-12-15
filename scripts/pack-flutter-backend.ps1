@@ -96,7 +96,6 @@ $excludes = @(
     "--exclude=$folderName/backend/storage"
     "--exclude=$folderName/backend/runtime/tasks"
     "--exclude=$folderName/backend/testdata/extensions"
-    "--exclude=$folderName/backend/pkg/gameplugin/sdk/game-plugin/dist"
     "--exclude=$folderName/backend/*.db"
     "--exclude=$folderName/backend/*.db-shm"
     "--exclude=$folderName/backend/*.db-wal"

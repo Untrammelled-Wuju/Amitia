@@ -176,10 +176,7 @@ export interface ExtensionSectionEntry {
   registryProviderId: string;
 }
 
-export function collectExtensionSectionEntries(
-  store: ExtensionUIStore,
-  section: string,
-): ExtensionSectionEntry[] {
+function collectAllExtensionSectionEntries(store: ExtensionUIStore): ExtensionSectionEntry[] {
   const effectiveRoutes = collectEffectiveProviderRoutes(store);
   const result: ExtensionSectionEntry[] = [];
   const seen = new Set<string>();
@@ -193,7 +190,7 @@ export function collectExtensionSectionEntries(
       const rowSection = String(row.section ?? "").trim();
       const route = String(row.route ?? "").trim();
       const label = String(row.label ?? "").trim();
-      if (!id || rowSection !== section || !route || !label || seen.has(route)) continue;
+      if (!id || !rowSection || !route || !label || seen.has(route)) continue;
       const effective = effectiveRoutes.find(
         (item) => item.registryProviderId === provider.providerId && item.path === route,
       );
@@ -212,6 +209,25 @@ export function collectExtensionSectionEntries(
     }
   }
   return result.sort((left, right) => left.order - right.order || left.label.localeCompare(right.label));
+}
+
+export function collectExtensionSectionEntries(
+  store: ExtensionUIStore,
+  section: string,
+): ExtensionSectionEntry[] {
+  return collectAllExtensionSectionEntries(store).filter((item) => item.section === section);
+}
+
+export function resolveExtensionSectionForRoute(
+  store: ExtensionUIStore,
+  target: string,
+): string | null {
+  const path = String(target || "").split(/[?#]/)[0]?.trim() || "";
+  if (!path) return null;
+  const matched = collectAllExtensionSectionEntries(store).find(
+    (item) => path === item.route || path.startsWith(`${item.route}/`),
+  );
+  return matched ? matched.section : null;
 }
 
 export function effectiveProviderRouteKeys(store: ExtensionUIStore): Set<string> {

@@ -44,7 +44,8 @@ func assembleOwnedPrompt(ctx context.Context, inference business.Inference, know
 	if role.CharacterID != inference.Scope.RoleID {
 		return nil, nil, coordination.ErrRoleRequired
 	}
-	parts := buildRoleSystemParts(&role, nil)
+	runtime, hasRuntime := interaction.RuntimeFromContext(ctx)
+	parts := buildRoleSystemParts(&role, runtime)
 	stableExpression, dynamic := ownedExpressionPrompt(ctx, inference, &role)
 	parts = append(parts, stableExpression...)
 	if inference.Group != nil {
@@ -67,7 +68,7 @@ func assembleOwnedPrompt(ctx context.Context, inference business.Inference, know
 	if summaries := ownedSummaryContext(inference); len(summaries) > 0 {
 		contextData["summary"] = summaries
 	}
-	if runtime, ok := interaction.RuntimeFromContext(ctx); ok {
+	if hasRuntime {
 		decisionPrompt, err := ownedRuntimeDecisionPrompt(runtime)
 		if err != nil {
 			return nil, nil, err
@@ -76,9 +77,6 @@ func assembleOwnedPrompt(ctx context.Context, inference business.Inference, know
 		contextData["runtimeContext"] = ownedRuntimeContextData(runtime)
 		if runtime.Context.Temporal.Status == interaction.LoadStatusReady {
 			contextData["temporalContext"] = temporal.RenderSnapshot(runtime.Context.Temporal.Value)
-			if value := runtime.Context.Temporal.Value.RelationshipTime; value != nil && value.Policy != nil {
-				contextData["relationshipTimeContext"] = temporal.RenderRelationshipTime(*value, *value.Policy)
-			}
 		}
 		if runtime.Context.Continuity.Status == interaction.LoadStatusReady {
 			contextData["continuityContext"] = continuity.RenderContext(runtime.Context.Continuity.Value)
@@ -97,9 +95,6 @@ func assembleOwnedPrompt(ctx context.Context, inference business.Inference, know
 		}
 		contextData["proactiveContext"] = map[string]string{"time": ingress.ProactiveTimeContext, "recent": ingress.ProactiveRecentContext, "relationship": ingress.ProactiveRelationship, "emotion": ingress.ProactiveEmotion, "memory": ingress.ProactiveMemory}
 	}
-	if matches := ownedWorldbookMatches(inference.Scope, inference.Snapshot.Resources, inference.Message); len(matches) > 0 {
-		contextData["worldbookRules"] = matches
-	}
 	proactiveRun := inference.Ingress != nil && strings.TrimSpace(inference.Ingress.ProactiveTaskInstruction) != ""
 	preventSensitiveProactive := true
 	if runtime, ok := interaction.RuntimeFromContext(ctx); ok {
@@ -110,7 +105,7 @@ func assembleOwnedPrompt(ctx context.Context, inference business.Inference, know
 		if proactiveRun && preventSensitiveProactive && !memoryAllowsProactiveMention(row.Body) {
 			continue
 		}
-		if row.Kind != "message" && row.Kind != "checkpoint" && row.Kind != "conversation" && row.Kind != "vector" && row.Kind != "worldbook" && row.Kind != "group-round" && row.Kind != "group-delivery" && row.Kind != "group-invitation" {
+		if row.Kind != "message" && row.Kind != "checkpoint" && row.Kind != "conversation" && row.Kind != "vector" && row.Kind != "group-round" && row.Kind != "group-delivery" && row.Kind != "group-invitation" {
 			owned = append(owned, row)
 		}
 	}

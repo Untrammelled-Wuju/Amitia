@@ -31,6 +31,13 @@ test("registers the shared container route through generic UI providers", () => 
   assert.equal(route.path, "/dsh-compatible-host");
   assert.equal(route.providerId, "dsh-compatible-page-provider");
   assert.equal(routeProvider.spec.metadata.navigationItems[0].route, route.path);
+  assert.deepEqual(routeProvider.spec.metadata.sectionEntries[0], {
+    id: "dsh-compatible-host",
+    section: "extensions",
+    route: "/dsh-compatible-host",
+    label: "DSH 插件管理",
+    order: 100,
+  });
 });
 
 test("derives the command action for every mobile DSH slot contribution", () => {

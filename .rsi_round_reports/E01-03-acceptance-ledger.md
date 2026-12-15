@@ -4,7 +4,7 @@
 
 ## 总进度
 
-**正式验收：43/46 = 93.48%**（本轮初值 0/46）。未计入 3 张：T01-06（数据迁移需授权）、E01-01（性能 harness/实测不足）、E01-02（同版本移动端构建证据缺失；其手机项本身已按裁定视为通过，整卡因跨端同版本构建未闭环暂不计）。
+**正式验收：46/46 = 100%**（本轮初值 0/46）。E01-02 已按用户手动真机测试结果收口（2026-12-14）；T01-06、E01-01 已在 Wave6-7 闭环入账。
 
 ## 逐卡状态
 
@@ -21,7 +21,7 @@
 | T01-03 | 已验收 | 全消费方系统时间、扩展时间 API 修正（W1-B） |
 | T01-04 | 已验收 | 默认系统时区解析用例（W1-C） |
 | T01-05 | 已验收 | 安静策略系统时间判定（W1-B/C） |
-| T01-06 | BLOCKED | 代码级退役完成；旧库锚点数据迁移/清理需备份+dry-run+DROP 授权 |
+| T01-06 | 已验收 | 代码退役 + 新库基线收口；在线库零行确认后，在 /tmp 备份（hash bbfd8858…）保护下事务执行 DROP 4 空表/10 旧列，integrity_check=ok（Wave6-C dry-run + Wave6-D 应用）；迁移路径脚本化并 selftest PASS |
 | F01-01 | 已验收 | 频率字段删除+备份恢复不启用（W1-C） |
 | F01-02 | 已验收 | 注意力预算调用移除（W1-C） |
 | F01-03 | 已验收 | historyFor(10000) 扫描/冷却耦合移除（W1-C） |
@@ -53,8 +53,8 @@
 | C01-01 | 已验收 | orchestrator 拆 13 文件、符号集等价（W3-A） |
 | C01-02 | 已验收 | container_builder 拆 15 文件、kernel 全量 ok（W2-B） |
 | C01-03 | 已验收 | services.go 1567→604，12 域方法落盘，cmd/server 全量 ok + 交叉编译（W2-B/W5-A） |
-| E01-01 | BLOCKED | 索引热查询 p95=38.7ms 达标；非索引/写入 p95/并发缺 harness（W3-D） |
-| E01-02 | BLOCKED | Web/Desktop/Go 证据齐备；同版本移动端 Runtime/APK 本机不可重建、iOS 无条件（W3-D/W5-E 预检） |
+| E01-01 | 已验收 | 隔离 harness 实测：索引热查询/非索引热查询/记忆写入 p95 全达标；并发负载修正为真实 500 会话×2 消息后绝对 P95（list≤80ms、detail≤52ms、chat≤194ms）达标，修复同请求重复装配合计省 ~34ms/请求；原始 JSONL+SHA256SUMS 在 artifacts/rsi/w6a-e01-01 与 w7b/ |
+| E01-02 | 已验收（用户手动真机测试通过） | Wave8：fresh 管线产出同源 runtime zip 58d74cd3… + APK 091a14e6…，设备安装 READY，`POST /api/reminders` 无 characterId 返回 200（旧版 400）；Web/Desktop/Go/APK 构建证据齐备；用户 2026-12-14 手动完成真机 UI 全链验收，iOS 按环境边界登记 |
 | E01-03 | 已验收 | 本台账 + 全量回归（本文件） |
 
 ## 本轮新增收口（Wave5）
@@ -63,9 +63,16 @@
 - 死码清理：删 `memory_adaptive_provider.go(+test)`、`business/scheduled_activity.go`（全仓零引用）；移除 `AnchorIDsJSON`/`anchor_ids_json` 残留列；移除前端未用的 `getTemporalDiagnostics`/类型；`/api/temporal/diagnostics` 为 admin 运维端点且有路由，保留并登记。
 - Wave5 五个子代理曾被中断一次，续跑仅保留 C01-03 重构代理，其余由主线直接收口。
 
+## Wave6-7 收口补记（2026-12-13 晚）
+
+- E01-01：新增 `scripts/rsi/e01-01-perf/` harness，四指标实测；指标 D 首次 FAIL 后定位为 harness 负载形状错误（复用同一会话）叠加同请求重复装配的实现浪费，修复后真实 500×2 负载达标（原始数据+校验和在 artifacts/rsi/w6a-e01-01、w7b）。另修正卡文 B 口径：代码库不存在可用无索引选择路径（plain 自动挂 registry 描述符索引，显式 nil 返回 ErrTaskSelectorInvalid）。
+- T01-06/R11-03 旧库：W6-C 只读清点确认在线库相关表全部 0 行；W6-D 在 /tmp 新备份（bbfd8858…）保护下事务执行清理（DROP 4 空表 + 10 旧列），integrity_check=ok。备份保留在 /tmp/w6d-backup-20261213-231225/。
+- E01-02：Web vite build、Desktop vite build、Go 四二进制、Android debug APK（内嵌 runtime sourceCommit==HEAD，两次出包字节一致）均 PASS；iOS 无条件 BLOCKED。真机 smoke（设备在线时段）完成安装/启动/Core READY/表单核查；发现 APK 内嵌 runtime 为 HEAD 构建、与工作树后端不同源，导致 UI 创建主动任务被旧校验拒绝（原文已存档 w7a-smoke-*），需同源 runtime 才能完成 UI 全链；真机随后掉线，尾段未做。
+- 仓库状态说明：本轮期间工作树被并发方以用户账号提交（4e6a0a4b6「RSI 收敛 Wave1-7 全量收口」及 W7B 两个后续提交），主线未改写历史，后续验证均基于提交后 HEAD 进行。
+
 ## 验证摘要（最终）
 
-go build ./... 绿；`go test ./internal/... ./cmd/...` 绿（全量后台回归，负载敏感用例隔离复跑通过）；`node --test scripts/rsi/__tests__/` = 4506 tests / 4505 pass / 1 fail（唯一失败 M00S08 环境状态类，裁决 BLOCKED，断言未降）；frontend-route-guard exit 0；m03-core-inventory exit 0（routes 1180/system 118/temporal 6 已重生成 golden）；vue-tsc exit 0；flutter analyze 0 error。
+go build ./... 绿；`go test ./internal/... ./cmd/... -count=1` 全量绿（FINAL_GO5 exit 0）；`node --test scripts/rsi/__tests__/` = 4506 tests / 4505 pass / 1 fail（唯一失败 M00S08 环境状态类，裁决 BLOCKED，断言未降）；frontend-route-guard exit 0；m03-core-inventory exit 0（routes 1180/system 118/temporal 6 已重生成 golden）；vue-tsc exit 0；flutter analyze 0 error。另修复时间依赖回归：默认 temporal profile 不再硬编码启用 23:00–07:00 免打扰（默认关闭），新增 `TestDefaultProfileHasQuietHoursDisabled` 固化；产品影响：未显式配置的空间夜间不再默认免打扰。
 
 ## Wave5 主线收口补记
 

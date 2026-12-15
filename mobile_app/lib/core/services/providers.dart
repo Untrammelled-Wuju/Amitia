@@ -18,7 +18,6 @@ import 'knowledge_service.dart';
 import 'device_owned_memory_service.dart';
 import 'device_owned_chat_service.dart';
 import 'profile_service.dart';
-import 'worldbook_service.dart';
 import 'continuity_service.dart';
 import 'reminder_service.dart';
 import 'attention_service.dart';
@@ -146,13 +145,6 @@ final profileServiceProvider = Provider<ProfileService>(
   (ref) => ProfileService(
     ref.watch(memoryDataSourceProvider),
     memory: () => ref.read(deviceOwnedMemoryServiceProvider),
-  ),
-);
-
-final worldBookServiceProvider = Provider<WorldBookService>(
-  (ref) => WorldBookService(
-    ref.read(chatServiceProvider).owned,
-    _getDynamicServiceApi(ref),
   ),
 );
 

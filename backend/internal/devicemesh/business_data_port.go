@@ -298,7 +298,6 @@ func (rt *Runtime) Snapshot(ctx context.Context, scope coordination.ExecutionSco
 		coreQuery.RequestID = ""
 		coreQuery.ListConversations = false
 		coreQuery.Role = &role
-		coreQuery.SkipRelationshipTime = true
 		coreSnapshot, coreErr := rt.CoreDataPort.Snapshot(ctx, coreScope, coreQuery)
 		if coreErr != nil {
 			return snapshot, fmt.Errorf("读取中心记忆快照失败: %w", coreErr)

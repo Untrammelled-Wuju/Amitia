@@ -106,7 +106,8 @@ import type { UIProviderDefinition } from "@/ui-runtime/types";
 import { useAppStore } from "@/stores/app";
 import { useExtensionUIStore } from "@/stores/extensionUI";
 import { isDesktopShell } from "../runtime/runtime-capabilities";
-import { resolveAppSection } from "@/navigation/appSections";
+import { resolveAppSection, type AppSectionId } from "@/navigation/appSections";
+import { resolveExtensionSectionForRoute } from "@/ui-runtime/providerRoutes";
 import {
   WORKSPACE_SIDEBAR_DEFAULT_WIDTH,
   WORKSPACE_SIDEBAR_MIN_WIDTH,
@@ -186,7 +187,10 @@ const isSettingsPage = computed(() => {
   const path = router.currentRoute.value.path;
   return path === "/settings" || path.startsWith("/settings/");
 });
-const appSectionId = computed(() => resolveAppSection(router.currentRoute.value.path));
+const appSectionId = computed<AppSectionId | null>(() => {
+  const path = router.currentRoute.value.path;
+  return resolveAppSection(path) ?? (resolveExtensionSectionForRoute(extensionUIStore, path) as AppSectionId | null);
+});
 const sectionSidebarId = computed(() => {
   const id = appSectionId.value;
   if (!id || id === "home" || id === "channels" || id === "account" || id === "settings") return null;
@@ -211,7 +215,6 @@ const isContentFullHeight = computed(() => {
     path === "/character" ||
     path.startsWith("/character/") ||
     path.startsWith("/characters/") ||
-    path === "/creative-workshop/character-cards" ||
     path.startsWith("/extensions/workflows/") ||
     isFullHeightRoute.value;
 });

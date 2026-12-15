@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "approvedBy": "artifacts/rsi/m01-s06-frontend-route-approval-psyche-20261213.json",
-  "approvedAt": "2026-12-13T07:18:35.575Z",
-  "digest": "2006330c0f557476209a645acb4306a55a5218ecf23dbba7bc9626d4be590ec9",
-  "routeCount": 98,
+  "approvedAt": "2026-12-14T07:44:59.772Z",
+  "digest": "fa141639d3012c5c0eec5dac2267e65f54b3cb070ae4454d35c4953cd2567e8c",
+  "routeCount": 95,
   "routes": [
     {
       "path": "/:pathMatch(.*)*",
@@ -54,7 +54,7 @@
       "requiresAuth": true
     },
     {
-      "path": "/character/:id/:tab(life-rules|voice)",
+      "path": "/character/:id/:tab(basic|voice)",
       "name": "characterTab",
       "component": "@/views/character/CharacterView.vue",
       "redirect": null,
@@ -134,30 +134,6 @@
       "requiresAuth": true
     },
     {
-      "path": "/creative-workshop/character-cards",
-      "name": "characterCardWorkshop",
-      "component": "@/views/character-config/CharacterConfigView.vue",
-      "redirect": null,
-      "runtimeCapability": null,
-      "requiresAuth": true
-    },
-    {
-      "path": "/creative-workshop/pet/installations",
-      "name": "petInstallations",
-      "component": "@/views/creative-workshop/PetInstallationsView.vue",
-      "redirect": null,
-      "runtimeCapability": null,
-      "requiresAuth": true
-    },
-    {
-      "path": "/creative-workshop",
-      "name": "creativeWorkshop",
-      "component": "@/views/SectionLandingView.vue",
-      "redirect": null,
-      "runtimeCapability": null,
-      "requiresAuth": true
-    },
-    {
       "path": "/decision-viz",
       "name": "decisionViz",
       "component": "@/views/decision-viz/DecisionVizView.vue",
@@ -195,22 +171,6 @@
       "component": "@/views/SectionLandingView.vue",
       "redirect": null,
       "runtimeCapability": null,
-      "requiresAuth": true
-    },
-    {
-      "path": "/game-center/plugin",
-      "name": "gamePlugin",
-      "component": "@/views/game-center/GamePluginView.vue",
-      "redirect": null,
-      "runtimeCapability": "gameMode",
-      "requiresAuth": true
-    },
-    {
-      "path": "/game-center",
-      "name": "gameCenter",
-      "component": "@/views/game-center/GameCenterView.vue",
-      "redirect": null,
-      "runtimeCapability": "gameMode",
       "requiresAuth": true
     },
     {
@@ -410,14 +370,6 @@
       "name": null,
       "component": null,
       "redirect": "/memory-timeline",
-      "runtimeCapability": null,
-      "requiresAuth": false
-    },
-    {
-      "path": "/memory/world-book",
-      "name": null,
-      "component": null,
-      "redirect": "/world-book",
       "runtimeCapability": null,
       "requiresAuth": false
     },
@@ -766,25 +718,9 @@
       "requiresAuth": false
     },
     {
-      "path": "/workshop",
-      "name": null,
-      "component": null,
-      "redirect": "/creative-workshop",
-      "runtimeCapability": null,
-      "requiresAuth": false
-    },
-    {
       "path": "/workspaces",
       "name": "workspaces",
       "component": "@/views/workspace/WorkspaceBrowserView.vue",
-      "redirect": null,
-      "runtimeCapability": null,
-      "requiresAuth": true
-    },
-    {
-      "path": "/world-book",
-      "name": "worldBook",
-      "component": "@/views/world-book/WorldBookView.vue",
       "redirect": null,
       "runtimeCapability": null,
       "requiresAuth": true

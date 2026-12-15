@@ -11,19 +11,19 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/scope"
 )
 
-func TestUIActionExecutorResolvesNamespacedGameHostTool(t *testing.T) {
+func TestUIActionExecutorResolvesNamespacedExtensionTool(t *testing.T) {
 	ctx := context.Background()
 	registry := capability.NewToolRegistry()
 	if err := registry.Register(ctx, capability.ToolDefinition{
-		ID:          "com.amitiax/minecraft/ui-connect",
-		ExtensionID: "com.amitiax/minecraft",
-		Name:        "Minecraft UI Connect",
+		ID:          "com.example/assistant/ui-connect",
+		ExtensionID: "com.example/assistant",
+		Name:        "Assistant UI Connect",
 		Enabled:     true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	executor := &UIActionExecutor{toolRegistry: registry}
-	if got := executor.resolveToolID(ctx, "com.amitiax/minecraft", "ui-connect"); got != "com.amitiax/minecraft/ui-connect" {
+	if got := executor.resolveToolID(ctx, "com.example/assistant", "ui-connect"); got != "com.example/assistant/ui-connect" {
 		t.Fatalf("resolved tool id = %q", got)
 	}
 }

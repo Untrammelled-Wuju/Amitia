@@ -23,6 +23,9 @@ type InteractionScope struct {
 	SessionID      string `json:"sessionId,omitempty"`
 	Source         string `json:"source,omitempty"`
 	RequestID      string `json:"requestId,omitempty"`
+	TurnID         string `json:"turnId,omitempty"`
+	Message        string `json:"-"`
+	IsInternal     bool   `json:"isInternal,omitempty"`
 }
 
 type interactionScopeContextKey struct{}

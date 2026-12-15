@@ -41,7 +41,6 @@ excludes = [
     '--exclude=' + folder_name + '/mobile_app/ios/Flutter/ephemeral',
     '--exclude=' + folder_name + '/mobile_app/linux/flutter/ephemeral',
     '--exclude=' + folder_name + '/mobile_app/macos/Flutter/ephemeral',
-    '--exclude=backend/pkg/gameplugin/sdk/game-plugin/dist',
     '--exclude=*.db',
     '--exclude=*.db-shm',
     '--exclude=*.db-wal',
@@ -134,8 +133,6 @@ if os.path.exists(temp_output):
     if verify.returncode == 0:
         lines = verify.stdout.strip().split('\n')
         print(f'Verified: {len(lines)} entries')
-        gc = [l for l in lines if 'game_center_api' in l]
-        print(f'game_center_api.dart: {len(gc) > 0}')
     else:
         print(f'Verify error: {verify.stderr}')
 else:

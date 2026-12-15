@@ -1,0 +1,901 @@
+{
+  "schemaVersion": "schema-ui/1",
+  "type": "document",
+  "title": "世界书",
+  "lifecycle": {
+    "onMount": [
+      {
+        "action_id": "command",
+        "target": "tool",
+        "input": {
+          "action": "load",
+          "contextCharacterId": "$context.characterId"
+        }
+      }
+    ]
+  },
+  "actions": [
+    {
+      "actionId": "command",
+      "target": "tool"
+    }
+  ],
+  "dataSources": [],
+  "children": [
+    {
+      "id": "wb-desktop-page",
+      "type": "page",
+      "children": [
+        {
+          "id": "wb-desktop-tabs",
+          "type": "tabs",
+          "props": {
+            "variant": "card"
+          },
+          "children": [
+            {
+              "id": "wb-desktop-tab-rules",
+              "type": "tab_item",
+              "props": {
+                "label": "规则管理",
+                "name": "rules"
+              },
+              "children": [
+                {
+                  "id": "wb-desktop-overview",
+                  "type": "key_value",
+                  "props": {
+                    "title": "世界书概览",
+                    "columns": 4
+                  },
+                  "bindings": [
+                    {
+                      "path": "items",
+                      "source": "form_state",
+                      "sourcePath": "stats"
+                    }
+                  ]
+                },
+                {
+                  "id": "wb-desktop-toolbar-card",
+                  "type": "card",
+                  "props": {
+                    "title": "筛选与操作"
+                  },
+                  "children": [
+                    {
+                      "id": "wb-desktop-filter-grid",
+                      "type": "grid",
+                      "props": {
+                        "columns": 3
+                      },
+                      "children": [
+                        {
+                          "id": "wb-desktop-filter-char",
+                          "type": "field",
+                          "props": {
+                            "label": "作用域 / 指定角色"
+                          },
+                          "children": [
+                            {
+                              "id": "wb-desktop-filter-char-select",
+                              "type": "select",
+                              "props": {
+                                "placeholder": "选择作用域或角色",
+                                "filterable": true,
+                                "options": []
+                              },
+                              "bindings": [
+                                {
+                                  "path": "filter.characterId",
+                                  "source": "form_state",
+                                  "default": "__all__"
+                                },
+                                {
+                                  "path": "options",
+                                  "source": "form_state",
+                                  "sourcePath": "filterCharacterOptions"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-filter-type",
+                          "type": "field",
+                          "props": {
+                            "label": "匹配方式"
+                          },
+                          "children": [
+                            {
+                              "id": "wb-desktop-filter-type-select",
+                              "type": "select",
+                              "props": {
+                                "options": [
+                                  { "label": "全部模式", "value": "all" },
+                                  { "label": "关键词包含", "value": "keyword" },
+                                  { "label": "精确全匹配", "value": "exact" },
+                                  { "label": "正则表达式", "value": "regex" }
+                                ]
+                              },
+                              "bindings": [
+                                {
+                                  "path": "filter.matchType",
+                                  "source": "form_state",
+                                  "default": "all"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-filter-keyword",
+                          "type": "field",
+                          "props": {
+                            "label": "关键词搜索",
+                            "placeholder": "按名称、触发词或内容搜索",
+                            "clearable": true
+                          },
+                          "bindings": [
+                            {
+                              "path": "filter.keyword",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-filter-global-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "按角色查看时同时包含全局世界书",
+                        "inactiveText": "仅看该角色专属规则"
+                      },
+                      "bindings": [
+                        {
+                          "path": "filter.includeGlobalInCharacterView",
+                          "source": "form_state",
+                          "default": true
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-toolbar-buttons",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "wb-desktop-apply-filter-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "应用筛选",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "filter",
+                                "contextCharacterId": "$context.characterId",
+                                "filter": "$form_state.filter",
+                                "editor": "$form_state.editor",
+                                "test": "$form_state.test",
+                                "importExport": "$form_state.importExport",
+                                "ui": "$form_state.ui"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-create-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "新建世界书规则",
+                            "type": "primary"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "openCreate",
+                                "contextCharacterId": "$context.characterId",
+                                "filter": "$form_state.filter",
+                                "test": "$form_state.test",
+                                "importExport": "$form_state.importExport"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "wb-desktop-editor-section",
+                  "type": "section",
+                  "visibleWhen": [
+                    {
+                      "field": "ui.activePanel",
+                      "operator": "eq",
+                      "value": "editor"
+                    }
+                  ],
+                  "props": {
+                    "title": "编辑世界书规则"
+                  },
+                  "children": [
+                    {
+                      "id": "wb-desktop-editor-grid",
+                      "type": "grid",
+                      "props": {
+                        "columns": 2
+                      },
+                      "children": [
+                        {
+                          "id": "wb-desktop-editor-title",
+                          "type": "field",
+                          "props": {
+                            "label": "规则名称（可选）",
+                            "placeholder": "如：星辰学院背景",
+                            "clearable": true
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.title",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-scope",
+                          "type": "field",
+                          "props": {
+                            "label": "作用域"
+                          },
+                          "children": [
+                            {
+                              "id": "wb-desktop-editor-scope-select",
+                              "type": "select",
+                              "props": {
+                                "options": [
+                                  { "label": "全局生效", "value": "global" },
+                                  { "label": "指定角色生效", "value": "character" }
+                                ]
+                              },
+                              "bindings": [
+                                {
+                                  "path": "editor.scope",
+                                  "source": "form_state",
+                                  "default": "global"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-characters",
+                          "type": "field",
+                          "visibleWhen": [
+                            {
+                              "field": "editor.scope",
+                              "operator": "eq",
+                              "value": "character"
+                            }
+                          ],
+                          "props": {
+                            "label": "绑定角色（可多选）"
+                          },
+                          "children": [
+                            {
+                              "id": "wb-desktop-editor-characters-select",
+                              "type": "select",
+                              "props": {
+                                "placeholder": "选择一个或多个目标角色",
+                                "multiple": true,
+                                "filterable": true,
+                                "options": []
+                              },
+                              "bindings": [
+                                {
+                                  "path": "editor.characterIds",
+                                  "source": "form_state",
+                                  "default": []
+                                },
+                                {
+                                  "path": "options",
+                                  "source": "form_state",
+                                  "sourcePath": "assignCharacterOptions"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-match-type",
+                          "type": "field",
+                          "props": {
+                            "label": "触发方式"
+                          },
+                          "children": [
+                            {
+                              "id": "wb-desktop-editor-match-type-select",
+                              "type": "select",
+                              "props": {
+                                "options": [
+                                  { "label": "关键词包含", "value": "keyword" },
+                                  { "label": "精确全匹配", "value": "exact" },
+                                  { "label": "正则表达式", "value": "regex" }
+                                ]
+                              },
+                              "bindings": [
+                                {
+                                  "path": "editor.matchType",
+                                  "source": "form_state",
+                                  "default": "keyword"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-match-scope",
+                          "type": "field",
+                          "props": {
+                            "label": "扫描范围"
+                          },
+                          "children": [
+                            {
+                              "id": "wb-desktop-editor-match-scope-select",
+                              "type": "select",
+                              "props": {
+                                "options": [
+                                  { "label": "上下文全文", "value": "full_context" },
+                                  { "label": "仅用户消息", "value": "user_message" },
+                                  { "label": "仅助手回复", "value": "assistant_reply" }
+                                ]
+                              },
+                              "bindings": [
+                                {
+                                  "path": "editor.matchScope",
+                                  "source": "form_state",
+                                  "default": "full_context"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-pattern",
+                          "type": "field",
+                          "props": {
+                            "label": "主触发词 / 正则表达式",
+                            "placeholder": "如：晨星、暗夜酒馆",
+                            "clearable": true
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.matchPattern",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-secondary",
+                          "type": "field",
+                          "props": {
+                            "label": "辅助关键词（逗号分隔，开启选择性匹配时生效）",
+                            "placeholder": "如：约定, 地图",
+                            "clearable": true
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.secondaryKeysText",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-priority",
+                          "type": "slider",
+                          "props": {
+                            "label": "注入优先级（0-10）",
+                            "min": 0,
+                            "max": 10,
+                            "step": 1,
+                            "showInput": true
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.priority",
+                              "source": "form_state",
+                              "default": 5
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-editor-switches",
+                      "type": "grid",
+                      "props": {
+                        "columns": 4
+                      },
+                      "children": [
+                        {
+                          "id": "wb-desktop-editor-enabled",
+                          "type": "switch",
+                          "props": {
+                            "activeText": "启用规则"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.enabled",
+                              "source": "form_state",
+                              "default": true
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-constant",
+                          "type": "switch",
+                          "props": {
+                            "activeText": "常驻注入（免关键词触发）"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.constant",
+                              "source": "form_state",
+                              "default": false
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-selective",
+                          "type": "switch",
+                          "props": {
+                            "activeText": "启用辅助关键词共现过滤"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.selective",
+                              "source": "form_state",
+                              "default": false
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-editor-case",
+                          "type": "switch",
+                          "props": {
+                            "activeText": "区分大小写"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.caseSensitive",
+                              "source": "form_state",
+                              "default": false
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-editor-content",
+                      "type": "field",
+                      "props": {
+                        "label": "注入设定内容",
+                        "variant": "textarea",
+                        "rows": 4,
+                        "placeholder": "填写命中时注入角色对话上下文的世界观描述或设定文本"
+                      },
+                      "bindings": [
+                        {
+                          "path": "editor.injectContent",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-editor-actions",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "wb-desktop-save-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "保存规则",
+                            "type": "primary"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "saveRule",
+                                "contextCharacterId": "$context.characterId",
+                                "filter": "$form_state.filter",
+                                "editor": "$form_state.editor",
+                                "test": "$form_state.test",
+                                "importExport": "$form_state.importExport"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-cancel-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "取消",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "closePanel",
+                                "contextCharacterId": "$context.characterId",
+                                "filter": "$form_state.filter",
+                                "test": "$form_state.test",
+                                "importExport": "$form_state.importExport"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "wb-desktop-rule-list-section",
+                  "type": "section",
+                  "props": {
+                    "title": "规则列表"
+                  },
+                  "children": [
+                    {
+                      "id": "wb-desktop-rules-gallery",
+                      "type": "gallery",
+                      "props": {
+                        "variant": "cards",
+                        "minItemWidth": 320,
+                        "titleField": "title",
+                        "subtitleField": "subtitle",
+                        "summaryField": "summary",
+                        "statusField": "statusText",
+                        "publisherField": "scopeText",
+                        "platformField": "scopeBadge",
+                        "emptyText": "暂无世界书规则，点击上方“新建世界书规则”开始配置。",
+                        "itemActions": [
+                          {
+                            "id": "edit",
+                            "label": "编辑",
+                            "type": "primary",
+                            "action_id": "command",
+                            "target": "tool",
+                            "input": {
+                              "action": "openEdit",
+                              "id": "$item.id",
+                              "contextCharacterId": "$context.characterId",
+                              "filter": "$form_state.filter",
+                              "test": "$form_state.test",
+                              "importExport": "$form_state.importExport"
+                            }
+                          },
+                          {
+                            "id": "toggle",
+                            "label": "$item.toggleLabel",
+                            "action_id": "command",
+                            "target": "tool",
+                            "input": {
+                              "action": "toggleRule",
+                              "id": "$item.id",
+                              "contextCharacterId": "$context.characterId",
+                              "filter": "$form_state.filter",
+                              "editor": "$form_state.editor",
+                              "test": "$form_state.test",
+                              "importExport": "$form_state.importExport",
+                              "ui": "$form_state.ui"
+                            }
+                          },
+                          {
+                            "id": "delete",
+                            "label": "删除",
+                            "type": "danger",
+                            "action_id": "command",
+                            "target": "tool",
+                            "confirmation": "确定永久删除这条世界书规则吗？",
+                            "input": {
+                              "action": "deleteRule",
+                              "id": "$item.id",
+                              "contextCharacterId": "$context.characterId",
+                              "filter": "$form_state.filter",
+                              "test": "$form_state.test",
+                              "importExport": "$form_state.importExport"
+                            }
+                          }
+                        ]
+                      },
+                      "bindings": [
+                        {
+                          "path": "items",
+                          "source": "form_state",
+                          "sourcePath": "rules"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "wb-desktop-tab-test",
+              "type": "tab_item",
+              "props": {
+                "label": "在线匹配测试",
+                "name": "test"
+              },
+              "children": [
+                {
+                  "id": "wb-desktop-test-card",
+                  "type": "card",
+                  "props": {
+                    "title": "模拟对话触发检测"
+                  },
+                  "children": [
+                    {
+                      "id": "wb-desktop-test-char-field",
+                      "type": "field",
+                      "props": {
+                        "label": "测试目标角色（可留空仅测全局规则）"
+                      },
+                      "children": [
+                        {
+                          "id": "wb-desktop-test-char-select",
+                          "type": "select",
+                          "props": {
+                            "placeholder": "选择角色",
+                            "clearable": true,
+                            "filterable": true,
+                            "options": []
+                          },
+                          "bindings": [
+                            {
+                              "path": "test.characterId",
+                              "source": "form_state",
+                              "default": ""
+                            },
+                            {
+                              "path": "options",
+                              "source": "form_state",
+                              "sourcePath": "assignCharacterOptions"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-test-text",
+                      "type": "field",
+                      "props": {
+                        "label": "测试对话内容",
+                        "variant": "textarea",
+                        "rows": 4,
+                        "placeholder": "输入用户消息或上下文段落，测试哪些规则会被激活"
+                      },
+                      "bindings": [
+                        {
+                          "path": "test.text",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-test-btn",
+                      "type": "button",
+                      "props": {
+                        "text": "执行匹配测试",
+                        "type": "primary"
+                      },
+                      "actions": [
+                        {
+                          "action_id": "command",
+                          "target": "tool",
+                          "input": {
+                            "action": "testMatch",
+                            "contextCharacterId": "$context.characterId",
+                            "filter": "$form_state.filter",
+                            "editor": "$form_state.editor",
+                            "test": "$form_state.test",
+                            "importExport": "$form_state.importExport"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-test-summary",
+                      "type": "text",
+                      "bindings": [
+                        {
+                          "path": "text",
+                          "source": "form_state",
+                          "sourcePath": "test.summary"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-test-results",
+                      "type": "gallery",
+                      "props": {
+                        "variant": "cards",
+                        "minItemWidth": 320,
+                        "titleField": "title",
+                        "subtitleField": "subtitle",
+                        "summaryField": "summary",
+                        "statusField": "hitText",
+                        "publisherField": "scopeText",
+                        "platformField": "scopeBadge",
+                        "emptyText": "尚无命中结果"
+                      },
+                      "bindings": [
+                        {
+                          "path": "items",
+                          "source": "form_state",
+                          "sourcePath": "test.results"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "wb-desktop-tab-import",
+              "type": "tab_item",
+              "props": {
+                "label": "导入与导出",
+                "name": "importExport"
+              },
+              "children": [
+                {
+                  "id": "wb-desktop-import-card",
+                  "type": "card",
+                  "props": {
+                    "title": "JSON 批量导入 / 导出"
+                  },
+                  "children": [
+                    {
+                      "id": "wb-desktop-import-actions",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "wb-desktop-sample-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "填入示例 JSON",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "applySampleJson",
+                                "contextCharacterId": "$context.characterId",
+                                "filter": "$form_state.filter",
+                                "editor": "$form_state.editor",
+                                "test": "$form_state.test",
+                                "importExport": "$form_state.importExport"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-import-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "确认导入 JSON",
+                            "type": "primary"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "importJson",
+                                "contextCharacterId": "$context.characterId",
+                                "filter": "$form_state.filter",
+                                "editor": "$form_state.editor",
+                                "test": "$form_state.test",
+                                "importExport": "$form_state.importExport"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "wb-desktop-export-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "导出当前视图 JSON",
+                            "type": "success"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "exportJson",
+                                "contextCharacterId": "$context.characterId",
+                                "filter": "$form_state.filter",
+                                "editor": "$form_state.editor",
+                                "test": "$form_state.test",
+                                "importExport": "$form_state.importExport"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-import-status",
+                      "type": "text",
+                      "bindings": [
+                        {
+                          "path": "text",
+                          "source": "form_state",
+                          "sourcePath": "importExport.resultText"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-import-textarea",
+                      "type": "field",
+                      "props": {
+                        "label": "导入 JSON 数组",
+                        "variant": "textarea",
+                        "rows": 8,
+                        "placeholder": "粘贴世界书 JSON 数组（支持 scope: global / character, characterIds, matchPattern, injectContent 等字段）"
+                      },
+                      "bindings": [
+                        {
+                          "path": "importExport.jsonText",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    },
+                    {
+                      "id": "wb-desktop-export-textarea",
+                      "type": "field",
+                      "props": {
+                        "label": "导出结果预览",
+                        "variant": "textarea",
+                        "rows": 8,
+                        "placeholder": "点击“导出当前视图 JSON”生成或下载规则文本"
+                      },
+                      "bindings": [
+                        {
+                          "path": "importExport.exportText",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -33,8 +33,8 @@ vi.mock("element-plus", () => ({
   ElMessage: { warning: mocks.warning, error: vi.fn(), success: vi.fn() },
   ElMessageBox: { confirm: vi.fn() },
 }));
-vi.mock("../runtime/desktop-pet-chat-state", () => ({
-  notifyDesktopPetChatState: vi.fn(),
+vi.mock("../runtime/conversation-runtime-events", () => ({
+  emitConversationRuntimeEvent: vi.fn(),
 }));
 
 describe("发送失败的错误行判定", () => {

@@ -64,7 +64,6 @@ type RuntimePipeline struct {
 	budgetManager       *TokenBudgetManager
 	transaction         TransactionDefinition
 	snapshotVersion     string
-	personalityCompiler *personality.Compiler
 	safetyGovernor      *safety.Governor
 	safetyPolicyReader  safety.RuntimePolicyReader
 	safetyRecorder      safety.IncidentRecorder
@@ -93,10 +92,6 @@ func NewRuntimePipeline(registry *ContextLoaderRegistry, classifier *PathClassif
 		transaction:     findTransactionDefinition(TransactionBoundaryAll),
 		snapshotVersion: "context-snapshot-v1",
 	}
-}
-
-func (p *RuntimePipeline) SetPersonalityCompiler(compiler *personality.Compiler) {
-	p.personalityCompiler = compiler
 }
 
 func (p *RuntimePipeline) SetSafetyGovernor(governor *safety.Governor) {
@@ -171,26 +166,6 @@ func (p *RuntimePipeline) Assemble(ctx context.Context, scope InteractionScope, 
 	}
 
 	var compiledPersonality *personality.CompiledPersonality
-	if p.personalityCompiler != nil && snapshot.RuntimeProfile.Status == LoadStatusReady {
-		ifaceConfig := make(map[string]interface{})
-		if snapshot.RuntimeProfile.Value.PersonalityConfig != nil {
-			for k, v := range snapshot.RuntimeProfile.Value.PersonalityConfig {
-				ifaceConfig[k] = v
-			}
-		}
-		if snapshot.RuntimeProfile.Value.Identity != "" {
-			ifaceConfig["identity"] = snapshot.RuntimeProfile.Value.Identity
-		}
-		if snapshot.RuntimeProfile.Value.Personality != "" {
-			ifaceConfig["personality"] = snapshot.RuntimeProfile.Value.Personality
-		}
-		if snapshot.RuntimeProfile.Value.BoundaryRules != "" {
-			ifaceConfig["coreBoundary"] = snapshot.RuntimeProfile.Value.BoundaryRules
-		}
-		cp := p.personalityCompiler.Compile(scope.CharacterID, ifaceConfig)
-		compiledPersonality = &cp
-	}
-
 	now := time.Now().UTC()
 	goalContext := p.buildGoalContext(scope, req, appraisalResult, now)
 

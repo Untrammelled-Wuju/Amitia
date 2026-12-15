@@ -19,7 +19,6 @@ func TestWorkerInferenceSnapshotRestrictsRoleMemoryAndRuntimeContext(t *testing.
 			{Kind: "memory", ID: "memory-profile", Body: json.RawMessage(`{"content":{"memoryType":"profile","value":"private"}}`)},
 			{Kind: "fact", ID: "fact"},
 			{Kind: "vector", ID: "vector"},
-			{Kind: "worldbook", ID: "worldbook"},
 		},
 		RuntimeContext: map[string]json.RawMessage{
 			"psyche":     json.RawMessage(`{"status":"ready"}`),
@@ -31,14 +30,14 @@ func TestWorkerInferenceSnapshotRestrictsRoleMemoryAndRuntimeContext(t *testing.
 	if len(coding.RuntimeContext) != 1 || coding.RuntimeContext["continuity"] == nil || len(coding.RecallEvidence) != 0 {
 		t.Fatalf("coding worker retained private runtime context: %+v", coding)
 	}
-	if resourceKinds(coding.Resources)["profile"] || resourceKinds(coding.Resources)["episodic"] || resourceKinds(coding.Resources)["worldbook"] {
+	if resourceKinds(coding.Resources)["profile"] || resourceKinds(coding.Resources)["episodic"] {
 		t.Fatalf("coding worker retained unrelated context: %+v", coding.Resources)
 	}
 	if !resourceKinds(coding.Resources)["message"] || !resourceKinds(coding.Resources)["project"] {
 		t.Fatalf("coding worker lost task context: %+v", coding.Resources)
 	}
 	research := workerInferenceSnapshot("research_worker", snapshot)
-	if !resourceKinds(research.Resources)["fact"] || !resourceKinds(research.Resources)["vector"] || !resourceKinds(research.Resources)["worldbook"] {
+	if !resourceKinds(research.Resources)["fact"] || !resourceKinds(research.Resources)["vector"] {
 		t.Fatalf("research worker lost knowledge context: %+v", research.Resources)
 	}
 	if resourceKinds(research.Resources)["memory-profile"] || resourceKinds(research.Resources)["profile"] || resourceKinds(research.Resources)["episodic"] {

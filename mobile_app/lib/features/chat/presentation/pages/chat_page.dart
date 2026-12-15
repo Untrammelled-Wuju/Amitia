@@ -3707,9 +3707,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                           characterName,
                                           workspaceName,
                                         )
-                                      : ListView.builder(
+                                      : Scrollbar(
                                           controller: _scrollController,
-                                          padding: EdgeInsets.fromLTRB(
+                                          child: ListView.builder(
+                                            controller: _scrollController,
+                                            padding: EdgeInsets.fromLTRB(
                                             0,
                                             contentTopInset + 24,
                                             0,
@@ -4136,6 +4138,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                               ),
                                             );
                                           },
+                                        ),
                                         ),
                                 ),
                               ),

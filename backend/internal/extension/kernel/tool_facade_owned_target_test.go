@@ -45,36 +45,6 @@ func TestOwnedToolPlacementUsesAuthorizedDevice(t *testing.T) {
 	}
 }
 
-func TestOwnedGameHostRoutesToActiveGameHostDevice(t *testing.T) {
-	resolver := &ownedTargetResolver{result: capability.CapabilityResolution{
-		Provider:         capability.CapabilityProviderDefinition{ID: "game-provider"},
-		ProviderInstance: capability.CapabilityProviderInstance{ID: "game-instance"},
-		ExecutionTarget:  capability.InvocationExecutionTarget{Placement: "device", SpaceID: "realm", DeviceID: "center-device"},
-	}}
-	facade := &ToolFacade{capabilityResolver: resolver, localDeviceID: "center-device"}
-	scope := InvocationScope{SpaceID: "realm", ExecContext: &execution.ExecutionContext{
-		RuntimeTarget: &execution.RuntimeTarget{Placement: "device", DeviceID: "phone-a"},
-		Metadata: map[string]any{
-			"ownedDeviceTarget": true,
-			"gameHostDeviceId":  "center-device",
-		},
-	}}
-	definition := capability.ToolDefinition{
-		ID:           "com.example.game/move",
-		CapabilityID: "com.example.game/move",
-		ExtensionID:  "com.example.game",
-		Runtime:      capability.RuntimeBinding{RuntimeType: capability.RuntimeTypeGameHost, Metadata: map[string]any{"modulePlacement": "device"}},
-	}
-	resolved := facade.resolveExecutionTarget(context.Background(), definition, scope)
-	if resolved.target.DeviceID != "center-device" || resolver.calls != 1 || resolver.request.RequiredDeviceID != "center-device" || resolver.request.PreferredDeviceID != "center-device" || resolver.request.RequiredPlacement != capability.ProviderPlacementDevice || resolver.request.AllowCore {
-		t.Fatalf("game host did not route to active host: resolved=%+v request=%+v", resolved, resolver.request)
-	}
-	resolver.result.ExecutionTarget.DeviceID = "phone-a"
-	if resolved := facade.resolveExecutionTarget(context.Background(), definition, scope); resolved.resolutionCode != "CAPABILITY_TARGET_MISMATCH" || !resolved.target.IsZero() {
-		t.Fatalf("wrong game host device accepted: %+v", resolved)
-	}
-}
-
 func TestOwnedCloudToolDoesNotUseDeviceFallback(t *testing.T) {
 	resolver := &ownedTargetResolver{result: capability.CapabilityResolution{Provider: capability.CapabilityProviderDefinition{ID: "core-provider"}, ProviderInstance: capability.CapabilityProviderInstance{ID: "core-instance"}, ExecutionTarget: capability.InvocationExecutionTarget{Placement: "core", SpaceID: "realm"}}}
 	facade := &ToolFacade{capabilityResolver: resolver}
@@ -89,16 +59,16 @@ func TestOwnedCloudToolDoesNotUseDeviceFallback(t *testing.T) {
 	}
 }
 
-func TestOwnedDeviceToolRequiresTargetAndLocalGameHostRemainsLocal(t *testing.T) {
+func TestOwnedDeviceToolRequiresTargetAndLocalRemainsLocal(t *testing.T) {
 	resolver := &ownedTargetResolver{}
 	facade := &ToolFacade{capabilityResolver: resolver}
-	definition := capability.ToolDefinition{ID: "game.tool", Runtime: capability.RuntimeBinding{RuntimeType: capability.RuntimeTypeGameHost}}
+	definition := capability.ToolDefinition{ID: "device.tool", Runtime: capability.RuntimeBinding{RuntimeType: capability.RuntimeTypePluginJS}}
 	scope := InvocationScope{ExecContext: &execution.ExecutionContext{Metadata: map[string]any{"ownedDeviceTarget": true}}}
 	if resolved := facade.resolveExecutionTarget(context.Background(), definition, scope); resolved.resolutionCode != "CAPABILITY_DEVICE_TARGET_REQUIRED" || resolver.calls != 0 {
 		t.Fatalf("missing target accepted: %+v", resolved)
 	}
 	if resolved := facade.resolveExecutionTarget(context.Background(), definition, InvocationScope{}); !resolved.target.IsZero() || resolved.missingCapability != "" || resolver.calls != 0 {
-		t.Fatalf("local game routing changed: %+v", resolved)
+		t.Fatalf("local plugin routing changed: %+v", resolved)
 	}
 }
 

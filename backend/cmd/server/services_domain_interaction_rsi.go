@@ -19,7 +19,6 @@ import (
 	"github.com/u-ai/backend/internal/migration"
 	"github.com/u-ai/backend/internal/mindruntime"
 	newoutbox "github.com/u-ai/backend/internal/outbox"
-	"github.com/u-ai/backend/internal/personality"
 	"github.com/u-ai/backend/internal/pipelinecheckpoint"
 	promotionlifecycle "github.com/u-ai/backend/internal/promotion/lifecycle"
 	"github.com/u-ai/backend/internal/psyche/appraisal"
@@ -57,7 +56,7 @@ func (b *appServicesBuilder) buildInteractionRuntime() error {
 			}
 		}
 	}
-	extensionContextProvider := newKernelExtensionContextProvider(b.toolFacade)
+	extensionContextProvider := newKernelExtensionContextProvider(b.toolFacade, b.kernelContainer.PluginActivation)
 	if setter, ok := interface{}(b.chatSvc).(interface {
 		SetExtensionContextProvider(extensioncontext.Provider)
 	}); ok {
@@ -123,11 +122,8 @@ func (b *appServicesBuilder) buildInteractionRuntime() error {
 	dispatchedPublisher.Register(interaction.ReflectionCandidateApprovedEventType, reflectionPublisher)
 	dispatchedPublisher.Register(interaction.ReflectionMemoryAbstractionEventType, reflectionPublisher)
 	b.orch = interaction.NewRuntimeContextService(b.tracker, parallelTurns)
-	if b.temporalSvc.FeatureFlags().RelationshipTimeEnabled {
-	}
 	runtimeRegistry := newRuntimeContextLoaderRegistry(b.ctx, b.charRepo, extensionContextProvider, b.memoryConsumers.Beliefs, b.temporalSvc)
 	b.runtimePipeline = interaction.NewRuntimePipeline(runtimeRegistry, interaction.NewPathClassifier(), interaction.NewTokenBudgetManager(2400))
-	b.runtimePipeline.SetPersonalityCompiler(personality.NewCompiler(personality.DefaultCompilerConfig()))
 	return nil
 }
 
@@ -224,8 +220,8 @@ func (b *appServicesBuilder) buildRSIAndUnifiedEntry() error {
 
 func (b *appServicesBuilder) buildRecoveryAndMCPBindings() error {
 	b.entry.SetAccessService(b.accessPolicy)
-	if b.kernelContainer != nil && b.kernelContainer.GameHost != nil {
-		b.kernelContainer.GameHost.SetAgentWakeupPort(&gameHostAgentWakeupAdapter{entry: b.entry, defaultCharacterProvider: b.defaultCharProvider})
+	if b.kernelContainer != nil && b.kernelContainer.AgentWakeup != nil {
+		b.kernelContainer.AgentWakeup.Set(newExtensionAgentWakeupAdapter(b.entry, b.defaultCharProvider, nil, nil))
 	}
 	if b.kernelContainer != nil && b.kernelContainer.ExecutionService != nil {
 		b.entry.SetExecutionService(b.kernelContainer.ExecutionService)
@@ -271,6 +267,5 @@ func (b *appServicesBuilder) buildRecoveryAndMCPBindings() error {
 	b.kernelContainer.MCPDuplicateProvider = &mcpDuplicateMetricAdapter{store: mcpDuplicateStore}
 	canonicalMCPCaller := NewCanonicalMCPCaller(b.canonicalStdioRegistry, b.canonicalRemoteRegistry)
 	b.kernelContainer.WireMCPAdapter(makeKernelMCPCaller(canonicalMCPCaller), makeKernelMCPHealth(canonicalMCPCaller), nil)
-	b.desktopPetDataDir = mcpDataDirectory(b.ctx)
 	return nil
 }

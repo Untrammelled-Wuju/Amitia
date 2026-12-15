@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,7 +54,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
   bool _savingSettings = false;
   bool _uploadingAvatar = false;
 
-  final _tabs = const ['概览', '设定', '关系', '能力'];
+  final _tabs = const ['概览', '设定', '能力'];
 
   @override
   void dispose() {
@@ -178,9 +177,11 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     final tabs = <String>[
       '概览',
       '设定',
-      _selectedTab >= 2
-          ? '${_selectedTab < _tabs.length ? _tabs[_selectedTab] : '扩展'} ▾'
-          : '更多',
+      hasExtensionTab
+          ? (_selectedTab >= 2
+                ? '${_selectedTab < _tabs.length ? _tabs[_selectedTab] : '扩展'} ▾'
+                : '更多')
+          : '能力',
     ];
     final selectedTab = _selectedTab < 2 ? _selectedTab : 2;
     final slotContext = _characterSlotContext(character);
@@ -232,7 +233,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 segments: tabs,
                 selectedIndex: selectedTab,
                 onChanged: (index) {
-                  if (index == 2) {
+                  if (index == 2 && hasExtensionTab) {
                     _showSections(context, character, hasExtensionTab);
                   } else {
                     setState(() => _selectedTab = index);
@@ -556,10 +557,8 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       case 1:
         return _buildSettingsTab(context, character);
       case 2:
-        return _buildRelationTab(context, character);
-      case 3:
         return _buildAbilityTab(context, character);
-      case 4:
+      case 3:
         if (hasExtensionTab) {
           return ListView(
             padding: EdgeInsets.all(AppSpacing.pagePadding),
@@ -762,135 +761,6 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildRelationTab(BuildContext context, CharacterDto character) {
-    return FutureBuilder<Map<String, dynamic>?>(
-      future: ref
-          .read(temporalServiceProvider)
-          .relationshipTimeState(character.id),
-      builder: (context, snapshot) {
-        final state = snapshot.data ?? const <String, dynamic>{};
-        return ListView(
-          padding: EdgeInsets.all(AppSpacing.pagePadding),
-          children: [
-            AmitiaCard(
-              child: IntrinsicHeight(
-                child: Row(
-                  children: [
-                    _buildStatItem(context, character.createdAt, '创建时间'),
-                    VerticalDivider(width: 1, color: context.borderPrimary),
-                    _buildStatItem(
-                      context,
-                      character.isActive == 1 ? '是' : '否',
-                      '活跃状态',
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(height: AppSpacing.sm),
-            AmitiaCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '关系时间状态',
-                          style: AppTypography.cardTitle(context),
-                        ),
-                      ),
-                      if (snapshot.connectionState == ConnectionState.waiting)
-                        const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                    ],
-                  ),
-                  SizedBox(height: AppSpacing.sm),
-                  if (snapshot.hasError)
-                    Text(
-                      '加载失败：${snapshot.error}',
-                      style: AppTypography.caption(
-                        context,
-                      ).copyWith(color: context.error),
-                    )
-                  else if (state.isEmpty &&
-                      snapshot.connectionState != ConnectionState.waiting)
-                    Text(
-                      '尚未产生可展示的关系时间状态',
-                      style: AppTypography.caption(context),
-                    )
-                  else ...[
-                    _buildInfoRow(
-                      context,
-                      '首次互动',
-                      _displayTime(state['firstInteractionAt']),
-                    ),
-                    _buildInfoRow(
-                      context,
-                      '关系持续',
-                      '${_intValue(state['relationshipAgeDays'])} 天',
-                    ),
-                    _buildInfoRow(
-                      context,
-                      '互动次数',
-                      '${_intValue(state['interactionCount'])}',
-                    ),
-                    _buildInfoRow(
-                      context,
-                      '会话次数',
-                      '${_intValue(state['sessionCount'])}',
-                    ),
-                    _buildInfoRow(
-                      context,
-                      '最近互动',
-                      _displayTime(state['lastSuccessfulExchangeAt']),
-                    ),
-                    _buildInfoRow(
-                      context,
-                      '期望间隔',
-                      _formatDuration(state['expectedGapSeconds']),
-                    ),
-                    _buildInfoRow(
-                      context,
-                      '连续性',
-                      _formatScore(state['continuityScore']),
-                    ),
-                    _buildInfoRow(
-                      context,
-                      '重新适应',
-                      '${_intValue(state['reacclimationTurnsLeft'])} 回合',
-                    ),
-                    if ((state['reunion'] as Map?)?.isNotEmpty == true)
-                      _buildInfoRow(
-                        context,
-                        '重逢状态',
-                        '${(state['reunion'] as Map)['level'] ?? '-'} · ${(state['reunion'] as Map)['state'] ?? '-'}',
-                      ),
-                  ],
-                ],
-              ),
-            ),
-            SizedBox(height: AppSpacing.sm),
-            AmitiaCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('关系设定', style: AppTypography.cardTitle(context)),
-                  SizedBox(height: AppSpacing.sm),
-                  _buildInfoRow(context, '关系风格', character.relationshipStyle),
-                  _buildInfoRow(context, '边界规则', character.boundaryRules),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 
@@ -1154,43 +1024,9 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     }
   }
 
-  String _displayTime(dynamic value) {
-    final text = value?.toString().trim() ?? '';
-    if (text.isEmpty || text.startsWith('0001-01-01')) return '-';
-    final parsed = DateTime.tryParse(text);
-    if (parsed == null) return text;
-    final local = parsed.toLocal();
-    String two(int number) => number.toString().padLeft(2, '0');
-    return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
-  }
-
   int _intValue(dynamic value) {
     if (value is num) return value.toInt();
     return int.tryParse(value?.toString() ?? '') ?? 0;
-  }
-
-  double _doubleValue(dynamic value) {
-    if (value is num) return value.toDouble();
-    return double.tryParse(value?.toString() ?? '') ?? 0;
-  }
-
-  String _formatScore(dynamic value) {
-    final numeric = _doubleValue(value);
-    final percent = numeric.abs() <= 1 ? numeric * 100 : numeric;
-    return '${percent.clamp(0, 100).toStringAsFixed(0)}%';
-  }
-
-  String _formatDuration(dynamic seconds) {
-    final total = _doubleValue(seconds).round();
-    if (total <= 0) return '-';
-    final days = total ~/ 86400;
-    final hours = (total % 86400) ~/ 3600;
-    final minutes = (total % 3600) ~/ 60;
-    final parts = <String>[];
-    if (days > 0) parts.add('$days 天');
-    if (hours > 0) parts.add('$hours 小时');
-    if (minutes > 0 && days == 0) parts.add('$minutes 分钟');
-    return parts.isEmpty ? '$total 秒' : parts.join(' ');
   }
 
   Widget _buildManagementSection(BuildContext context) {
@@ -1298,18 +1134,6 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 AmitiaListTile(
                   leading: _buildActionIcon(
                     context,
-                    Icons.file_download_outlined,
-                    context.accentPrimary,
-                  ),
-                  title: '导出角色卡',
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    _exportCharacter(character);
-                  },
-                ),
-                AmitiaListTile(
-                  leading: _buildActionIcon(
-                    context,
                     Icons.delete_outline,
                     context.error,
                   ),
@@ -1395,45 +1219,6 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
           context,
         ).showSnackBar(SnackBar(content: Text('复制角色失败：$e')));
       }
-    }
-  }
-
-  Future<Dio> _dio() async {
-    final availability = await ref.read(backendConnectionProvider.future);
-    if (availability is! BackendConnectionAvailable) {
-      throw StateError('后端当前不可用');
-    }
-    return createAuthenticatedDio(availability.config);
-  }
-
-  Future<void> _exportCharacter(CharacterDto character) async {
-    final output = await FilePicker.platform.saveFile(
-      dialogTitle: '保存角色卡',
-      fileName: '${character.name}.charx',
-      type: FileType.custom,
-      allowedExtensions: const ['charx'],
-    );
-    if (output == null || output.isEmpty) return;
-    final dio = await _dio();
-    try {
-      await dio.download(
-        '/api/characters/${widget.characterId}/export-card',
-        output,
-        queryParameters: const {'format': 'v3_charx', 'download': 'true'},
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('已导出角色卡：${character.name}')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('导出失败：$e')));
-      }
-    } finally {
-      dio.close(force: true);
     }
   }
 

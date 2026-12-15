@@ -10,10 +10,8 @@ const (
 	HostRuntimeCharacterActiveTask = "host.character.active-task"
 	HostRuntimeCharacterDetail     = "host.character.detail"
 	HostRuntimeCharacterTeams      = "host.character.teams"
-	HostRuntimeCharacterWorldBook  = "host.character.worldbook"
 	HostRuntimeCreativeCards       = "host.creative.character-cards"
 	HostRuntimeCreativePetInstall  = "host.creative.pet-installations"
-	HostRuntimeGamePlugin          = "host.game.plugin"
 	HostRuntimeChannelsHub         = "host.channels.hub"
 	HostRuntimeUserSpace           = "host.user-space"
 	HostRuntimeMobileNativePage    = "host.mobile.native-page"
@@ -49,10 +47,8 @@ var hostRuntimeAllowlist = map[string]struct{}{
 	HostRuntimeCharacterActiveTask: {},
 	HostRuntimeCharacterDetail:     {},
 	HostRuntimeCharacterTeams:      {},
-	HostRuntimeCharacterWorldBook:  {},
 	HostRuntimeCreativeCards:       {},
 	HostRuntimeCreativePetInstall:  {},
-	HostRuntimeGamePlugin:          {},
 	HostRuntimeChannelsHub:         {},
 	HostRuntimeUserSpace:           {},
 	HostRuntimeMobileNativePage:    {},

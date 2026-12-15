@@ -5,7 +5,7 @@ import shellSource from "../components/BuiltinAppShell.vue?raw";
 describe("两级导航映射", () => {
   it("把路由归入对应的一级导航区", () => {
     expect(resolveAppSection("/chat")).toBe("home");
-    expect(resolveAppSection("/character/role-1/life-rules")).toBe("character");
+    expect(resolveAppSection("/character/role-1/basic")).toBe("character");
     expect(resolveAppSection("/characters/teams")).toBe("character");
     expect(resolveAppSection("/profiles")).toBe("memory");
     expect(resolveAppSection("/memory-manager")).toBe("memory");
@@ -13,8 +13,7 @@ describe("两级导航映射", () => {
     expect(resolveAppSection("/tasks")).toBe("tasks");
     expect(resolveAppSection("/characters/role-1/active-task")).toBe("tasks");
     expect(resolveAppSection("/continuity")).toBe("tasks");
-    expect(resolveAppSection("/game-center/plugin")).toBe("game");
-    expect(resolveAppSection("/creative-workshop/pet/installations")).toBe("workshop");
+    expect(resolveAppSection("/creative-workshop/character-cards")).toBeNull();
     expect(resolveAppSection("/extensions/packages")).toBe("extensions");
     expect(resolveAppSection("/channel-center")).toBe("channels");
     expect(resolveAppSection("/channels/qq")).toBe("channels");
@@ -30,12 +29,9 @@ describe("两级导航映射", () => {
 
   it("核心模块提供真实二级入口", () => {
     expect(appSection("tasks")?.entries.map(item => item.label)).toEqual(["主动任务", "持续事项"]);
-    expect(appSection("character")?.entries.map(item => item.label)).toEqual(["角色管理", "团队", "世界书"]);
+    expect(appSection("character")?.entries.map(item => item.label)).toEqual(["角色管理", "团队"]);
     expect(appSection("memory")?.entries.map(item => item.label)).toEqual(["知识库", "记忆总览", "情景记忆", "记忆图谱", "时间线", "用户画像"]);
-    expect(appSection("workshop")?.entries.map(item => item.label)).toEqual(["角色卡工坊", "桌宠"]);
-    expect(appSection("extensions")?.entries).toEqual([
-      { route: "/extension/page/dsh-compatible-page?extensionId=com.amitia%2Fdsh-compatible-host", label: "DSH 插件管理" },
-    ]);
+    expect(appSection("extensions")?.entries).toEqual([]);
   });
 
   it("一级入口保持分区根路径，不自动选择第二栏", () => {

@@ -60,6 +60,136 @@ export interface HostDesktopClipboardRequest {
   readonly format?: "text" | "image";
 }
 
+export interface HostOverlayBounds {
+  readonly x?: number;
+  readonly y?: number;
+  readonly width?: number;
+  readonly height?: number;
+}
+
+export interface HostOverlaySpec {
+  readonly overlayId: string;
+  readonly title?: string;
+  readonly url?: string;
+  readonly contributionId?: string;
+  readonly bounds?: HostOverlayBounds;
+  readonly opacity?: number;
+  readonly alwaysOnTop?: boolean;
+  readonly clickThrough?: boolean;
+  readonly draggable?: boolean;
+  readonly focusable?: boolean;
+  readonly visible?: boolean;
+  readonly metadata?: Record<string, unknown>;
+}
+
+export interface HostOverlayState {
+  readonly overlayId: string;
+  readonly extensionId?: string;
+  readonly title?: string;
+  readonly url?: string;
+  readonly bounds?: HostOverlayBounds;
+  readonly opacity?: number;
+  readonly alwaysOnTop?: boolean;
+  readonly clickThrough?: boolean;
+  readonly visible: boolean;
+  readonly hostClientId?: string;
+  readonly deviceId?: string;
+}
+
+export interface HostOverlayClient {
+  open(spec: HostOverlaySpec): Promise<HostOverlayState>;
+  update(overlayId: string, patch: Partial<HostOverlaySpec>): Promise<HostOverlayState>;
+  close(overlayId: string): Promise<{ closed: boolean }>;
+  list(): Promise<{ overlays: HostOverlayState[] }>;
+}
+
+export interface HostDeviceInfo {
+  readonly deviceId: string;
+  readonly deviceName?: string;
+  readonly platform?: string;
+  readonly connectionState?: string;
+  readonly online: boolean;
+  readonly capabilities?: readonly string[];
+}
+
+export interface HostDevicePluginInvokeRequest {
+  readonly targetDeviceId: string;
+  readonly toolId: string;
+  readonly input?: unknown;
+  readonly timeoutMs?: number;
+}
+
+export interface HostDeviceStateRecord {
+  readonly extensionId: string;
+  readonly deviceId: string;
+  readonly stateKey: string;
+  readonly value: unknown;
+  readonly revision: number;
+  readonly updatedAt?: string;
+}
+
+export interface HostDeviceClient {
+  list(): Promise<{ devices: HostDeviceInfo[] }>;
+  invokePlugin<T = unknown>(request: HostDevicePluginInvokeRequest): Promise<T>;
+  getState(stateKey: string, deviceId?: string): Promise<HostDeviceStateRecord | null>;
+  setState(stateKey: string, value: unknown): Promise<HostDeviceStateRecord>;
+  listStates(deviceId?: string): Promise<{ items: HostDeviceStateRecord[] }>;
+}
+
+export interface HostLeaseRecord {
+  readonly spaceId: string;
+  readonly extensionId: string;
+  readonly leaseKey: string;
+  readonly ownerDeviceId: string;
+  readonly ownerSessionId?: string;
+  readonly state: "active" | "paused" | "released" | "expired" | string;
+  readonly metadata?: Record<string, unknown>;
+  readonly revision: number;
+  readonly expiresAt?: string;
+  readonly updatedAt?: string;
+}
+
+export interface HostLeaseAcquireRequest {
+  readonly leaseKey?: string;
+  readonly deviceId?: string;
+  readonly sessionId?: string;
+  readonly metadata?: Record<string, unknown>;
+  readonly ttlSeconds?: number;
+  readonly expectedRevision?: number;
+}
+
+export interface HostLeaseReleaseRequest {
+  readonly leaseKey?: string;
+  readonly deviceId?: string;
+  readonly expectedRevision?: number;
+}
+
+export interface HostLeaseClient {
+  acquire(request?: HostLeaseAcquireRequest): Promise<HostLeaseRecord>;
+  release(request?: HostLeaseReleaseRequest): Promise<HostLeaseRecord>;
+  status(leaseKey?: string): Promise<{ item?: HostLeaseRecord | null; items?: HostLeaseRecord[] }>;
+}
+
+export interface HostAgentWakeRequest {
+  readonly eventType: string;
+  readonly payload?: unknown;
+  readonly characterId?: string;
+  readonly conversationId?: string;
+  readonly channel?: string;
+  readonly idempotencyKey?: string;
+  readonly sourceDeviceId?: string;
+}
+
+export interface HostAgentWakeResult {
+  readonly requestId: string;
+  readonly status: string;
+  readonly characterId?: string;
+}
+
+export interface HostAgentClient {
+  wake(request: HostAgentWakeRequest): Promise<HostAgentWakeResult>;
+}
+
 export interface HostClient {
   readonly reminders: ScheduledTaskClient;
   readonly proactiveTasks: ScheduledTaskClient;
@@ -68,6 +198,10 @@ export interface HostClient {
   readonly messages: HostMessageClient;
   readonly desktop: HostDesktopClient;
   readonly plugins: HostPluginClient;
+  readonly overlay: HostOverlayClient;
+  readonly devices: HostDeviceClient;
+  readonly leases: HostLeaseClient;
+  readonly agent: HostAgentClient;
   readonly resources?: HostResourceClient;
   readonly vectors?: HostVectorClient;
 }
@@ -310,6 +444,70 @@ export class DefaultHostClient implements HostClient {
     list: async (): Promise<HostPluginInventory> => {
       if (!this.bridge.call) throw new Error("host plugin package manager is unavailable");
       return await this.bridge.call("host.plugin.list", {}) as HostPluginInventory;
+    },
+  };
+
+  readonly overlay: HostOverlayClient = {
+    open: async (spec: HostOverlaySpec): Promise<HostOverlayState> => {
+      if (!this.bridge.call) throw new Error("host overlay bridge is unavailable");
+      return await this.bridge.call("host.overlay.open", spec) as HostOverlayState;
+    },
+    update: async (overlayId: string, patch: Partial<HostOverlaySpec>): Promise<HostOverlayState> => {
+      if (!this.bridge.call) throw new Error("host overlay bridge is unavailable");
+      return await this.bridge.call("host.overlay.update", { ...patch, overlayId }) as HostOverlayState;
+    },
+    close: async (overlayId: string): Promise<{ closed: boolean }> => {
+      if (!this.bridge.call) throw new Error("host overlay bridge is unavailable");
+      return await this.bridge.call("host.overlay.close", { overlayId }) as { closed: boolean };
+    },
+    list: async (): Promise<{ overlays: HostOverlayState[] }> => {
+      if (!this.bridge.call) throw new Error("host overlay bridge is unavailable");
+      return await this.bridge.call("host.overlay.list", {}) as { overlays: HostOverlayState[] };
+    },
+  };
+
+  readonly devices: HostDeviceClient = {
+    list: async (): Promise<{ devices: HostDeviceInfo[] }> => {
+      if (!this.bridge.call) throw new Error("host device mesh bridge is unavailable");
+      return await this.bridge.call("host.device.list", {}) as { devices: HostDeviceInfo[] };
+    },
+    invokePlugin: async <T = unknown>(request: HostDevicePluginInvokeRequest): Promise<T> => {
+      if (!this.bridge.call) throw new Error("host device mesh bridge is unavailable");
+      return await this.bridge.call("host.device.plugin.invoke", request) as T;
+    },
+    getState: async (stateKey: string, deviceId?: string): Promise<HostDeviceStateRecord | null> => {
+      if (!this.bridge.call) throw new Error("host device state bridge is unavailable");
+      return await this.bridge.call("host.device.state.get", { stateKey, deviceId }) as HostDeviceStateRecord | null;
+    },
+    setState: async (stateKey: string, value: unknown): Promise<HostDeviceStateRecord> => {
+      if (!this.bridge.call) throw new Error("host device state bridge is unavailable");
+      return await this.bridge.call("host.device.state.set", { stateKey, value }) as HostDeviceStateRecord;
+    },
+    listStates: async (deviceId?: string): Promise<{ items: HostDeviceStateRecord[] }> => {
+      if (!this.bridge.call) throw new Error("host device state bridge is unavailable");
+      return await this.bridge.call("host.device.state.list", { deviceId }) as { items: HostDeviceStateRecord[] };
+    },
+  };
+
+  readonly leases: HostLeaseClient = {
+    acquire: async (request: HostLeaseAcquireRequest = {}): Promise<HostLeaseRecord> => {
+      if (!this.bridge.call) throw new Error("host lease bridge is unavailable");
+      return await this.bridge.call("host.lease.acquire", request) as HostLeaseRecord;
+    },
+    release: async (request: HostLeaseReleaseRequest = {}): Promise<HostLeaseRecord> => {
+      if (!this.bridge.call) throw new Error("host lease bridge is unavailable");
+      return await this.bridge.call("host.lease.release", request) as HostLeaseRecord;
+    },
+    status: async (leaseKey?: string): Promise<{ item?: HostLeaseRecord | null; items?: HostLeaseRecord[] }> => {
+      if (!this.bridge.call) throw new Error("host lease bridge is unavailable");
+      return await this.bridge.call("host.lease.status", leaseKey ? { leaseKey } : {}) as { item?: HostLeaseRecord | null; items?: HostLeaseRecord[] };
+    },
+  };
+
+  readonly agent: HostAgentClient = {
+    wake: async (request: HostAgentWakeRequest): Promise<HostAgentWakeResult> => {
+      if (!this.bridge.call) throw new Error("host agent wakeup bridge is unavailable");
+      return await this.bridge.call("host.agent.wake", request) as HostAgentWakeResult;
     },
   };
 

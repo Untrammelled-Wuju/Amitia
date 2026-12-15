@@ -91,22 +91,8 @@ func (p *RuntimePipeline) runAppraisal(snapshot ContextSnapshot, scope Interacti
 	return result
 }
 
-func extractAppraisalSensitivities(snapshot ContextSnapshot) appraisalSensitivities {
-	sensitivities := appraisalSensitivities{boundaryStrength: 0.7, warmth: 0.5, rejectionSens: 0.5, affection: 0.45, conflictAvoidance: 0.5}
-	if snapshot.RuntimeProfile.Status != LoadStatusReady {
-		return sensitivities
-	}
-	config := snapshot.RuntimeProfile.Value.PersonalityConfig
-	if config == nil {
-		return sensitivities
-	}
-	sensitivities.boundaryStrength = extractSensFloat(config, "boundary", sensitivities.boundaryStrength)
-	sensitivities.warmth = extractSensFloat(config, "warmth", sensitivities.warmth)
-	sensitivities.affection = extractSensFloat(config, "affection", sensitivities.affection)
-	sensitivities.conflictAvoidance = extractSensFloat(config, "conflictAvoidance", sensitivities.conflictAvoidance)
-	directness := extractSensFloat(config, "directness", 0.5)
-	sensitivities.rejectionSens = sensitivities.conflictAvoidance*0.6 + (1.0-directness)*0.4
-	return sensitivities
+func extractAppraisalSensitivities(_ ContextSnapshot) appraisalSensitivities {
+	return appraisalSensitivities{boundaryStrength: 0.7, warmth: 0.5, rejectionSens: 0.5, affection: 0.45, conflictAvoidance: 0.5}
 }
 
 func extractSensFloat(config map[string]interface{}, key string, defaultValue float64) float64 {

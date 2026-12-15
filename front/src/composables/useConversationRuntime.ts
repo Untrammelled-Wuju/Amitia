@@ -18,7 +18,7 @@ import {
   getMessageUIKey,
   normalizeRealtimeMessage,
 } from "@/utils/message-order";
-import { notifyDesktopPetChatState } from "@/runtime/desktop-pet-chat-state";
+import { emitConversationRuntimeEvent } from "@/runtime/conversation-runtime-events";
 import { publishWorkbenchEvent } from "@/runtime/workbench-agent-event";
 import { ownedChatRuntimeRequest, prepareOwnedChatRequest } from "@/runtime/owned-chat-management";
 import { sameOwnedAuthority } from "@/runtime/owned-speech-result";
@@ -332,24 +332,33 @@ export function useConversationRuntime(
     if (event.type === "turn.queued" || event.type === "turn.started") {
       if (!groupTurn) sending.value = true;
       if (event.type === "turn.started") {
-        notifyDesktopPetChatState("assistant_thinking", event.requestId || turn?.id || "");
+        emitConversationRuntimeEvent("thinking", {
+          conversationId: event.conversationId,
+          turnId: event.requestId || turn?.id || "",
+        });
       }
       void onConversationActivityChanged?.(event.conversationId);
     }
     if (event.type === "text.delta" || event.type === "text.started") {
-      notifyDesktopPetChatState("assistant_speaking", event.requestId || turn?.id || "");
+      emitConversationRuntimeEvent("speaking", {
+        conversationId: event.conversationId,
+        turnId: event.requestId || turn?.id || "",
+      });
     }
 
     if (["turn.completed", "turn.failed", "turn.interrupted"].includes(event.type)) {
       if (!groupSending?.value && !groupTurn) sending.value = false;
       if (event.type === "turn.failed") {
-        notifyDesktopPetChatState(
-          "assistant_error",
-          event.requestId || turn?.id || "",
-          String(event.payload?.userMessage || event.payload?.error || "模型响应失败"),
-        );
+        emitConversationRuntimeEvent("failed", {
+          conversationId: event.conversationId,
+          turnId: event.requestId || turn?.id || "",
+          error: String(event.payload?.userMessage || event.payload?.error || "模型响应失败"),
+        });
       } else {
-        notifyDesktopPetChatState("assistant_finished", event.requestId || turn?.id || "");
+        emitConversationRuntimeEvent("completed", {
+          conversationId: event.conversationId,
+          turnId: event.requestId || turn?.id || "",
+        });
       }
       scheduleProjection();
       await loadSnapshot();

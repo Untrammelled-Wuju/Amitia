@@ -195,30 +195,29 @@ void main() {
       },
     );
 
-    test('desktop pet device API routes to device agent', () async {
-      await proxy.get('/api/desktop-pets/installations');
+    test('local workflow device API routes to device agent', () async {
+      await proxy.get('/api/local/workflows');
       expect(deviceLocalApi.calls.length, 1);
       expect(businessApi.calls.length, 0);
       expect(
         deviceLocalApi.calls.first.path,
-        '/api/desktop-pets/installations',
+        '/api/local/workflows',
       );
     });
 
-    test('desktop pet package management routes to device agent', () async {
-      await proxy.get('/api/extensions/pet/plugins');
+    test('extension package management routes to device agent', () async {
+      await proxy.get('/api/extension-center/view');
       await proxy.post(
-        '/api/extensions/pet/plugins/install',
+        '/api/extensions/packages/operations/install',
         data: <String, dynamic>{
-          'packagePath':
-              '/home/amitia/.amitia-imports/desktop-pet/qa-pet-v1.petx',
+          'packagePath': '/home/amitia/.amitia-imports/qa-plugin.zip',
         },
       );
       expect(deviceLocalApi.calls.length, 2);
       expect(businessApi.calls.length, 0);
       expect(deviceLocalApi.calls.map((call) => call.path), <String>[
-        '/api/extensions/pet/plugins',
-        '/api/extensions/pet/plugins/install',
+        '/api/extension-center/view',
+        '/api/extensions/packages/operations/install',
       ]);
       expect(deviceLocalApi.calls.last.headers?['Idempotency-Key'], isNotNull);
     });
@@ -250,8 +249,8 @@ void main() {
       expect(deviceLocalApi.calls.last.headers?['Idempotency-Key'], isNotNull);
     });
 
-    test('desktop pet singular prefix routes to device agent', () async {
-      await proxy.get('/api/desktop-pet/status');
+    test('extension UI prefix routes to device agent', () async {
+      await proxy.get('/api/extensions/ui/snapshot');
       expect(deviceLocalApi.calls.length, 1);
       expect(businessApi.calls.length, 0);
     });
@@ -264,20 +263,20 @@ void main() {
     });
 
     test('similar prefix does not mis-route', () async {
-      await proxy.get('/api/desktop-petfoo');
+      await proxy.get('/api/extensions-other');
       expect(businessApi.calls.length, 1);
       expect(deviceLocalApi.calls.length, 0);
     });
 
     test('exact prefix match without slash stays on business', () async {
-      await proxy.get('/api/desktop-pets');
+      await proxy.get('/api/local/workflows');
       expect(deviceLocalApi.calls.length, 1);
       expect(businessApi.calls.length, 0);
     });
 
     test('path with query string classifies correctly', () async {
       await proxy.get(
-        '/api/desktop-pets/installations',
+        '/api/extensions/ui/snapshot',
         queryParameters: {'active': 'true'},
       );
       expect(deviceLocalApi.calls.length, 1);
@@ -346,7 +345,7 @@ void main() {
     });
 
     test('GET to device local sets X-Amitia-Client-Type mobile', () async {
-      await proxy.get('/api/desktop-pets/installations');
+      await proxy.get('/api/local/workflows');
       final headers = deviceLocalApi.calls.first.headers;
       expect(headers, isNotNull);
       expect(headers!['X-Amitia-Client-Type'], 'mobile');
@@ -360,7 +359,7 @@ void main() {
 
     test('POST to device local auto-generates Idempotency-Key', () async {
       await proxy.post(
-        '/api/desktop-pets/installations',
+        '/api/local/workflows',
         data: {'action': 'enable'},
       );
       final headers = deviceLocalApi.calls.first.headers;
@@ -371,7 +370,7 @@ void main() {
 
     test('PUT to device local auto-generates Idempotency-Key', () async {
       await proxy.put(
-        '/api/desktop-pets/installations/123',
+        '/api/local/workflows/123',
         data: {'enabled': true},
       );
       final headers = deviceLocalApi.calls.first.headers;
@@ -381,7 +380,7 @@ void main() {
 
     test('PATCH to device local auto-generates Idempotency-Key', () async {
       await proxy.patch(
-        '/api/desktop-pets/installations/123',
+        '/api/local/workflows/123',
         data: {'alpha': 0.5},
       );
       final headers = deviceLocalApi.calls.first.headers;
@@ -390,21 +389,21 @@ void main() {
     });
 
     test('DELETE to device local auto-generates Idempotency-Key', () async {
-      await proxy.delete('/api/desktop-pets/installations/123');
+      await proxy.delete('/api/local/workflows/123');
       final headers = deviceLocalApi.calls.first.headers;
       expect(headers, isNotNull);
       expect(headers!['Idempotency-Key'], isNotNull);
     });
 
     test('GET to device local does not generate Idempotency-Key', () async {
-      await proxy.get('/api/desktop-pets/installations');
+      await proxy.get('/api/local/workflows');
       final headers = deviceLocalApi.calls.first.headers;
       expect(headers?['Idempotency-Key'], isNull);
     });
 
     test('caller-supplied Idempotency-Key is not overwritten', () async {
       await proxy.post(
-        '/api/desktop-pets/installations',
+        '/api/local/workflows',
         data: {'action': 'enable'},
         headers: {'Idempotency-Key': 'caller-supplied-key-123'},
       );
@@ -419,8 +418,8 @@ void main() {
     });
 
     test('Idempotency-Key is unique per mutation call', () async {
-      await proxy.post('/api/desktop-pets/a', data: {});
-      await proxy.post('/api/desktop-pets/b', data: {});
+      await proxy.post('/api/local/workflows/a', data: {});
+      await proxy.post('/api/local/workflows/b', data: {});
       final key1 = deviceLocalApi.calls[0].headers!['Idempotency-Key']!;
       final key2 = deviceLocalApi.calls[1].headers!['Idempotency-Key']!;
       expect(key1, isNot(equals(key2)));

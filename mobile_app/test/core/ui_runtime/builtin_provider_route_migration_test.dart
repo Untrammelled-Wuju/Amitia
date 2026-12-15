@@ -35,9 +35,8 @@ void main() {
         AppRoutes.kernelPage('trusted-services'),
         AppRoutes.extensionsPackages,
         AppRoutes.extensionsMcp,
-        AppRoutes.workshopWorkflows,
-        '/workshop/workflows/:id',
-        AppRoutes.gameCenter,
+        AppRoutes.extensionsWorkflows,
+        '/extensions/workflows/:id',
       ]),
     );
   });

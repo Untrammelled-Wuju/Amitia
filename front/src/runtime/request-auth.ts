@@ -16,10 +16,9 @@ import { resolveUIHostDeviceId } from "@/ui-runtime/deviceIdentity";
 /**
  * Builds authorization headers for fetch()-based requests.
  *
- * Desktop-pet package/runtime APIs are always device-local in Electron and use
- * the local Desktop Session. Business requests use the paired DeviceCredential:
- * Electron obtains it from Device Agent, while the browser stores its own paired
- * web-device credential for the selected Cloud Core.
+ * Device-local runtime APIs in Electron use the local Desktop Session, while
+ * business requests use the paired DeviceCredential: Electron obtains it from
+ * Device Agent and browsers store their own paired credential per Cloud Core.
  */
 export async function createAuthenticatedFetchInit(
   path: string,
@@ -47,12 +46,6 @@ export async function createAuthenticatedFetchInit(
   const deviceId = await resolveUIHostDeviceId();
   if (deviceId) {
     headers.set("X-Amitia-Device-ID", deviceId);
-    const normalizedPath = String(path || "").split("?", 1)[0];
-    const gameCenterRequest =
-      normalizedPath === "/api/game-center" || normalizedPath.startsWith("/api/game-center/");
-    if (deployment.mode === "cloud" && gameCenterRequest) {
-      headers.set("X-Amitia-Target-Device-ID", deviceId);
-    }
   }
 
   const timezone = getDeviceTimezone();

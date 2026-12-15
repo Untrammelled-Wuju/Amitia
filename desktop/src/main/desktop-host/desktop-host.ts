@@ -5,6 +5,7 @@ import { ShortcutHost } from "./shortcut-host";
 import { GlobalShortcutHost } from "./global-shortcut-host";
 import { DesktopActionBridge } from "./action-bridge";
 import { SnapshotApplier } from "./snapshot-applier";
+import { OverlayHostManager } from "./overlay-host";
 import type { BusinessCoreClient } from "../business-core-client";
 import type {
   ActionInvokeRequest,
@@ -19,6 +20,7 @@ export class DesktopHostManager {
   private readonly globalShortcutHost: GlobalShortcutHost;
   private readonly actionBridge: DesktopActionBridge;
   private readonly snapshotApplier: SnapshotApplier;
+  private readonly overlayHost: OverlayHostManager;
   private currentSnapshot: DesktopSnapshot | null = null;
 
   constructor(
@@ -42,6 +44,11 @@ export class DesktopHostManager {
       this.shortcutHost,
       this.globalShortcutHost,
     );
+    this.overlayHost = new OverlayHostManager(mainWindow);
+  }
+
+  getOverlayHost(): OverlayHostManager {
+    return this.overlayHost;
   }
 
   applySnapshot(snapshot: DesktopSnapshot): boolean {
@@ -64,6 +71,7 @@ export class DesktopHostManager {
     this.menuHost.cleanup();
     this.trayHost.cleanup();
     this.actionBridge.cleanup();
+    this.overlayHost.cleanup();
     this.currentSnapshot = null;
   }
 

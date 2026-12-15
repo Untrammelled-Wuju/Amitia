@@ -16,7 +16,7 @@ describe("provider route context", () => {
 
   it("recovers the character id from a catch-all path match", () => {
     expect(resolveRouteIdentity({
-      pathMatch: ["characters", "role-catch-all", "life-rules"],
+      pathMatch: ["characters", "role-catch-all", "basic"],
     })).toEqual({
       characterId: "role-catch-all",
       conversationId: "",
@@ -25,8 +25,8 @@ describe("provider route context", () => {
 
   it("recovers the character id from the provider full path", () => {
     expect(resolveRouteIdentity(
-      { pathMatch: ["characters", "role-path", "life-rules"] },
-      "/characters/role-path/life-rules?tab=overview",
+      { pathMatch: ["characters", "role-path", "basic"] },
+      "/characters/role-path/basic?tab=overview",
     ).characterId).toBe("role-path");
   });
 

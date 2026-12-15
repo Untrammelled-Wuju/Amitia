@@ -25,7 +25,7 @@ describe("角色路由", () => {
     );
     mode = "local";
     clearRuntimeCache();
-    expect(await getApiBaseURLForPath("/api/companion/role-profile")).toBe(
+    expect(await getApiBaseURLForPath("/api/characters")).toBe(
       LOCAL_DEVICE_RUNTIME_BASE_URL,
     );
   });

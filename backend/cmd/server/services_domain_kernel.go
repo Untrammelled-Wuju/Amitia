@@ -88,6 +88,7 @@ func (b *appServicesBuilder) buildKernelContainer() error {
 		WithScopeRelationDB(b.scopeRelationDB).
 		WithExtensionRoot(b.kernelRoot).
 		WithCharacterReader(b.kernelCharReader).
+		WithCharacterManager(b.kernelCharReader).
 		WithCharacterRevisionReader(func(readCtx context.Context, characterID string) (int64, error) {
 			var revision int64
 			if err := b.ctx.DB.WithContext(readCtx).Raw("SELECT revision FROM characters WHERE id = ?", characterID).Row().Scan(&revision); err != nil {
@@ -252,16 +253,6 @@ func (b *appServicesBuilder) finalizeKernelServices() error {
 				}
 			}
 		}()
-	}
-	if b.kernelContainer.GameHost != nil {
-		if err := b.kernelContainer.GameHost.Start(context.Background()); err != nil {
-			log.Error("gamehost start failed: ", err)
-			panic("failed to start gamehost")
-		}
-		if err := b.kernelContainer.ReconcileProviderRuntimeState(context.Background(), capability.RuntimeTypeGameHost); err != nil {
-			log.Error("gamehost provider reconciliation failed: ", err)
-			panic("failed to reconcile gamehost providers")
-		}
 	}
 	artifactMaintenance, err := kernel.NewPackageArtifactMaintenanceForStore(b.kernelContainer.PackageRepository, b.kernelContainer.PackageArtifactStore, kernel.DefaultPackageArtifactMaintenanceConfig())
 	if err != nil {

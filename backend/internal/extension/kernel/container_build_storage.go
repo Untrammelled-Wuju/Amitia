@@ -36,6 +36,8 @@ func (s *kernelBuildState) buildStorageFoundation() error {
 	runtimeRepo := sqlite.NewRuntimeRepository(db)
 	moduleRepo := sqlite.NewModuleRepository(db)
 	extensionStateStore := sqlite.NewExtensionStateStore(db)
+	extensionDeviceStateStore := sqlite.NewExtensionDeviceStateStore(db)
+	extensionDeviceLeaseStore := sqlite.NewExtensionDeviceLeaseStore(db)
 	contribRepo := sqlite.NewContributionRepository(db)
 	opRepo := sqlite.NewOperationRepository(db)
 	scopeRepo := sqlite.NewScopeRepository(db)
@@ -106,6 +108,8 @@ func (s *kernelBuildState) buildStorageFoundation() error {
 	s.runtimeRepo = runtimeRepo
 	s.moduleRepo = moduleRepo
 	s.extensionStateStore = extensionStateStore
+	s.extensionDeviceStateStore = extensionDeviceStateStore
+	s.extensionDeviceLeaseStore = extensionDeviceLeaseStore
 	s.contribRepo = contribRepo
 	s.opRepo = opRepo
 	s.scopeRepo = scopeRepo

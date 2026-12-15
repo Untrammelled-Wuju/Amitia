@@ -35,7 +35,6 @@ const (
 	GwSectionProfileContext           GwSectionType = "profile_context"
 	GwSectionTemporalContext          GwSectionType = "temporal_context"
 	GwSectionContinuityContext        GwSectionType = "continuity_context"
-	GwSectionRelationshipTime         GwSectionType = "relationship_time"
 	GwSectionWorldbookContext         GwSectionType = "worldbook_context"
 	GwSectionPluginContext            GwSectionType = "plugin_context"
 	GwSectionAgentSkillInstructions   GwSectionType = "agent_skill_instructions"

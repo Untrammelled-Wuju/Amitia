@@ -764,7 +764,7 @@ class _WorkflowListPageState extends ConsumerState<WorkflowListPage> {
       appBar: AmitiaAppBar(
         title: _searchVisible ? '搜索工作流' : '工作流',
         showBackButton: true,
-        fallbackRoute: AppRoutes.workshop,
+        fallbackRoute: AppRoutes.extensions,
         actions: _searchVisible
             ? [
                 AmitiaIconButton(

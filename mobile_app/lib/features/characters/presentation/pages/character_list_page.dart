@@ -1,5 +1,3 @@
-import 'package:dio/dio.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,7 +15,6 @@ import '../../../../core/widgets/amitia_character_card.dart';
 import '../../../../core/settings/current_character_provider.dart';
 import '../../../../core/services/providers.dart';
 import '../../../../core/services/shared_core_data_access.dart';
-import '../../../../core/services/role_authority.dart';
 import '../../../../core/backend_transport/providers/backend_transport_providers.dart';
 import '../../../../core/backend_transport/role_management_target.dart';
 import '../../../../core/runtime/backend/mobile_backend_providers.dart';
@@ -374,123 +371,6 @@ class _CharacterListPageState extends ConsumerState<CharacterListPage> {
     return '未使用';
   }
 
-  Future<Dio> _dio() async {
-    final availability = await ref.read(backendConnectionProvider.future);
-    if (availability is! BackendConnectionAvailable) {
-      throw StateError('后端当前不可用');
-    }
-    return createAuthenticatedDio(availability.config);
-  }
-
-  Future<void> _exportCharacter(CharacterDto character) async {
-    final output = await FilePicker.platform.saveFile(
-      dialogTitle: '保存角色卡',
-      fileName: '${character.name}.charx',
-      type: FileType.custom,
-      allowedExtensions: const ['charx'],
-    );
-    if (output == null || output.isEmpty) return;
-    final dio = await _dio();
-    try {
-      await dio.download(
-        '/api/characters/${character.id}/export-card',
-        output,
-        queryParameters: const {'format': 'v3_charx', 'download': 'true'},
-      );
-      if (!mounted) return;
-      amitiaSnackBar(context, '角色 ${character.name} 已导出');
-    } catch (e) {
-      if (!mounted) return;
-      amitiaSnackBar(context, '导出失败：$e');
-    } finally {
-      dio.close(force: true);
-    }
-  }
-
-  Future<void> _importCharacterCard() async {
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['charx', 'json', 'png'],
-    );
-    if (picked == null || picked.files.isEmpty) return;
-    final file = picked.files.first;
-    final path = file.path;
-    if (path == null || path.isEmpty) {
-      if (mounted) amitiaSnackBar(context, '无法读取所选角色卡文件');
-      return;
-    }
-
-    final api = ref.read(backendServiceProvider);
-    try {
-      final payload = await api.postMultipart<Map<String, dynamic>>(
-        '/api/characters/import-card/preview',
-        files: {
-          'card': [path],
-        },
-      );
-      if (payload == null) throw StateError('后端未返回有效的角色卡预览');
-      final preview = payload['preview'] is Map
-          ? Map<String, dynamic>.from(payload['preview'] as Map)
-          : <String, dynamic>{};
-      final risks = preview['risks'] is List
-          ? preview['risks'] as List
-          : const [];
-      if (!mounted) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: dialogContext.surfacePrimary,
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.brMedium),
-          title: Text('导入角色卡', style: AppTypography.cardTitle(dialogContext)),
-          content: Text(
-            '名称：${preview['name'] ?? file.name}\n'
-            '格式：${preview['format'] ?? payload['format'] ?? '-'}\n'
-            '问候语：${preview['greetingCount'] ?? 0}\n'
-            '世界书条目：${preview['lorebookEntryCount'] ?? 0}\n'
-            '风险提示：${risks.length} 项\n\n确认导入该角色卡吗？',
-            style: AppTypography.body(dialogContext),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('确认导入'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
-
-      final authority = (payload['roleAuthority'] ?? '').toString();
-      final importId = (payload['importId'] ?? '').toString();
-      if (importId.isEmpty) throw StateError('角色卡预览响应缺少导入编号');
-      roleAuthorityHeaders(authority);
-      final result = await api.postMultipart<Map<String, dynamic>>(
-        '/api/characters/import-card/confirm',
-        files: {
-          'card': [path],
-        },
-        fields: {'roleAuthority': authority, 'importId': importId},
-      );
-      if (result == null) throw StateError('角色卡导入未完成');
-      ref.invalidate(characterListProvider);
-      if (!mounted) return;
-      amitiaSnackBar(
-        context,
-        ((result['lorebookEntryCount'] as num?) ?? 0) > 0
-            ? '已导入角色 ${(result['name'] ?? preview['name'] ?? '').toString()}，'
-                  '世界书 ${((result['worldbookImportedCount'] as num?) ?? 0).toInt()} 条'
-            : '已导入角色 ${(result['name'] ?? preview['name'] ?? '').toString()}',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      amitiaSnackBar(context, '导入失败：$e');
-    }
-  }
-
   void _showManageSheet(BuildContext context) {
     final access = ref.read(sharedCoreDataAccessProvider);
     final canWrite =
@@ -528,32 +408,6 @@ class _CharacterListPageState extends ConsumerState<CharacterListPage> {
                     onTap: () {
                       Navigator.pop(sheetContext);
                       context.push(AppRoutes.charactersTeams);
-                    },
-                  ),
-                  AmitiaListTile(
-                    leading: _buildSheetIcon(
-                      context,
-                      Icons.auto_awesome_outlined,
-                      context.accentPrimary,
-                    ),
-                    title: '从模板创建',
-                    onTap: canWrite
-                        ? () {
-                            Navigator.pop(sheetContext);
-                            _showTemplatePicker(context);
-                          }
-                        : showUnavailable,
-                  ),
-                  AmitiaListTile(
-                    leading: _buildSheetIcon(
-                      context,
-                      Icons.history_outlined,
-                      context.accentPrimary,
-                    ),
-                    title: '角色包导入历史',
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      _showPackHistory(context);
                     },
                   ),
                   AmitiaListTile(
@@ -651,36 +505,6 @@ class _CharacterListPageState extends ConsumerState<CharacterListPage> {
                   AmitiaListTile(
                     leading: _buildSheetIcon(
                       context,
-                      Icons.file_upload_outlined,
-                      context.accentPrimary,
-                    ),
-                    title: '导入角色卡',
-                    onTap: canWrite
-                        ? () {
-                            Navigator.pop(sheetContext);
-                            _importCharacterCard();
-                          }
-                        : showUnavailable,
-                  ),
-                  AmitiaListTile(
-                    leading: _buildSheetIcon(
-                      context,
-                      Icons.file_download_outlined,
-                      context.accentPrimary,
-                    ),
-                    title: '导出角色卡',
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      _showCharacterSelection(context, '导出角色卡', (
-                        character,
-                      ) async {
-                        await _exportCharacter(character);
-                      });
-                    },
-                  ),
-                  AmitiaListTile(
-                    leading: _buildSheetIcon(
-                      context,
                       Icons.archive_outlined,
                       context.accentPrimary,
                     ),
@@ -756,147 +580,6 @@ class _CharacterListPageState extends ConsumerState<CharacterListPage> {
         );
       },
     );
-  }
-
-  Future<void> _showTemplatePicker(BuildContext context) async {
-    try {
-      final service = ref.read(characterDetailServiceProvider);
-      final templates = await service.templates();
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: dialogContext.surfacePrimary,
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.brMedium),
-          title: Text('从模板创建角色', style: AppTypography.cardTitle(dialogContext)),
-          content: SizedBox(
-            width: 560,
-            height: 420,
-            child: templates.isEmpty
-                ? const Center(child: Text('暂无可用角色模板'))
-                : ListView.separated(
-                    itemCount: templates.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (_, index) {
-                      final template = templates[index];
-                      final id = (template['id'] ?? '').toString();
-                      final name = (template['name'] ?? '未命名模板').toString();
-                      final category = (template['category'] ?? '').toString();
-                      final description = (template['description'] ?? '')
-                          .toString();
-                      return ListTile(
-                        leading: const Icon(Icons.person_add_alt_1_outlined),
-                        title: Text(name),
-                        subtitle: Text(
-                          [
-                            if (category.isNotEmpty) category,
-                            if (description.isNotEmpty) description,
-                          ].join(' · '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: id.isEmpty
-                            ? null
-                            : () async {
-                                try {
-                                  final created = await service
-                                      .createFromTemplate(
-                                        id,
-                                        roleAuthority:
-                                            (template['roleAuthority'] ?? '')
-                                                .toString(),
-                                      );
-                                  if (created == null ||
-                                      (created['id'] ?? '')
-                                          .toString()
-                                          .isEmpty) {
-                                    throw StateError('后端未返回创建后的角色');
-                                  }
-                                  ref.invalidate(characterListProvider);
-                                  if (dialogContext.mounted)
-                                    Navigator.pop(dialogContext);
-                                  if (mounted)
-                                    amitiaSnackBar(
-                                      context,
-                                      '已从模板创建 ${(created['name'] ?? name).toString()}',
-                                    );
-                                } catch (e) {
-                                  if (mounted)
-                                    amitiaSnackBar(context, '模板创建失败：$e');
-                                }
-                              },
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
-      );
-    } catch (e) {
-      if (mounted) amitiaSnackBar(context, '模板加载失败：$e');
-    }
-  }
-
-  Future<void> _showPackHistory(BuildContext context) async {
-    try {
-      final history = await ref
-          .read(characterDetailServiceProvider)
-          .packHistory();
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: dialogContext.surfacePrimary,
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.brMedium),
-          title: Text('角色包导入历史', style: AppTypography.cardTitle(dialogContext)),
-          content: SizedBox(
-            width: 560,
-            height: 420,
-            child: history.isEmpty
-                ? const Center(child: Text('暂无角色包导入记录'))
-                : ListView.separated(
-                    itemCount: history.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (_, index) {
-                      final item = history[index];
-                      final name =
-                          (item['name'] ?? item['characterName'] ?? '未命名角色')
-                              .toString();
-                      final format =
-                          (item['sourceFormat'] ?? item['format'] ?? '')
-                              .toString();
-                      final importedAt =
-                          (item['importedAt'] ?? item['createdAt'] ?? '')
-                              .toString();
-                      return ListTile(
-                        leading: const Icon(Icons.history_outlined),
-                        title: Text(name),
-                        subtitle: Text(
-                          [
-                            if (format.isNotEmpty) format,
-                            if (importedAt.isNotEmpty) importedAt,
-                          ].join(' · '),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
-      );
-    } catch (e) {
-      if (mounted) amitiaSnackBar(context, '导入历史加载失败：$e');
-    }
   }
 
   Future<void> _showArchivedCharacters(BuildContext context) async {

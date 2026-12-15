@@ -419,6 +419,25 @@ class ExtensionService {
     );
   }
 
+  Future<void> sendUIOverlayResponse({
+    required String requestId,
+    required String hostClientId,
+    required String hostSessionId,
+    Map<String, dynamic> data = const <String, dynamic>{},
+    String error = '',
+  }) async {
+    await _api.post<Map<String, dynamic>>(
+      '/api/extensions/ui/overlay-response',
+      data: <String, dynamic>{
+        'requestId': requestId.trim(),
+        'hostClientId': hostClientId.trim(),
+        'hostSessionId': hostSessionId.trim(),
+        'data': data,
+        'error': error.trim(),
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> getClientRuntimeSessionState(
     String conversationId,
   ) async {

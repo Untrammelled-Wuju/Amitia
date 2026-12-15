@@ -439,13 +439,6 @@ func (r *Runtime) ExecutePackageInstall(ctx context.Context, request PackageInst
 	if err := step(8, StepReconcileCapabilityProviders, "completed", "{}", ""); err != nil {
 		return KernelInstallResult{}, err
 	}
-	if err := r.reconcileGameHostExtension(ctx, session.ExtensionID); err != nil {
-		result, failErr := fail("reconcile_game_host", err, targetPath)
-		if err := r.reconcileGameHostExtension(context.Background(), session.ExtensionID); err != nil {
-			amitialog.Printf("[original-error] %v", err)
-		}
-		return result, failErr
-	}
 	if err := r.container.PackageRepository.ConsumePreview(ctx, session.SessionID); err != nil {
 		if err := r.container.PackageRepository.SetOperation(context.Background(), operationID, "requires_recovery", "consume_preview_session", "PACKAGE_RECOVERY_REQUIRED", err.Error(), false, guard); err != nil {
 			amitialog.Printf("[original-error] %v", err)

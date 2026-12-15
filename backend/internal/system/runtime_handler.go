@@ -15,7 +15,6 @@ func (h *Handler) RuntimeHealth(c *gin.Context) {
 func (h *Handler) RuntimeCapabilities(c *gin.Context) {
 	profile := runtimeprofile.CurrentProcessProfile()
 	capabilities := map[string]bool{
-		"gameMode":             false,
 		"devicePluginRuntime":  false,
 		"deviceExecutionPlane": false,
 		"localUIEndpoints":     false,
@@ -23,7 +22,6 @@ func (h *Handler) RuntimeCapabilities(c *gin.Context) {
 
 	switch profile {
 	case runtimeprofile.ProfileLocal:
-		capabilities["gameMode"] = true
 		capabilities["localUIEndpoints"] = true
 	case runtimeprofile.ProfileDeviceAgent:
 		capabilities["devicePluginRuntime"] = true

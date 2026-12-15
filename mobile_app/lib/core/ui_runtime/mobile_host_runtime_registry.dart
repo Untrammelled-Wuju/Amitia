@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../features/characters/presentation/pages/character_card_workshop_page.dart';
 import '../../features/characters/presentation/pages/character_detail_page.dart';
 import '../../features/characters/presentation/pages/character_teams_page.dart';
 import '../../features/continuity/presentation/pages/continuity_page.dart';
@@ -8,17 +7,13 @@ import '../../features/continuity/presentation/pages/continuity_detail_page.dart
 import '../../features/extensions/presentation/pages/agent_skills_page.dart';
 import '../../features/extensions/presentation/pages/extension_packages_page.dart';
 import '../../features/extensions/presentation/pages/mcp_list_page.dart';
-import '../../features/game_center/presentation/pages/plugin_detail_page.dart'
-    as game_center;
 import '../../features/knowledge/presentation/pages/knowledge_page.dart';
 import '../../features/memory/presentation/pages/episodic_memory_page.dart';
 import '../../features/memory/presentation/pages/memory_graph_page.dart';
 import '../../features/memory/presentation/pages/memory_overview_page.dart';
 import '../../features/memory/presentation/pages/memory_timeline_page.dart';
 import '../../features/memory/presentation/pages/user_profiles_page.dart';
-import '../../features/memory/presentation/pages/world_book_page.dart';
 import '../../features/settings/presentation/pages/mobile_user_space_host.dart';
-import '../../features/workshop/presentation/pages/pet_installations_page.dart';
 import '../../features/workshop/presentation/pages/workflow_list_page.dart';
 import 'mobile_native_page_host.dart';
 
@@ -67,26 +62,6 @@ void _registerBuiltinMobileHostRuntimes() {
   registerMobileHostRuntime(
     'host.character.teams',
     (_) => const CharacterTeamsPage(),
-  );
-  registerMobileHostRuntime(
-    'host.character.worldbook',
-    (_) => const WorldBookPage(),
-  );
-  registerMobileHostRuntime(
-    'host.creative.character-cards',
-    (_) => const CharacterCardWorkshopPage(),
-  );
-  registerMobileHostRuntime(
-    'host.creative.pet-installations',
-    (context) =>
-        PetInstallationsPage(initialReleaseId: _query(context, 'releaseId')),
-  );
-  registerMobileHostRuntime(
-    'host.game.plugin',
-    (context) => game_center.PluginDetailPage(
-      pluginId: _query(context, 'pluginId'),
-      extensionId: _query(context, 'extensionId'),
-    ),
   );
   registerMobileHostRuntime(
     'host.extensions.packages',

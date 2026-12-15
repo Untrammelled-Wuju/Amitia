@@ -9,6 +9,7 @@ import (
 
 	"github.com/u-ai/backend/internal/devicemesh"
 	"github.com/u-ai/backend/internal/extension"
+	"github.com/u-ai/backend/internal/extension/kernel"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/host_registry"
 	"github.com/u-ai/backend/internal/runtimeidentity"
@@ -23,6 +24,51 @@ func newWorkflowDeviceControlPlane(mesh *devicemesh.Runtime) extension.WorkflowD
 		return nil
 	}
 	return &workflowDeviceControlPlane{mesh: mesh}
+}
+
+type kernelDeviceMeshAdapter struct {
+	control extension.WorkflowDeviceControlPlane
+}
+
+func (a *kernelDeviceMeshAdapter) ListDevices(ctx context.Context, spaceID string) ([]kernel.DeviceMeshDeviceDescriptor, error) {
+	if a == nil || a.control == nil {
+		return nil, errors.New("device mesh unavailable")
+	}
+	items, err := a.control.ListDevices(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]kernel.DeviceMeshDeviceDescriptor, 0, len(items))
+	for _, item := range items {
+		out = append(out, kernel.DeviceMeshDeviceDescriptor{
+			DeviceID:   item.DeviceID,
+			RuntimeID:  item.RuntimeID,
+			Label:      item.Label,
+			Platform:   item.Platform,
+			Online:     item.Online,
+			LastSeenAt: item.LastSeenAt,
+		})
+	}
+	return out, nil
+}
+
+func (a *kernelDeviceMeshAdapter) InvokePlugin(ctx context.Context, spaceID, deviceID, extensionID, toolID string, input json.RawMessage) (json.RawMessage, error) {
+	if a == nil || a.control == nil {
+		return nil, errors.New("device mesh unavailable")
+	}
+	payload, err := json.Marshal(struct {
+		ExtensionID string          `json:"extensionId"`
+		ToolID      string          `json:"toolId"`
+		Input       json.RawMessage `json:"input,omitempty"`
+	}{
+		ExtensionID: extensionID,
+		ToolID:      toolID,
+		Input:       input,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.control.Invoke(ctx, spaceID, deviceID, extension.PluginMeshInvoke, payload)
 }
 
 func (p *workflowDeviceControlPlane) ListDevices(ctx context.Context, spaceID string) ([]extension.WorkflowDeviceDescriptor, error) {
@@ -96,11 +142,15 @@ func (p *workflowDeviceControlPlane) Invoke(ctx context.Context, spaceID, device
 	if err := p.mesh.DeviceReg.RequireDeviceOwnedBy(ctx, runtimeidentity.SpaceID(spaceID), runtimeidentity.DeviceID(deviceID)); err != nil {
 		return nil, err
 	}
+	runtimeType := capability.RuntimeTypeWorkflow
+	if operation == extension.PluginMeshInvoke {
+		runtimeType = capability.RuntimeTypeJavaScript
+	}
 	result, err := p.mesh.InvokeDeviceHandlerWithRuntimeType(
 		ctx,
 		runtimeidentity.SpaceID(spaceID),
 		runtimeidentity.DeviceID(deviceID),
-		capability.RuntimeTypeWorkflow,
+		runtimeType,
 		operation,
 		input,
 		45*time.Second,

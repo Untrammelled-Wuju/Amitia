@@ -49,9 +49,6 @@ func TestConfigTemplatesUseProviderLayout(t *testing.T) {
 			if cfg.Providers.GraphStore.Provider == "" {
 				t.Error("providers.graphStore.provider should be set")
 			}
-			if !cfg.DesktopPetRuntime.Enabled {
-				t.Error("desktopPetRuntime.enabled should be true in templates")
-			}
 
 			data, err := os.ReadFile(configFile)
 			if err != nil {

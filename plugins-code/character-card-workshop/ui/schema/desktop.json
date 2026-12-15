@@ -1,0 +1,1145 @@
+{
+  "schemaVersion": "schema-ui/1",
+  "type": "document",
+  "title": "角色卡工坊",
+  "lifecycle": {
+    "onMount": [
+      {
+        "action_id": "command",
+        "target": "tool",
+        "input": {
+          "action": "load"
+        }
+      }
+    ]
+  },
+  "actions": [
+    {
+      "actionId": "command",
+      "target": "tool"
+    }
+  ],
+  "dataSources": [],
+  "children": [
+    {
+      "id": "ccw-desktop-page",
+      "type": "page",
+      "children": [
+        {
+          "id": "ccw-desktop-overview",
+          "type": "key_value",
+          "props": {
+            "title": "工坊概览",
+            "columns": 4
+          },
+          "bindings": [
+            {
+              "path": "items",
+              "source": "form_state",
+              "sourcePath": "stats"
+            }
+          ]
+        },
+        {
+          "id": "ccw-desktop-tabs",
+          "type": "tabs",
+          "props": {
+            "variant": "card"
+          },
+          "children": [
+            {
+              "id": "ccw-desktop-tab-editor",
+              "type": "tab_item",
+              "props": {
+                "label": "角色卡编辑与宿主同步",
+                "name": "editor"
+              },
+              "children": [
+                {
+                  "id": "ccw-desktop-selector-card",
+                  "type": "card",
+                  "props": {
+                    "title": "选择与同步控制"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-selector-field",
+                      "type": "field",
+                      "props": {
+                        "label": "当前工作角色"
+                      },
+                      "children": [
+                        {
+                          "id": "ccw-desktop-char-select",
+                          "type": "select",
+                          "props": {
+                            "placeholder": "选择宿主角色进行编辑或新建空白卡",
+                            "filterable": true,
+                            "options": []
+                          },
+                          "bindings": [
+                            {
+                              "path": "selectedCharacterId",
+                              "source": "form_state",
+                              "default": ""
+                            },
+                            {
+                              "path": "options",
+                              "source": "form_state",
+                              "sourcePath": "characterOptions"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-action-buttons",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "ccw-desktop-load-char-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "载入选中角色",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "selectCharacter",
+                                "characterId": "$form_state.selectedCharacterId",
+                                "ai": "$form_state.ai",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-new-blank-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "新建空白角色卡",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "newBlank",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-save-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "保存并同步到宿主",
+                            "type": "primary"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "saveCharacter",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-set-active-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "设为当前活跃角色",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "setActive",
+                                "characterId": "$form_state.editor.characterId",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-save-tpl-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "保存为模板",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "saveTemplate",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-delete-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "删除当前角色",
+                            "type": "danger"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "confirmation": "确定永久删除当前宿主角色及其扩展角色卡数据吗？",
+                              "input": {
+                                "action": "deleteCharacter",
+                                "characterId": "$form_state.editor.characterId",
+                                "ai": "$form_state.ai",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ccw-desktop-core-section",
+                  "type": "section",
+                  "props": {
+                    "title": "宿主核心设定"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-core-grid",
+                      "type": "grid",
+                      "props": {
+                        "columns": 2
+                      },
+                      "children": [
+                        {
+                          "id": "ccw-desktop-ed-name",
+                          "type": "field",
+                          "props": {
+                            "label": "角色名称",
+                            "placeholder": "如：晨露"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.name",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-identity",
+                          "type": "field",
+                          "props": {
+                            "label": "身份定位",
+                            "placeholder": "如：星港档案馆管理员"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.identity",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-desc",
+                          "type": "field",
+                          "props": {
+                            "label": "角色简介 / Description",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "外貌特征、来历或核心背景"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.description",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-personality",
+                          "type": "field",
+                          "props": {
+                            "label": "性格特点 / Personality",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "性格倾向、行事习惯与情绪底色"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.personality",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-speaking",
+                          "type": "field",
+                          "props": {
+                            "label": "说话风格",
+                            "variant": "textarea",
+                            "rows": 2,
+                            "placeholder": "措辞习惯、语气词与表达节奏"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.speakingStyle",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-rel",
+                          "type": "field",
+                          "props": {
+                            "label": "与用户的关系定位",
+                            "variant": "textarea",
+                            "rows": 2,
+                            "placeholder": "例如：默契搭档 / 挚友 / 导师"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.relationshipStyle",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-base",
+                          "type": "field",
+                          "props": {
+                            "label": "基础设定 / CharacterBase",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "日常设定与世界观立足点"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.characterBase",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-boundary",
+                          "type": "field",
+                          "props": {
+                            "label": "行为边界与准则",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "绝对遵守或禁止触发的规则"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.boundaryRules",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-ed-baseprompt",
+                      "type": "field",
+                      "props": {
+                        "label": "系统提示词 / System Prompt",
+                        "variant": "textarea",
+                        "rows": 3,
+                        "placeholder": "直接注入模型系统提示词的核心设定文本"
+                      },
+                      "bindings": [
+                        {
+                          "path": "editor.basePrompt",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-ed-default-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "设为宿主默认角色",
+                        "inactiveText": "普通角色"
+                      },
+                      "bindings": [
+                        {
+                          "path": "editor.isDefault",
+                          "source": "form_state",
+                          "default": false
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ccw-desktop-v3-section",
+                  "type": "section",
+                  "props": {
+                    "title": "角色卡 V2/V3 扩展规范字段"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-v3-grid",
+                      "type": "grid",
+                      "props": {
+                        "columns": 2
+                      },
+                      "children": [
+                        {
+                          "id": "ccw-desktop-ed-nickname",
+                          "type": "field",
+                          "props": {
+                            "label": "昵称 / Nickname",
+                            "placeholder": "角色卡 V3 Nickname"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.nickname",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-creator",
+                          "type": "field",
+                          "props": {
+                            "label": "作者 / Creator",
+                            "placeholder": "创作者署名"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.creator",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-version",
+                          "type": "field",
+                          "props": {
+                            "label": "卡版本号",
+                            "placeholder": "1.0.0"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.characterVersion",
+                              "source": "form_state",
+                              "default": "1.0.0"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-tags",
+                          "type": "field",
+                          "props": {
+                            "label": "标签（逗号分隔）",
+                            "placeholder": "日常, 科幻, 原创"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.tagsText",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-scenario",
+                          "type": "field",
+                          "props": {
+                            "label": "场景设定 / Scenario",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "出场场景、时间线或对话背景"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.scenario",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-greetings",
+                          "type": "field",
+                          "props": {
+                            "label": "开场白与备选问候（每行一条）",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "第一行作为 first_mes，其余行作为 alternate_greetings"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.alternateGreetingsText",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-examples",
+                          "type": "field",
+                          "props": {
+                            "label": "对话示例 / mes_example",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "<START> 开头示例对话"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.exampleMessages",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ed-posthistory",
+                          "type": "field",
+                          "props": {
+                            "label": "后置指令 / Post-History Instructions",
+                            "variant": "textarea",
+                            "rows": 3,
+                            "placeholder": "历史上下文后的追加行为规范"
+                          },
+                          "bindings": [
+                            {
+                              "path": "editor.postHistoryInstructions",
+                              "source": "form_state",
+                              "default": ""
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-ed-creator-notes",
+                      "type": "field",
+                      "props": {
+                        "label": "作者说明 / Creator Notes",
+                        "variant": "textarea",
+                        "rows": 2,
+                        "placeholder": "角色使用建议或作者备注"
+                      },
+                      "bindings": [
+                        {
+                          "path": "editor.creatorNotes",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ccw-desktop-gallery-section",
+                  "type": "section",
+                  "props": {
+                    "title": "宿主角色库"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-characters-gallery",
+                      "type": "gallery",
+                      "props": {
+                        "variant": "cards",
+                        "minItemWidth": 280,
+                        "titleField": "title",
+                        "subtitleField": "subtitle",
+                        "summaryField": "summary",
+                        "statusField": "statusText",
+                        "publisherField": "scopeText",
+                        "platformField": "scopeBadge",
+                        "emptyText": "宿主暂无角色，点击“新建空白角色卡”或应用模板创建。",
+                        "itemActions": [
+                          {
+                            "id": "edit",
+                            "label": "编辑此卡",
+                            "type": "primary",
+                            "action_id": "command",
+                            "target": "tool",
+                            "input": {
+                              "action": "selectCharacter",
+                              "characterId": "$item.id",
+                              "ai": "$form_state.ai",
+                              "importState": "$form_state.importState",
+                              "exportState": "$form_state.exportState"
+                            }
+                          },
+                          {
+                            "id": "activate",
+                            "label": "设为活跃",
+                            "action_id": "command",
+                            "target": "tool",
+                            "input": {
+                              "action": "setActive",
+                              "characterId": "$item.id",
+                              "editor": "$form_state.editor",
+                              "ai": "$form_state.ai",
+                              "importState": "$form_state.importState",
+                              "exportState": "$form_state.exportState"
+                            }
+                          }
+                        ]
+                      },
+                      "bindings": [
+                        {
+                          "path": "items",
+                          "source": "form_state",
+                          "sourcePath": "characters"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "ccw-desktop-tab-ai",
+              "type": "tab_item",
+              "props": {
+                "label": "AI 对话共创",
+                "name": "ai"
+              },
+              "children": [
+                {
+                  "id": "ccw-desktop-ai-card",
+                  "type": "card",
+                  "props": {
+                    "title": "AI 角色共创助手"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-ai-history",
+                      "type": "text",
+                      "bindings": [
+                        {
+                          "path": "text",
+                          "source": "form_state",
+                          "sourcePath": "ai.messageText"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-ai-prompt",
+                      "type": "field",
+                      "props": {
+                        "label": "描述你想要的角色灵感或修改意见",
+                        "variant": "textarea",
+                        "rows": 4,
+                        "placeholder": "例：创建一个在图书馆值夜班的半精灵学者，说话克制但熟悉后爱冷笑话"
+                      },
+                      "bindings": [
+                        {
+                          "path": "ai.prompt",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-ai-actions",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "ccw-desktop-ai-send-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "发送给 AI 并更新编辑器草案",
+                            "type": "primary"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "aiGenerate",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-ai-clear-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "清空共创对话",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "clearAiChat",
+                                "editor": "$form_state.editor",
+                                "sandbox": "$form_state.sandbox",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "ccw-desktop-tab-sandbox",
+              "type": "tab_item",
+              "props": {
+                "label": "模板与沙盒试聊",
+                "name": "sandbox"
+              },
+              "children": [
+                {
+                  "id": "ccw-desktop-tpl-card",
+                  "type": "card",
+                  "props": {
+                    "title": "快速应用模板创建宿主角色"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-tpl-gallery",
+                      "type": "gallery",
+                      "props": {
+                        "variant": "cards",
+                        "minItemWidth": 280,
+                        "titleField": "title",
+                        "subtitleField": "subtitle",
+                        "summaryField": "summary",
+                        "statusField": "statusText",
+                        "publisherField": "scopeText",
+                        "platformField": "scopeBadge",
+                        "emptyText": "暂无模板",
+                        "itemActions": [
+                          {
+                            "id": "use_template",
+                            "label": "从模板创建",
+                            "type": "primary",
+                            "action_id": "command",
+                            "target": "tool",
+                            "input": {
+                              "action": "applyTemplate",
+                              "templateId": "$item.id",
+                              "ai": "$form_state.ai",
+                              "importState": "$form_state.importState",
+                              "exportState": "$form_state.exportState"
+                            }
+                          }
+                        ]
+                      },
+                      "bindings": [
+                        {
+                          "path": "items",
+                          "source": "form_state",
+                          "sourcePath": "templates"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ccw-desktop-sandbox-card",
+                  "type": "card",
+                  "props": {
+                    "title": "基于当前草稿进行沙盒试聊"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-sandbox-transcript",
+                      "type": "text",
+                      "bindings": [
+                        {
+                          "path": "text",
+                          "source": "form_state",
+                          "sourcePath": "sandbox.transcript"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-sandbox-input",
+                      "type": "field",
+                      "props": {
+                        "label": "试聊消息",
+                        "variant": "textarea",
+                        "rows": 3,
+                        "placeholder": "对正在编辑的角色说一句话，检验人设与口癖是否一致"
+                      },
+                      "bindings": [
+                        {
+                          "path": "sandbox.message",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-sandbox-buttons",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "ccw-desktop-sandbox-send-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "发送试聊",
+                            "type": "primary"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "sandboxSend",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-sandbox-reset-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "重置试聊并载入开场白",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "clearSandboxChat",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "importState": "$form_state.importState",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "ccw-desktop-tab-io",
+              "type": "tab_item",
+              "props": {
+                "label": "角色卡导入与导出",
+                "name": "io"
+              },
+              "children": [
+                {
+                  "id": "ccw-desktop-import-card",
+                  "type": "card",
+                  "props": {
+                    "title": "导入角色卡 (.json / .png / .charx)"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-import-picker",
+                      "type": "file_picker",
+                      "props": {
+                        "text": "选择角色卡文件并解析预览",
+                        "hint": "支持 Tavern V2/V3 JSON、内嵌元数据 PNG 及 CHARX 包",
+                        "accept": ".json,.png,.charx",
+                        "multiple": false,
+                        "type": "primary"
+                      },
+                      "actions": [
+                        {
+                          "action_id": "command",
+                          "target": "tool",
+                          "input": {
+                            "action": "parseImportFiles",
+                            "files": "$files",
+                            "editor": "$form_state.editor",
+                            "ai": "$form_state.ai",
+                            "sandbox": "$form_state.sandbox",
+                            "exportState": "$form_state.exportState"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-import-json-field",
+                      "type": "field",
+                      "props": {
+                        "label": "或粘贴角色卡 JSON 内容",
+                        "variant": "textarea",
+                        "rows": 6,
+                        "placeholder": "粘贴 chara_card_v2 / chara_card_v3 JSON"
+                      },
+                      "bindings": [
+                        {
+                          "path": "importState.jsonText",
+                          "source": "form_state",
+                          "default": ""
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-import-json-btns",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "ccw-desktop-parse-json-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "解析文本 JSON 预览",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "parseImportJson",
+                                "importState": "$form_state.importState",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ccw-desktop-import-preview-section",
+                  "type": "section",
+                  "visibleWhen": [
+                    {
+                      "field": "importState.hasPreview",
+                      "operator": "eq",
+                      "value": true
+                    }
+                  ],
+                  "props": {
+                    "title": "导入解析预览"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-import-preview-kv",
+                      "type": "key_value",
+                      "props": {
+                        "title": "角色卡校验信息",
+                        "columns": 2
+                      },
+                      "bindings": [
+                        {
+                          "path": "items",
+                          "source": "form_state",
+                          "sourcePath": "importState.previewItems"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-import-confirm-btns",
+                      "type": "button_group",
+                      "children": [
+                        {
+                          "id": "ccw-desktop-confirm-import-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "确认导入并创建宿主角色",
+                            "type": "primary"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "confirmImport",
+                                "importState": "$form_state.importState",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ccw-desktop-cancel-import-btn",
+                          "type": "button",
+                          "props": {
+                            "text": "取消预览",
+                            "type": "default"
+                          },
+                          "actions": [
+                            {
+                              "action_id": "command",
+                              "target": "tool",
+                              "input": {
+                                "action": "clearImportPreview",
+                                "editor": "$form_state.editor",
+                                "ai": "$form_state.ai",
+                                "sandbox": "$form_state.sandbox",
+                                "exportState": "$form_state.exportState"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ccw-desktop-export-card",
+                  "type": "card",
+                  "props": {
+                    "title": "导出当前编辑器角色卡"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-export-fmt-field",
+                      "type": "field",
+                      "props": {
+                        "label": "导出格式"
+                      },
+                      "children": [
+                        {
+                          "id": "ccw-desktop-export-fmt-select",
+                          "type": "select",
+                          "props": {
+                            "options": [
+                              { "label": "CHARX V3 压缩包 (.charx)", "value": "v3_charx" },
+                              { "label": "Tavern PNG 角色卡 (.v3.png)", "value": "v3_png" },
+                              { "label": "Tavern V3 JSON (.v3.json)", "value": "v3_json" },
+                              { "label": "Tavern V2 JSON (.v2.json)", "value": "v2_json" }
+                            ]
+                          },
+                          "bindings": [
+                            {
+                              "path": "exportState.format",
+                              "source": "form_state",
+                              "default": "v3_charx"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-export-btn",
+                      "type": "button",
+                      "props": {
+                        "text": "生成并下载角色卡",
+                        "type": "primary"
+                      },
+                      "actions": [
+                        {
+                          "action_id": "command",
+                          "target": "tool",
+                          "input": {
+                            "action": "exportCard",
+                            "editor": "$form_state.editor",
+                            "ai": "$form_state.ai",
+                            "sandbox": "$form_state.sandbox",
+                            "importState": "$form_state.importState",
+                            "exportState": "$form_state.exportState"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ccw-desktop-export-preview",
+                      "type": "code",
+                      "props": {
+                        "language": "json"
+                      },
+                      "bindings": [
+                        {
+                          "path": "content",
+                          "source": "form_state",
+                          "sourcePath": "exportState.text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ccw-desktop-history-card",
+                  "type": "card",
+                  "props": {
+                    "title": "近期角色卡导入记录"
+                  },
+                  "children": [
+                    {
+                      "id": "ccw-desktop-history-text",
+                      "type": "text",
+                      "bindings": [
+                        {
+                          "path": "text",
+                          "source": "form_state",
+                          "sourcePath": "importState.historyText"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

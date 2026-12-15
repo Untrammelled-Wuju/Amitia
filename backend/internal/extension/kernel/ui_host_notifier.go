@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -10,6 +11,7 @@ var (
 	ErrDialogHostUnavailable        = errors.New("ui_host: dialog host unavailable")
 	ErrDirectoryPickHostUnavailable = errors.New("ui_host: directory pick host unavailable")
 	ErrNavigationHostUnavailable    = errors.New("ui_host: navigation host unavailable")
+	ErrOverlayHostUnavailable       = errors.New("ui_host: overlay host unavailable: active UI host does not support native floating overlays")
 )
 
 type NotificationHost interface {
@@ -28,6 +30,10 @@ type NavigationHost interface {
 	Navigate(ctx context.Context, extensionID string, target string) (NavigationReceipt, error)
 }
 
+type OverlayHost interface {
+	Overlay(ctx context.Context, extensionID string, operation string, payload map[string]interface{}) (json.RawMessage, error)
+}
+
 type NavigationReceipt struct {
 	RequestID     string `json:"requestId"`
 	DeviceID      string `json:"deviceId"`
@@ -41,6 +47,7 @@ type UIHostNotifier interface {
 	DialogHost
 	DirectoryPickHost
 	NavigationHost
+	OverlayHost
 }
 
 type DefaultUIHostNotifier struct{}
@@ -63,4 +70,8 @@ func (n *DefaultUIHostNotifier) PickDirectory(ctx context.Context, extensionID s
 
 func (n *DefaultUIHostNotifier) Navigate(ctx context.Context, extensionID string, target string) (NavigationReceipt, error) {
 	return NavigationReceipt{}, ErrNavigationHostUnavailable
+}
+
+func (n *DefaultUIHostNotifier) Overlay(ctx context.Context, extensionID string, operation string, payload map[string]interface{}) (json.RawMessage, error) {
+	return nil, ErrOverlayHostUnavailable
 }

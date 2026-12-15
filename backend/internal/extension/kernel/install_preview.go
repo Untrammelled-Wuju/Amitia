@@ -82,8 +82,6 @@ func (r *Runtime) PreviewInstall(ctx context.Context, archivePath string) (Insta
 
 	compatibilityIssueCount := len(preview.Issues)
 	appendPackageHostCompatibilityIssues(manifest, &preview)
-	appendGamePluginNetworkCompatibilityIssues(manifest, &preview)
-	appendGamePluginArtifactPackageIssues(pkg, &preview)
 	if len(preview.Issues) != compatibilityIssueCount {
 		installable = false
 	}

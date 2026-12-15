@@ -108,19 +108,3 @@ runtime:
     enabled: true
     entryPath: ""
     workDir: ""
-
-desktopPetRuntime:
-  enabled: true
-  path: "/internal/desktop-pet/runtime/ws"
-  loopbackOnly: true
-  allowRemote: false
-  heartbeatIntervalMs: 10000
-  heartbeatTimeoutMs: 30000
-  maxMessageBytes: 1048576
-  registerTimeoutSec: 10
-  sendQueueSize: 64
-  commandTimeoutSec: 30
-  maxRetryAttempts: 5
-  retryBaseDelayMs: 500
-  retryMaxDelayMs: 30000
-  commandRetentionHours: 24

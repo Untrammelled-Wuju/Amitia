@@ -11,7 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	desktoppetAuth "github.com/u-ai/backend/internal/auth"
+	"github.com/u-ai/backend/internal/auth"
 	"github.com/u-ai/backend/pkg/comment/response"
 	"github.com/u-ai/backend/pkg/util"
 )
@@ -72,25 +72,12 @@ func isLoopbackRequest(c *gin.Context) bool {
 	return host == "127.0.0.1" || host == "::1" || host == "localhost"
 }
 
-func isPublicPetPath(path string) bool {
-	publicPaths := []string{
-		"/api/health",
-		"/api/desktop-pets/status",
-	}
-	for _, pp := range publicPaths {
-		if path == pp || strings.HasPrefix(path, pp+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func GetActorFromContext(c *gin.Context) (*desktoppetAuth.ActorContext, error) {
+func GetActorFromContext(c *gin.Context) (*auth.ActorContext, error) {
 	v, ok := c.Get("actorContext")
 	if !ok || v == nil {
 		return nil, errors.New("no actor context")
 	}
-	actor, ok := v.(*desktoppetAuth.ActorContext)
+	actor, ok := v.(*auth.ActorContext)
 	if !ok {
 		return nil, errors.New("invalid actor context type")
 	}

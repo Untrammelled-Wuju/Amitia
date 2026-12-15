@@ -106,7 +106,7 @@ func payloadHash(payload []byte) string {
 
 func validKind(kind string) bool {
 	switch kind {
-	case "conversation", "message", "summary", "memory", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "checkpoint", "tool-result", "project", "worldbook", "group-round", "group-delivery", "group-invitation", RuntimeStateKindRelationship, RuntimeStateKindNeeds:
+	case "conversation", "message", "summary", "memory", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "checkpoint", "tool-result", "project", "group-round", "group-delivery", "group-invitation", RuntimeStateKindRelationship, RuntimeStateKindNeeds:
 		return true
 	default:
 		return false

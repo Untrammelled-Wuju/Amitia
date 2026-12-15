@@ -1,18 +1,15 @@
 package kernel
 
 import (
-	"context"
 	"database/sql"
 	"github.com/u-ai/backend/internal/artifact"
 	"github.com/u-ai/backend/internal/browser"
-	"github.com/u-ai/backend/internal/desktoppet/integration"
 	"github.com/u-ai/backend/internal/devicemesh/server"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
 	"github.com/u-ai/backend/internal/extension/kernel/script_host"
 	"github.com/u-ai/backend/internal/extension/kernel/task_runtime"
 	"github.com/u-ai/backend/internal/extension/mcpruntime"
-	"github.com/u-ai/backend/internal/gamehost/upgrade"
 	"github.com/u-ai/backend/internal/imagegen"
 	"github.com/u-ai/backend/internal/imageprovider"
 	"github.com/u-ai/backend/internal/imageprovider/backgroundremoval"
@@ -47,11 +44,6 @@ func (b *ContainerBuilder) WithScopeRelationDB(db *sql.DB) *ContainerBuilder {
 	return b
 }
 
-func (b *ContainerBuilder) WithDesktopPetPluginCapabilities(caps integration.DesktopPetPluginCapabilities) *ContainerBuilder {
-	b.desktopPetPluginCapabilities = &caps
-	return b
-}
-
 func (b *ContainerBuilder) WithCharacterReader(r CharacterReader) *ContainerBuilder {
 	b.characterReader = r
 	return b
@@ -59,6 +51,11 @@ func (b *ContainerBuilder) WithCharacterReader(r CharacterReader) *ContainerBuil
 
 func (b *ContainerBuilder) WithCharacterRevisionReader(r CharacterRevisionReader) *ContainerBuilder {
 	b.characterRevisionReader = r
+	return b
+}
+
+func (b *ContainerBuilder) WithCharacterManager(manager CharacterManager) *ContainerBuilder {
+	b.characterManager = manager
 	return b
 }
 
@@ -160,18 +157,6 @@ func (b *ContainerBuilder) WithAndroidNativeProvider(provider capability.Android
 
 func (b *ContainerBuilder) WithIOSNativeProvider(provider capability.IOSProvider) *ContainerBuilder {
 	b.iosNativeProvider = provider
-	return b
-}
-
-type GameHostArchiveUpdater interface {
-	UpdateArchive(ctx context.Context, extensionID string, archivePath string) (*gamehostKernelUpdateResult, error)
-	GetPreviousArchivePath(ctx context.Context, extensionID string) (string, error)
-}
-
-type gamehostKernelUpdateResult = upgrade.KernelUpdateResult
-
-func (b *ContainerBuilder) WithGameHostArchiveUpdater(updater GameHostArchiveUpdater) *ContainerBuilder {
-	b.gameHostArchiveUpdater = updater
 	return b
 }
 

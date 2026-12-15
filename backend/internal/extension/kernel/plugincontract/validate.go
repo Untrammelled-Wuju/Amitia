@@ -80,8 +80,6 @@ func (m *Manifest) Validate() ValidationReport {
 	}
 	moduleIDs := make(map[string]bool)
 	contributionIDs := make(map[string]bool)
-	petContributionCount := 0
-	petResourceCount := 0
 	for moduleIndex := range m.Modules {
 		module := &m.Modules[moduleIndex]
 		modulePath := fmt.Sprintf("modules[%d]", moduleIndex)
@@ -148,15 +146,6 @@ func (m *Manifest) Validate() ValidationReport {
 		for contributionIndex := range module.Contributions {
 			contribution := &module.Contributions[contributionIndex]
 			contributionPath := fmt.Sprintf("%s.contributions[%d]", modulePath, contributionIndex)
-			if contribution.Kind == "petx" {
-				petContributionCount++
-				if kind, _ := contribution.Spec["contributionKind"].(string); kind == "pet_resource" {
-					petResourceCount++
-					if ref, _ := contribution.Spec["resourceRef"].(string); strings.TrimSpace(ref) == "" {
-						report.Add(contributionPath+".spec.resourceRef", "pet_resource_ref", "pet resource reference is required")
-					}
-				}
-			}
 			validateContribution(contributionPath, contribution, &report)
 			validateReservedMetadata(contributionPath+".metadata", contribution.Metadata, &report)
 			key := m.Plugin.ID + "/" + contribution.ID
@@ -173,9 +162,6 @@ func (m *Manifest) Validate() ValidationReport {
 		if module.Placement != "" && !module.Placement.Valid() {
 			report.Add(modulePath+".placement", "placement", "invalid placement")
 		}
-	}
-	if petContributionCount > 0 && (petContributionCount != 1 || petResourceCount != 1) {
-		report.Add("modules", "petx_one_resource", "a petx package must contain exactly one pet resource contribution")
 	}
 	validatePermissions("permissions", m.Permissions, &report)
 	validateResources("resources", m.Resources, &report)

@@ -160,8 +160,6 @@ func sectionRank(sectionType SectionType) int {
 		return 41
 	case SectionTypeContinuityContext:
 		return 42
-	case SectionTypeRelationshipTime:
-		return 42
 	case SectionTypeMemoryInjectRaw:
 		return 45
 	case SectionTypeMemoryExtractRaw:

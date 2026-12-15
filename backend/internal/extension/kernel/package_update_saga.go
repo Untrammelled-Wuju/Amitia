@@ -433,13 +433,6 @@ func (r *Runtime) ExecutePackageUpdate(ctx context.Context, request PackageInsta
 		return KernelInstallResult{}, r.failPackageUpdateOperation(op.OperationID, "record_version", err, compensation, guard)
 	}
 	compensation.versionRecorded = true
-	if err := r.prepareGameHostExtensionAfterPackageGenerationChange(ctx, confirmed.session.ExtensionID); err != nil {
-		failErr := r.failPackageUpdateOperation(op.OperationID, "prepare_game_host_generation", err, compensation, guard)
-		if err := r.prepareGameHostExtensionAfterPackageGenerationChange(context.Background(), confirmed.session.ExtensionID); err != nil {
-			amitialog.Printf("[original-error] %v", err)
-		}
-		return KernelInstallResult{}, failErr
-	}
 	if err := r.restoreExtensionAfterPackageSwap(ctx, current.ExtensionID, wasEnabled); err != nil {
 		return KernelInstallResult{}, r.failPackageUpdateOperation(op.OperationID, StepActivateTargetGeneration, err, compensation, guard)
 	}
@@ -598,11 +591,6 @@ func (c *packageUpdateCompensation) run() error {
 	}
 	if err := c.runtime.restorePackageMigrationState(context.Background(), c.rollbackPoint); err != nil {
 		failures = append(failures, err)
-	}
-	if c.repositoriesCommitted || c.switched {
-		if err := c.runtime.prepareGameHostExtensionAfterPackageGenerationChange(context.Background(), c.rollbackPoint.ExtensionID); err != nil {
-			failures = append(failures, fmt.Errorf("restore game host generation state: %w", err))
-		}
 	}
 	if c.quiesced && len(failures) == 0 {
 		if err := c.runtime.restoreExtensionAfterPackageSwap(context.Background(), domain.ExtensionID(c.rollbackPoint.ExtensionID), c.wasEnabled); err != nil {

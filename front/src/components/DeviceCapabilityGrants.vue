@@ -49,8 +49,6 @@ const labels: Record<string, string> = {
   "workflow.execute": "工作流",
   "extension.invoke": "扩展能力",
   "browser.invoke": "浏览器",
-  "desktop.pet": "桌宠",
-  "game.execute": "游戏模式",
 };
 const capabilityLabel = (id: string) => labels[id] ? `${labels[id]} · ${id}` : id;
 const management = useDeviceManagementIntent(() => { generation++; intent = null; grants.value = []; error.value = "原Core或设备权限已变化，请重新打开授权页面"; });

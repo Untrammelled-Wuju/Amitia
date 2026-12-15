@@ -157,16 +157,58 @@ export interface AmitiaDesktopAPI {
   getZoomFactor(): Promise<number>;
   writeClipboardText(text: string): Promise<void>;
   readClipboardText(): Promise<string>;
-  notifyDesktopPetChatState(payload: {
-    state:
-      | "assistant_listening"
-      | "assistant_thinking"
-      | "assistant_speaking"
-      | "assistant_finished"
-      | "assistant_error";
-    roundId?: string;
+  overlay?: {
+    open(spec: {
+      overlayId?: string;
+      extensionId?: string;
+      url?: string;
+      title?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      alwaysOnTop?: boolean;
+      clickThrough?: boolean;
+      opacity?: number;
+      visible?: boolean;
+    }): Promise<Record<string, unknown>>;
+    update(patch: {
+      overlayId: string;
+      extensionId?: string;
+      url?: string;
+      title?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      alwaysOnTop?: boolean;
+      clickThrough?: boolean;
+      opacity?: number;
+      visible?: boolean;
+    }): Promise<Record<string, unknown>>;
+    close(overlayId: string, extensionId?: string): Promise<Record<string, unknown>>;
+    list(): Promise<{ overlays: Array<Record<string, unknown>> }>;
+  };
+  emitConversationEvent?(payload: {
+    eventType: string;
+    phase: "listening" | "thinking" | "speaking" | "completed" | "failed";
+    conversationId?: string;
+    characterId?: string;
+    turnId?: string;
     error?: string;
-  }): void;
+    timestamp?: string;
+  }): Promise<void>;
+  onConversationEvent?(
+    callback: (payload: {
+      eventType: string;
+      phase: string;
+      conversationId?: string;
+      characterId?: string;
+      turnId?: string;
+      error?: string;
+      timestamp?: string;
+    }) => void,
+  ): () => void;
   getAutoLaunch(): Promise<boolean>;
   setAutoLaunch(enabled: boolean): Promise<boolean>;
   onAutoLaunchChanged(callback: (enabled: boolean) => void): () => void;

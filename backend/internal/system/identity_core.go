@@ -15,9 +15,6 @@ var identityCoreFields = []string{
 	"identity",
 	"character_base",
 	"boundary_rules",
-	"gender",
-	"pronoun",
-	"self_reference",
 	"life_identity",
 }
 
@@ -36,16 +33,12 @@ var identityGrowthAllowedFields = []string{
 var identityCoreJSONFields = map[string]string{
 	"systemPrompt":   "character_base",
 	"boundaryRules":  "boundary_rules",
-	"selfReference":  "self_reference",
 	"lifeIdentity":   "life_identity",
 	"name":           "name",
 	"identity":       "identity",
-	"gender":         "gender",
-	"pronoun":        "pronoun",
 	"character_base": "character_base",
 	"system_prompt":  "character_base",
 	"boundary_rules": "boundary_rules",
-	"self_reference": "self_reference",
 	"life_identity":  "life_identity",
 }
 

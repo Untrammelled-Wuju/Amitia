@@ -8,7 +8,6 @@ describe("runtime capabilities", () => {
       data: {
         runtimeProfile: "local",
         capabilities: {
-          gameMode: true,
           devicePluginRuntime: true,
           deviceExecutionPlane: true,
           localUIEndpoints: true,
@@ -17,7 +16,7 @@ describe("runtime capabilities", () => {
     });
 
     expect(snapshot.runtimeProfile).toBe("local");
-    expect(snapshot.capabilities.gameMode).toBe(true);
+    expect(snapshot.capabilities.localUIEndpoints).toBe(true);
     expect(snapshot.loaded).toBe(true);
   });
 
@@ -26,7 +25,6 @@ describe("runtime capabilities", () => {
       data: {
         runtimeProfile: "cloud-core",
         capabilities: {
-          gameMode: "true",
           devicePluginRuntime: 1,
         },
       },
@@ -34,27 +32,10 @@ describe("runtime capabilities", () => {
 
     expect(snapshot.runtimeProfile).toBe("cloud-core");
     expect(snapshot.capabilities).toEqual({
-      gameMode: false,
       devicePluginRuntime: false,
       deviceExecutionPlane: false,
       localUIEndpoints: false,
     });
-  });
-
-  it("trusts an explicit Game Mode capability from a known cloud-core runtime", () => {
-    const snapshot = parseRuntimeCapabilitiesPayload({
-      data: {
-        runtimeProfile: "cloud-core",
-        capabilities: {
-          gameMode: true,
-          devicePluginRuntime: true,
-          deviceExecutionPlane: true,
-          localUIEndpoints: true,
-        },
-      },
-    });
-
-    expect(snapshot.capabilities.gameMode).toBe(true);
   });
 
   it("fails closed for an unknown runtime profile", () => {
@@ -62,7 +43,6 @@ describe("runtime capabilities", () => {
       data: {
         runtimeProfile: "future-profile",
         capabilities: {
-          gameMode: true,
           devicePluginRuntime: true,
           deviceExecutionPlane: true,
           localUIEndpoints: true,
@@ -71,11 +51,9 @@ describe("runtime capabilities", () => {
     });
 
     expect(snapshot.capabilities).toEqual({
-      gameMode: false,
       devicePluginRuntime: false,
       deviceExecutionPlane: false,
       localUIEndpoints: false,
     });
   });
-
 });

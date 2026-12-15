@@ -23,8 +23,8 @@ vi.mock("@/runtime/request-auth", () => ({
   createAuthenticatedFetchInit: vi.fn(async () => ({})),
 }));
 
-vi.mock("@/runtime/desktop-pet-chat-state", () => ({
-  notifyDesktopPetChatState: vi.fn(),
+vi.mock("@/runtime/conversation-runtime-events", () => ({
+  emitConversationRuntimeEvent: vi.fn(),
 }));
 
 import { useConversationRuntime } from "@/composables/useConversationRuntime";

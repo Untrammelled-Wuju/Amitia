@@ -15,8 +15,6 @@ type Policy struct {
 	GraphStore      bool
 	ChannelSidecars bool
 
-	DesktopPet bool
-
 	DeviceExecutionPlane bool
 	DevicePluginRuntime  bool
 
@@ -57,8 +55,6 @@ func PolicyFor(profile Profile) Policy {
 			GraphStore:      true,
 			ChannelSidecars: true,
 
-			DesktopPet: true,
-
 			DeviceExecutionPlane: true,
 			DevicePluginRuntime:  true,
 
@@ -80,8 +76,6 @@ func PolicyFor(profile Profile) Policy {
 			GraphStore:      true,
 			ChannelSidecars: true,
 
-			DesktopPet: false,
-
 			DeviceExecutionPlane: false,
 			DevicePluginRuntime:  false,
 
@@ -102,11 +96,6 @@ func PolicyFor(profile Profile) Policy {
 			VectorStore:     false,
 			GraphStore:      false,
 			ChannelSidecars: false,
-
-			// The pet body is a device capability. In cloud deployments the
-			// Business Core remains remote, while package installation, renderer
-			// state and Runtime v1 are hosted by this device-agent.
-			DesktopPet: true,
 
 			DeviceExecutionPlane: true,
 			DevicePluginRuntime:  true,

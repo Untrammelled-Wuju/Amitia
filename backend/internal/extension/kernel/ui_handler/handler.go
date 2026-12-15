@@ -38,6 +38,11 @@ type DirectoryPickResolver interface {
 	FailDirectoryPick(requestID string, hostClientID string, hostSessionID string, err error) bool
 }
 
+type OverlayResolver interface {
+	ResolveOverlay(requestID string, hostClientID string, hostSessionID string, data json.RawMessage) bool
+	FailOverlay(requestID string, hostClientID string, hostSessionID string, err error) bool
+}
+
 type NavigationResolver interface {
 	ResolveNavigationWithHost(requestID, hostClientID, hostSessionID, route, responseError string) bool
 }
@@ -74,6 +79,7 @@ type HTTPHandler struct {
 	schemaLookup          func(extensionID, contributionID string) (json.RawMessage, bool)
 	dialogResolver        DialogResolver
 	directoryPickResolver DirectoryPickResolver
+	overlayResolver       OverlayResolver
 	navigationResolver    NavigationResolver
 	clientRuntimeResolver ClientRuntimeCommandResolver
 	clipboardResolver     ClipboardResolver
@@ -133,6 +139,10 @@ func (h *HTTPHandler) SetDirectoryPickResolver(r DirectoryPickResolver) {
 	h.directoryPickResolver = r
 }
 
+func (h *HTTPHandler) SetOverlayResolver(r OverlayResolver) {
+	h.overlayResolver = r
+}
+
 func (h *HTTPHandler) SetNavigationResolver(r NavigationResolver) {
 	h.navigationResolver = r
 }
@@ -178,6 +188,7 @@ func (h *HTTPHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/extension/composer/action/", h.handleComposerAction)
 	mux.HandleFunc("/api/extensions/ui/dialog-response", h.handleDialogResponse)
 	mux.HandleFunc("/api/extensions/ui/directory-pick-response", h.handleDirectoryPickResponse)
+	mux.HandleFunc("/api/extensions/ui/overlay-response", h.handleOverlayResponse)
 	mux.HandleFunc("/api/extensions/ui/navigation-response", h.handleNavigationResponse)
 	mux.HandleFunc("/api/extensions/ui/client-runtime-response", h.handleClientRuntimeResponse)
 	mux.HandleFunc("/api/extensions/ui/client-runtime-state", h.handleClientRuntimeState)
@@ -1776,6 +1787,48 @@ func (h *HTTPHandler) handleDirectoryPickResponse(w http.ResponseWriter, r *http
 	}
 	if !h.directoryPickResolver.ResolveDirectoryPick(req.RequestID, req.HostClientID, req.HostSessionID, req.Path) {
 		writeError(w, http.StatusNotFound, "directory_pick_not_found", "no pending directory pick with id: "+req.RequestID)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "requestId": req.RequestID})
+}
+
+func (h *HTTPHandler) handleOverlayResponse(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	if h.overlayResolver == nil {
+		writeError(w, http.StatusServiceUnavailable, "overlay_resolver_unavailable", "overlay resolver not configured")
+		return
+	}
+	var req struct {
+		RequestID     string          `json:"requestId"`
+		Data          json.RawMessage `json:"data"`
+		Error         string          `json:"error"`
+		HostClientID  string          `json:"hostClientId"`
+		HostSessionID string          `json:"hostSessionId"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "payload_invalid", err.Error())
+		return
+	}
+	if req.RequestID == "" {
+		writeError(w, http.StatusBadRequest, "missing_param", "requestId is required")
+		return
+	}
+	if req.Error != "" {
+		if !h.overlayResolver.FailOverlay(req.RequestID, req.HostClientID, req.HostSessionID, errors.New(req.Error)) {
+			writeError(w, http.StatusNotFound, "overlay_request_not_found", "no pending overlay request with id: "+req.RequestID)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "requestId": req.RequestID})
+		return
+	}
+	if len(req.Data) == 0 {
+		req.Data = json.RawMessage(`{}`)
+	}
+	if !h.overlayResolver.ResolveOverlay(req.RequestID, req.HostClientID, req.HostSessionID, req.Data) {
+		writeError(w, http.StatusNotFound, "overlay_request_not_found", "no pending overlay request with id: "+req.RequestID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "requestId": req.RequestID})

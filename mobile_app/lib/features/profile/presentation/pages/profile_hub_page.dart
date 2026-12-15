@@ -23,16 +23,6 @@ class ProfileHubPage extends ConsumerWidget {
     icon: AmitiaIconGlyph.characters,
     route: AppRoutes.meCharacters,
   );
-  static const _workshopEntry = _ProfileEntry(
-    title: '创意工坊',
-    icon: AmitiaIconGlyph.workshop,
-    route: AppRoutes.workshop,
-  );
-  static const _gameEntry = _ProfileEntry(
-    title: '游戏模式',
-    icon: AmitiaIconGlyph.game,
-    route: AppRoutes.gameCenter,
-  );
   static const _channelsEntry = _ProfileEntry(
     title: '渠道消息',
     icon: AmitiaIconGlyph.channels,
@@ -51,8 +41,6 @@ class ProfileHubPage extends ConsumerWidget {
     ).any((item) => item.id == UINavigationRegistry.channelMessagesItem.id);
     return <_ProfileEntry>[
       _charactersEntry,
-      _workshopEntry,
-      _gameEntry,
       if (showChannels) _channelsEntry,
       _settingsEntry,
     ];

@@ -10,7 +10,6 @@ import (
 	"github.com/u-ai/backend/internal/character"
 	"github.com/u-ai/backend/internal/chat"
 	chatlocalmodel "github.com/u-ai/backend/internal/chat/localmodel"
-	"github.com/u-ai/backend/internal/devicemesh/gamemode"
 	"github.com/u-ai/backend/internal/extension"
 	"github.com/u-ai/backend/internal/extension/kernel/script_host"
 	"github.com/u-ai/backend/internal/imagegen"
@@ -40,14 +39,8 @@ func (b *appServicesBuilder) buildCoreFoundation() error {
 	if err != nil {
 		return err
 	}
-	b.gameModeService, err = gamemode.NewService(b.ctx.DB)
-	if err != nil {
-		return fmt.Errorf("initialize game mode service: %w", err)
-	}
 	b.temporalSvc = temporal.NewService(temporal.NewRepository(b.ctx.DB), temporal.SystemClock{})
 	b.memoryConsumers = &ownedMemoryConsumers{profile: b.runtimeProfile}
-	relTimeRepo := temporal.NewRelationshipTimeRepository(b.ctx.DB, temporal.SystemClock{})
-	b.relTimeCoordinator = temporal.NewRelationshipTimeCoordinator(relTimeRepo, temporal.SystemClock{})
 	b.knowledgeSvc = knowledge.NewService(b.ctx)
 	tool.SetKnowledgeService(b.knowledgeSvc)
 	visionRepo := vision.NewRepository(b.ctx.DB)
@@ -80,6 +73,7 @@ func (b *appServicesBuilder) buildCoreFoundation() error {
 	b.kernelDBPath = filepath.Join(b.kernelRoot, "kernel.db")
 	b.charRepo = character.NewRepository(b.ctx)
 	b.kernelCharReader = newKernelCharacterReader()
+	b.kernelCharReader.db = b.ctx.DB
 	b.kernelConvReader = newKernelConversationReader()
 	b.kernelConversationCreator = newConversationCreatorAdapter()
 	b.kernelProjectAdapter = newProjectAdapter()

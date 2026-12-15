@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/u-ai/backend/internal/delivery"
-	"github.com/u-ai/backend/internal/desktoppet/plugin_boundary"
 	"github.com/u-ai/backend/internal/deviceruntime"
 	coreexec "github.com/u-ai/backend/internal/execution"
 	"github.com/u-ai/backend/internal/extension/kernel/adapterprovider"
@@ -62,7 +61,6 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/wasm_runtime"
 	"github.com/u-ai/backend/internal/extension/kernel/workflow"
 	"github.com/u-ai/backend/internal/extension/runtimegate"
-	"github.com/u-ai/backend/internal/gamehost"
 	"github.com/u-ai/backend/internal/imageprovider/backgroundremoval"
 	"github.com/u-ai/backend/internal/runtimeidentity"
 	"github.com/u-ai/backend/internal/runtimeprofile"
@@ -103,8 +101,12 @@ type Container struct {
 	ContributionRepository sqlite.ContributionRepository
 	EnablementStore        enablement.StateStore
 	RuntimeRepository      domain.RuntimeRepository
-	ExtensionStateStore    *sqlite.ExtensionStateStoreRepository
-	OperationRepository    sqlite.OperationRepository
+	ExtensionStateStore       *sqlite.ExtensionStateStoreRepository
+	ExtensionDeviceStateStore *sqlite.ExtensionDeviceStateStoreRepository
+	ExtensionDeviceLeaseStore *sqlite.ExtensionDeviceLeaseStoreRepository
+	AgentWakeup               *AgentWakeupHolder
+	DeviceMeshControl         *DeviceMeshControlHolder
+	OperationRepository       sqlite.OperationRepository
 	ScopeRepository        sqlite.ScopeRepository
 	PermissionRepository   sqlite.PermissionRepository
 	ResourceRepository     sqlite.ResourceRepository
@@ -208,7 +210,6 @@ type Container struct {
 	DesktopHost              *desktop.DesktopHost
 	DesktopAPI               *desktop.DesktopAPI
 	DesktopActionBridge      *DesktopActionBridge
-	DesktopPetPluginBoundary *plugin_boundary.DesktopPetPluginBoundary
 	PackageDistribution      *package_distribution.Service
 
 	ObservabilityStore observability.StorageBackend
@@ -258,8 +259,6 @@ type Container struct {
 
 	PageSessionRepository *sqlite.SQLitePageSessionRepository
 	CandidateRepository   *CandidateRepository
-
-	GameHost *gamehost.GameHostContainer
 
 	RuntimeProfile              runtimeprofile.Profile
 	RuntimePolicy               runtimeprofile.Policy
@@ -437,11 +436,6 @@ func (c *Container) Close() error {
 			firstErr = err
 		}
 	}
-	if c.GameHost != nil {
-		if err := c.GameHost.Shutdown(context.Background()); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
 	return firstErr
 }
 
@@ -591,29 +585,10 @@ func (c *Container) Recover(ctx context.Context) error {
 				}
 			}
 
-			gameHostOwned := make(map[domain.ModuleID]struct{})
-			for _, cd := range contribs {
-				if cd.EffectiveAdapter() != domain.ContributionAdapterGame {
-					continue
-				}
-				moduleIDs, err := gameHostContributionRuntimeModules(cd)
-				if err != nil {
-					continue
-				}
-				for _, moduleID := range moduleIDs {
-					gameHostOwned[moduleID] = struct{}{}
-				}
-			}
-
-			c.ensureGameHostServicePermissionGrants(ctx, inst.ExtensionID, gameHostOwned, modules)
-
 			runtimeFailed := false
 			runtimeResults := make(map[domain.ModuleID]capability.RuntimeReadyResult)
 			if c.RuntimeSupervisor != nil && (c.PluginActivation == nil || c.PluginActivation.Resident(string(inst.ExtensionID))) {
 				for _, mod := range modules {
-					if isGameHostOwnedRuntimeModule(gameHostOwned, mod.ID) {
-						continue
-					}
 					if mod.Runtime != nil && mod.Runtime.Type != "" && mod.Runtime.Type != domain.RuntimeTypeBuiltin {
 						spec := buildModuleInstanceSpec(inst.ExtensionID, mod.ID, mod.Runtime, inst.Generation)
 						result := c.RuntimeSupervisor.Reconcile(ctx, runtime_supervisor.ReconcileRequest{

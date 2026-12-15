@@ -5,6 +5,16 @@ import 'design_tokens.dart';
 class AppTheme {
   AppTheme._();
 
+  static ScrollbarThemeData _scrollbarTheme(Color thumbColor) {
+    return ScrollbarThemeData(
+      thumbVisibility: WidgetStateProperty.all(false),
+      trackVisibility: WidgetStateProperty.all(false),
+      thickness: WidgetStateProperty.all(4),
+      radius: const Radius.circular(999),
+      thumbColor: WidgetStateProperty.all(thumbColor.withValues(alpha: 0.45)),
+    );
+  }
+
   static ThemeData lightTheme() {
     final colors = AppColors.light;
     return ThemeData(
@@ -130,6 +140,7 @@ class AppTheme {
         linearTrackColor: colors.accentSoft,
         linearMinHeight: 6,
       ),
+      scrollbarTheme: _scrollbarTheme(colors.textTertiary),
     );
   }
 
@@ -258,6 +269,7 @@ class AppTheme {
         linearTrackColor: colors.accentSoft,
         linearMinHeight: 6,
       ),
+      scrollbarTheme: _scrollbarTheme(colors.textTertiary),
     );
   }
 }

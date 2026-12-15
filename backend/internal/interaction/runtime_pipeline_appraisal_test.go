@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/u-ai/backend/internal/personality"
 	"github.com/u-ai/backend/internal/psyche/appraisal"
 	"github.com/u-ai/backend/internal/psyche/budget"
 )
@@ -67,8 +66,6 @@ func (l testRuntimeProfileLoader) Load(ctx context.Context, scope InteractionSco
 
 func TestAppraisalDifferentEventTypesProduceDistinctResults(t *testing.T) {
 	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
-	pc := personality.NewCompiler(personality.DefaultCompilerConfig())
-
 	testCases := []struct {
 		label    string
 		message  string
@@ -161,7 +158,6 @@ func TestAppraisalDifferentEventTypesProduceDistinctResults(t *testing.T) {
 		p := NewRuntimePipeline(registry, NewPathClassifier(), NewTokenBudgetManager(1200))
 		p.SetAppraisalEngine(eng)
 		p.SetBudgetController(budget.NewBudgetController(10.0))
-		p.SetPersonalityCompiler(pc)
 
 		scope := InteractionScope{
 			SpaceID:        fmt.Sprintf("user-%d", i),
@@ -248,145 +244,6 @@ func TestAppraisalDifferentEventTypesProduceDistinctResults(t *testing.T) {
 	}
 }
 
-func TestAppraisalPersonalitySensitivityModulatesResult(t *testing.T) {
-	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
-
-	highBoundaryConfig := map[string]interface{}{
-		"boundary":          0.95,
-		"warmth":            0.5,
-		"affection":         0.3,
-		"conflictAvoidance": 0.5,
-		"directness":        0.5,
-	}
-	lowBoundaryConfig := map[string]interface{}{
-		"boundary":          0.15,
-		"warmth":            0.5,
-		"affection":         0.3,
-		"conflictAvoidance": 0.5,
-		"directness":        0.5,
-	}
-
-	message := "我好喜欢你，我们可以加个好友私下聊吗？"
-	relation := RelationshipState{
-		Trust: 0.2, Familiarity: 0.15, Security: 0.3,
-		Tension: 0.3, RepairConfidence: 0.4, Boundary: 0.4,
-	}
-
-	runWithConfig := func(cfg map[string]interface{}) *AppraisalResult {
-		registry := NewContextLoaderRegistry()
-		registry.Register(testRoleStateLoader{})
-		registry.Register(testRelationshipLoader{state: relation})
-		registry.Register(testMemoryLoader{memories: nil})
-		registry.Register(testRuntimeProfileLoader{config: cfg})
-
-		p := NewRuntimePipeline(registry, NewPathClassifier(), NewTokenBudgetManager(1200))
-		p.SetAppraisalEngine(eng)
-		p.SetBudgetController(budget.NewBudgetController(10.0))
-		p.SetPersonalityCompiler(personality.NewCompiler(personality.DefaultCompilerConfig()))
-
-		scope := InteractionScope{
-			SpaceID: "user-boundary", CharacterID: "char-boundary",
-			ConversationID: "conv-boundary", Channel: "web", Source: "web",
-			RequestID: "req-boundary",
-		}.Normalize()
-
-		assembly := p.Assemble(context.Background(), scope, &ProcessRequest{
-			Message: message, Channel: "web", Source: "web",
-			SpaceID: scope.SpaceID, CharacterID: scope.CharacterID,
-			RequestID: scope.RequestID,
-		})
-		return assembly.Appraisal
-	}
-
-	highResult := runWithConfig(highBoundaryConfig)
-	lowResult := runWithConfig(lowBoundaryConfig)
-
-	if highResult == nil || lowResult == nil {
-		t.Fatal("appraisal results are nil")
-	}
-
-	if highResult.RelationshipDelta >= lowResult.RelationshipDelta {
-		t.Logf("高边界: PsycheDelta=%.4f RelationshipDelta=%.4f Severity=%.4f",
-			highResult.PsycheDelta, highResult.RelationshipDelta, highResult.Severity)
-		t.Logf("低边界: PsycheDelta=%.4f RelationshipDelta=%.4f Severity=%.4f",
-			lowResult.PsycheDelta, lowResult.RelationshipDelta, lowResult.Severity)
-		t.Errorf("高边界性格应产生更负面的关系delta: high=%.4f low=%.4f",
-			highResult.RelationshipDelta, lowResult.RelationshipDelta)
-	}
-
-	t.Logf("高边界性格越界场景: PsycheDelta=%.4f RelationshipDelta=%.4f",
-		highResult.PsycheDelta, highResult.RelationshipDelta)
-	t.Logf("低边界性格越界场景: PsycheDelta=%.4f RelationshipDelta=%.4f",
-		lowResult.PsycheDelta, lowResult.RelationshipDelta)
-}
-
-func TestAppraisalRejectionSensitivityAffectsColdResponse(t *testing.T) {
-	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
-
-	highRejectConfig := map[string]interface{}{
-		"boundary":          0.6,
-		"warmth":            0.5,
-		"affection":         0.4,
-		"conflictAvoidance": 0.9,
-		"directness":        0.2,
-	}
-	lowRejectConfig := map[string]interface{}{
-		"boundary":          0.6,
-		"warmth":            0.5,
-		"affection":         0.4,
-		"conflictAvoidance": 0.2,
-		"directness":        0.8,
-	}
-
-	message := "哦，随便吧。"
-	relation := RelationshipState{
-		Trust: 0.4, Familiarity: 0.3, Security: 0.4,
-		Tension: 0.5, RepairConfidence: 0.3, Boundary: 0.5,
-	}
-
-	runWithConfig := func(cfg map[string]interface{}) *AppraisalResult {
-		registry := NewContextLoaderRegistry()
-		registry.Register(testRoleStateLoader{})
-		registry.Register(testRelationshipLoader{state: relation})
-		registry.Register(testMemoryLoader{memories: nil})
-		registry.Register(testRuntimeProfileLoader{config: cfg})
-
-		p := NewRuntimePipeline(registry, NewPathClassifier(), NewTokenBudgetManager(1200))
-		p.SetAppraisalEngine(eng)
-		p.SetBudgetController(budget.NewBudgetController(10.0))
-		p.SetPersonalityCompiler(personality.NewCompiler(personality.DefaultCompilerConfig()))
-
-		scope := InteractionScope{
-			SpaceID: "user-reject", CharacterID: "char-reject",
-			ConversationID: "conv-reject", Channel: "web", Source: "web",
-			RequestID: "req-reject",
-		}.Normalize()
-
-		assembly := p.Assemble(context.Background(), scope, &ProcessRequest{
-			Message: message, Channel: "web", Source: "web",
-			SpaceID: scope.SpaceID, CharacterID: scope.CharacterID,
-			RequestID: scope.RequestID,
-		})
-		return assembly.Appraisal
-	}
-
-	highResult := runWithConfig(highRejectConfig)
-	lowResult := runWithConfig(lowRejectConfig)
-
-	if highResult == nil || lowResult == nil {
-		t.Fatal("appraisal results are nil")
-	}
-
-	if highResult.PsycheDelta >= lowResult.PsycheDelta {
-		t.Logf("高拒绝敏感: PsycheDelta=%.4f RelationshipDelta=%.4f Severity=%.4f",
-			highResult.PsycheDelta, highResult.RelationshipDelta, highResult.Severity)
-		t.Logf("低拒绝敏感: PsycheDelta=%.4f RelationshipDelta=%.4f Severity=%.4f",
-			lowResult.PsycheDelta, lowResult.RelationshipDelta, lowResult.Severity)
-		t.Errorf("高拒绝敏感性格应对冷淡产生更负面的心理变化: high=%.4f low=%.4f",
-			highResult.PsycheDelta, lowResult.PsycheDelta)
-	}
-}
-
 func TestAppraisalNeedDeltasVaryByEventType(t *testing.T) {
 	eng := appraisal.NewEngine(appraisal.DefaultAppraisalConfig())
 	config := map[string]interface{}{
@@ -417,7 +274,6 @@ func TestAppraisalNeedDeltasVaryByEventType(t *testing.T) {
 			p := NewRuntimePipeline(registry, NewPathClassifier(), NewTokenBudgetManager(1200))
 			p.SetAppraisalEngine(eng)
 			p.SetBudgetController(budget.NewBudgetController(10.0))
-			p.SetPersonalityCompiler(personality.NewCompiler(personality.DefaultCompilerConfig()))
 
 			scope := InteractionScope{
 				SpaceID: "user-need", CharacterID: "char-need",

@@ -12,39 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/u-ai/backend/internal/character/card"
 	"github.com/u-ai/backend/internal/requestidentity"
 	"github.com/u-ai/backend/internal/sync"
 	"github.com/u-ai/backend/pkg/app"
 	"gorm.io/gorm"
 )
-
-type CardPreviewResult struct {
-	RoleAuthority string                     `json:"roleAuthority,omitempty"`
-	Preview       *card.CharacterCardPreview `json:"preview"`
-	SourceHash    string                     `json:"sourceHash"`
-	ImportID      string                     `json:"importId"`
-	Format        card.CharacterCardFormat   `json:"format"`
-}
-
-type CardImportResult struct {
-	RoleAuthority          string `json:"roleAuthority,omitempty"`
-	ImportID               string `json:"importId"`
-	CharacterID            string `json:"characterId"`
-	Name                   string `json:"name"`
-	SourceFormat           string `json:"sourceFormat"`
-	Status                 string `json:"status"`
-	LorebookEntryCount     int    `json:"lorebookEntryCount"`
-	WorldbookImportedCount int    `json:"worldbookImportedCount"`
-}
-
-type CardExportResult struct {
-	ResourceURI string `json:"resourceUri"`
-	Format      string `json:"format"`
-	Filename    string `json:"filename"`
-	SizeBytes   int64  `json:"sizeBytes"`
-	ContentHash string `json:"contentHash"`
-}
 
 type Service interface {
 	List(includeDisabled bool) ([]Character, error)
@@ -53,23 +25,7 @@ type Service interface {
 	Update(id string, req *UpdateCharacterRequest) (*Character, error)
 	Delete(id string) error
 	SetActive(id string) (*Character, error)
-	ListTemplates() ([]CharacterTemplate, error)
-	GetTemplateByID(id string) (*CharacterTemplate, error)
-	CreateFromTemplate(id string, nameOverride string, spaceID string) (*Character, error)
-	ListPackHistory() ([]map[string]interface{}, error)
-	GetRoleProfile(characterID string) (*RoleProfileResponse, error)
-	UpdateRoleProfile(characterID string, updates map[string]interface{}) (*RoleProfileResponse, error)
 	UpdateAvatar(id string, avatarUrl string) error
-	PreviewCard(data []byte, filename string) (*CardPreviewResult, error)
-	ImportCard(data []byte, filename string, confirm bool) (*CardImportResult, error)
-	ExportCard(characterID string, format string) (*CardExportResult, []byte, error)
-	GetCardData(characterID string) (*card.CharacterCardData, error)
-	UpdateCardData(characterID string, cardData *card.CharacterCardData) error
-}
-
-type CardWorldbookBridge interface {
-	ImportCardWorldbook(ctx context.Context, importID, sourceHash, spaceID, characterID string, entries []card.CharacterBookEntry) (int, error)
-	ExportCardWorldbook(ctx context.Context, spaceID, characterID string) (*card.CharacterBook, error)
 }
 
 type AgentRoleLifecycle interface {
@@ -77,43 +33,19 @@ type AgentRoleLifecycle interface {
 	ArchiveRoleAgent(tx *gorm.DB, character *Character) error
 }
 
-type CardImportOperation struct {
-	SpaceID           string `gorm:"column:space_id;primaryKey"`
-	ID                string `gorm:"column:id;primaryKey"`
-	SourceHash        string `gorm:"column:source_hash"`
-	CharacterID       string `gorm:"column:character_id"`
-	CharacterName     string `gorm:"column:character_name"`
-	SourceFormat      string `gorm:"column:source_format"`
-	Status            string `gorm:"column:status"`
-	WorldbookExpected int    `gorm:"column:worldbook_expected"`
-	WorldbookImported int    `gorm:"column:worldbook_imported"`
-	LastError         string `gorm:"column:last_error"`
-	CreatedAt         string `gorm:"column:created_at"`
-	UpdatedAt         string `gorm:"column:updated_at"`
-}
-
-func (CardImportOperation) TableName() string {
-	return "character_card_import_operations"
-}
-
 type service struct {
 	repo           Repository
 	db             *gorm.DB
 	changeRecorder sync.ChangeRecorder
-	cardWorldbook  CardWorldbookBridge
 	agentLifecycle AgentRoleLifecycle
 }
 
 func NewService(repo Repository, ctx *app.AppContext, recorder ...sync.ChangeRecorder) Service {
-	return NewServiceWithCardWorldbook(repo, ctx, nil, recorder...)
-}
-
-func NewServiceWithCardWorldbook(repo Repository, ctx *app.AppContext, bridge CardWorldbookBridge, recorder ...sync.ChangeRecorder) Service {
 	var r sync.ChangeRecorder
 	if len(recorder) > 0 {
 		r = recorder[0]
 	}
-	return &service{repo: repo, db: ctx.DB, changeRecorder: r, cardWorldbook: bridge}
+	return &service{repo: repo, db: ctx.DB, changeRecorder: r}
 }
 
 func (s *service) SetAgentRoleLifecycle(lifecycle AgentRoleLifecycle) {
@@ -179,8 +111,7 @@ func (s *service) CreateForSpace(req *CreateCharacterRequest, spaceID string) (*
 		Avatar:            req.Avatar,
 		RelationshipStyle: req.RelationshipStyle, CharacterBase: req.CharacterBase,
 		BoundaryRules: req.BoundaryRules, Description: req.Description, BasePrompt: req.BasePrompt,
-		Gender: req.Gender, Pronoun: req.Pronoun, SelfReference: req.SelfReference,
-		GenderExpression: req.GenderExpression, LifeIdentity: req.LifeIdentity,
+		LifeIdentity:      req.LifeIdentity,
 		Status:            "enabled",
 		PersonalityConfig: string(req.PersonalityConfig),
 		ChatStyleConfig:   req.ChatStyleConfig,
@@ -192,15 +123,6 @@ func (s *service) CreateForSpace(req *CreateCharacterRequest, spaceID string) (*
 		VoiceType:         req.VoiceType, VoiceSpeed: req.VoiceSpeed, VoicePitch: req.VoicePitch,
 		VoiceVolume: req.VoiceVolume, CustomVoiceID: req.CustomVoiceID, VoiceMode: req.VoiceMode,
 		Emotion: req.Emotion, EmotionScale: req.EmotionScale, SilenceDuration: req.SilenceDuration,
-	}
-	if c.Gender == "" {
-		c.Gender = "UNSPECIFIED"
-	}
-	if c.Pronoun == "" {
-		c.Pronoun = "TA"
-	}
-	if c.SelfReference == "" {
-		c.SelfReference = "我"
 	}
 	if c.LifeIdentity == "" {
 		c.LifeIdentity = "CUSTOM"
@@ -362,18 +284,6 @@ func (s *service) UpdateForSpace(id string, req *UpdateCharacterRequest, spaceID
 	}
 	if req.SortOrder != nil {
 		updates["sort_order"] = *req.SortOrder
-	}
-	if req.Gender != nil {
-		updates["gender"] = *req.Gender
-	}
-	if req.Pronoun != nil {
-		updates["pronoun"] = *req.Pronoun
-	}
-	if req.SelfReference != nil {
-		updates["self_reference"] = *req.SelfReference
-	}
-	if req.GenderExpression != nil {
-		updates["gender_expression"] = *req.GenderExpression
 	}
 	if req.LifeIdentity != nil {
 		updates["life_identity"] = *req.LifeIdentity
@@ -693,8 +603,7 @@ func characterSyncMeta(c *Character) map[string]interface{} {
 		"speaking_style": c.SpeakingStyle, "relationship_style": c.RelationshipStyle,
 		"character_base": c.CharacterBase, "boundary_rules": c.BoundaryRules,
 		"description": c.Description, "status": c.Status, "is_active": c.IsActive,
-		"sort_order": c.SortOrder, "gender": c.Gender, "pronoun": c.Pronoun,
-		"self_reference": c.SelfReference, "gender_expression": c.GenderExpression,
+		"sort_order": c.SortOrder,
 		"life_identity": c.LifeIdentity, "voice_config_id": c.VoiceConfigID,
 		"voice_type": c.VoiceType, "voice_speed": c.VoiceSpeed, "voice_pitch": c.VoicePitch,
 		"voice_volume": c.VoiceVolume, "custom_voice_id": c.CustomVoiceID, "voice_mode": c.VoiceMode,
@@ -702,9 +611,7 @@ func characterSyncMeta(c *Character) map[string]interface{} {
 		"personality_config": c.PersonalityConfig, "is_default": c.IsDefault,
 		"chat_style_config": c.ChatStyleConfig, "scene_rules": c.SceneRules,
 		"avatar":       c.Avatar,
-		"gender_label": c.GenderLabel, "user_addressing_style": c.UserAddressingStyle,
 		"base_prompt": c.BasePrompt, "generated_prompt": c.GeneratedPrompt,
-		"personality_sliders": c.PersonalitySliders, "card_data_json": c.CardDataJSON,
 	}
 }
 
@@ -757,445 +664,11 @@ func (s *service) SetActiveForSpace(id string, spaceID string) (*Character, erro
 	return s.GetByIDForSpace(id, spaceID)
 }
 
-func (s *service) ListTemplates() ([]CharacterTemplate, error) { return s.repo.ListTemplates() }
-
-func (s *service) GetTemplateByID(id string) (*CharacterTemplate, error) {
-	t, err := s.repo.FindTemplateByID(id)
-	if err != nil {
-		return nil, fmt.Errorf("模板不存在")
-	}
-	return t, nil
-}
-
-func (s *service) CreateFromTemplate(id string, nameOverride string, spaceID string) (*Character, error) {
-	template, err := s.GetTemplateByID(id)
-	if err != nil {
-		return nil, err
-	}
-
-	var req CreateCharacterRequest
-	raw := strings.TrimSpace(template.TemplateJSON)
-	if raw != "" && raw != "{}" {
-		if err := json.Unmarshal([]byte(raw), &req); err != nil {
-			return nil, fmt.Errorf("模板数据无效: %w", err)
-		}
-	}
-	if strings.TrimSpace(req.Name) == "" {
-		req.Name = template.Name
-	}
-	if override := strings.TrimSpace(nameOverride); override != "" {
-		req.Name = override
-	}
-	if strings.TrimSpace(req.Description) == "" {
-		req.Description = template.Description
-	}
-	return s.CreateForSpace(&req, spaceID)
-}
-
-func (s *service) ListPackHistory() ([]map[string]interface{}, error) {
-	return s.ListPackHistoryForSpace(requestidentity.CanonicalSpaceID())
-}
-
-func (s *service) ListPackHistoryForSpace(spaceID string) ([]map[string]interface{}, error) {
-	var characters []Character
-	err := s.characterOwnerQuery(s.db, spaceID).
-		Where("card_data_json IS NOT NULL AND card_data_json <> '' AND card_data_json <> '{}' AND deleted_at IS NULL").
-		Order("created_at DESC").
-		Find(&characters).Error
-	if err != nil {
-		return nil, err
-	}
-	history := make([]map[string]interface{}, 0, len(characters))
-	for _, character := range characters {
-		format := ""
-		var cardData card.CharacterCardData
-		if json.Unmarshal([]byte(character.CardDataJSON), &cardData) == nil {
-			format = string(cardData.SourceFormat)
-		}
-		history = append(history, map[string]interface{}{
-			"id":           character.ID,
-			"characterId":  character.ID,
-			"name":         character.Name,
-			"sourceFormat": format,
-			"importedAt":   character.CreatedAt,
-			"updatedAt":    character.UpdatedAt,
-		})
-	}
-	return history, nil
-}
-
-func (s *service) GetRoleProfile(characterID string) (*RoleProfileResponse, error) {
-	return s.GetRoleProfileForSpace(characterID, requestidentity.CanonicalSpaceID())
-}
-
-func (s *service) GetRoleProfileForSpace(characterID, spaceID string) (*RoleProfileResponse, error) {
-	var c *Character
-	var err error
-	if characterID != "" {
-		c, err = s.requireCharacterOwner(characterID, spaceID)
-	} else {
-		var active Character
-		err = s.characterOwnerQuery(s.db.Where("is_active = 1 AND deleted_at IS NULL"), spaceID).First(&active).Error
-		if err == nil {
-			c = &active
-		}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("没有可用角色")
-	}
-	return &RoleProfileResponse{ID: c.ID, CharacterID: c.ID, RoleName: c.Name, Gender: c.Gender, GenderLabel: c.GenderLabel, Pronoun: c.Pronoun, SelfReference: c.SelfReference, GenderExpression: c.GenderExpression, LifeIdentity: c.LifeIdentity, UserAddressingStyle: c.UserAddressingStyle}, nil
-}
-
-func (s *service) UpdateRoleProfile(characterID string, updates map[string]interface{}) (*RoleProfileResponse, error) {
-	return s.UpdateRoleProfileForSpace(characterID, updates, requestidentity.CanonicalSpaceID())
-}
-
-func (s *service) UpdateRoleProfileForSpace(characterID string, updates map[string]interface{}, spaceID string) (*RoleProfileResponse, error) {
-	var targetID string
-	if characterID != "" {
-		targetID = characterID
-	} else {
-		var active Character
-		err := s.characterOwnerQuery(s.db.Where("is_active = 1 AND deleted_at IS NULL"), spaceID).First(&active).Error
-		if err != nil {
-			return nil, fmt.Errorf("没有可用角色")
-		}
-		targetID = active.ID
-	}
-
-	fieldMap := map[string]string{
-		"roleName":            "name",
-		"gender":              "gender",
-		"genderLabel":         "gender_label",
-		"pronoun":             "pronoun",
-		"selfReference":       "self_reference",
-		"genderExpression":    "gender_expression",
-		"lifeIdentity":        "life_identity",
-		"userAddressingStyle": "user_addressing_style",
-	}
-	dbUpdates := make(map[string]interface{})
-	for k, v := range updates {
-		if col, ok := fieldMap[k]; ok {
-			dbUpdates[col] = v
-		}
-	}
-	if len(dbUpdates) == 0 {
-		return s.GetRoleProfileForSpace(targetID, spaceID)
-	}
-	if _, err := s.updateCharacterFieldsForSpace(targetID, dbUpdates, spaceID); err != nil {
-		return nil, fmt.Errorf("更新失败: %w", err)
-	}
-	return s.GetRoleProfileForSpace(targetID, spaceID)
-}
 func (s *service) UpdateAvatar(id string, avatarUrl string) error {
 	return s.UpdateAvatarForSpace(id, avatarUrl, requestidentity.CanonicalSpaceID())
 }
 
 func (s *service) UpdateAvatarForSpace(id string, avatarURL string, spaceID string) error {
 	_, err := s.updateCharacterFieldsForSpace(id, map[string]interface{}{"avatar": avatarURL}, spaceID)
-	return err
-}
-
-func (s *service) PreviewCard(data []byte, filename string) (*CardPreviewResult, error) {
-	parser := card.NewCardParser()
-	c, _, err := parser.Parse(data, filename)
-	if err != nil {
-		return nil, err
-	}
-
-	sourceHash := card.ComputeSourceHash(data)
-	format, _ := card.DetectFormat(data, filename)
-
-	return &CardPreviewResult{
-		Preview:    c.BuildPreview(),
-		SourceHash: sourceHash,
-		ImportID:   uuid.NewString(),
-		Format:     format,
-	}, nil
-}
-
-func (s *service) ImportCard(data []byte, filename string, confirm bool) (*CardImportResult, error) {
-	return s.ImportCardForSpaceContext(context.Background(), data, filename, confirm, "", requestidentity.CanonicalSpaceID())
-}
-
-func (s *service) ImportCardForSpace(data []byte, filename string, confirm bool, spaceID string) (*CardImportResult, error) {
-	return s.ImportCardForSpaceContext(context.Background(), data, filename, confirm, "", spaceID)
-}
-
-func (s *service) ImportCardForSpaceContext(ctx context.Context, data []byte, filename string, confirm bool, importID, spaceID string) (*CardImportResult, error) {
-	if !confirm {
-		return nil, fmt.Errorf("角色卡导入尚未确认")
-	}
-	unlock := LockRoleSource(s.db)
-	defer func() {
-		if unlock != nil {
-			unlock()
-		}
-	}()
-	parser := card.NewCardParser()
-	c, _, err := parser.Parse(data, filename)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := c.ValidateForImport(); err != nil {
-		return nil, err
-	}
-
-	sourceHash := card.ComputeSourceHash(data)
-	importID = strings.TrimSpace(importID)
-	if importID == "" {
-		importID = "card-" + sourceHash[:32]
-	}
-	if !validCardImportID(importID) {
-		return nil, fmt.Errorf("角色卡导入编号无效")
-	}
-	entries := []card.CharacterBookEntry{}
-	if c.CharacterBook != nil {
-		entries = append(entries, c.CharacterBook.Entries...)
-	}
-	mapping := c.ToCharacterMapping()
-	name := c.SanitizeName()
-	cardData := c.ToCardData()
-	cardDataBytes, err := json.Marshal(cardData)
-	if err != nil {
-		return nil, fmt.Errorf("序列化卡片数据失败: %w", err)
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	operation := CardImportOperation{}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Where("space_id = ? AND id = ?", spaceID, importID).First(&operation).Error
-		if err == nil {
-			if operation.SourceHash != sourceHash {
-				return fmt.Errorf("角色卡导入编号已绑定其他文件")
-			}
-			var current Character
-			if err := s.characterOwnerQuery(tx.Where("id = ? AND deleted_at IS NULL", operation.CharacterID), spaceID).First(&current).Error; err != nil {
-				return fmt.Errorf("角色卡导入会话缺少角色: %w", err)
-			}
-			return nil
-		}
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		char := &Character{
-			ID:            uuid.New().String(),
-			SpaceID:       normalizeCharacterOwner(spaceID),
-			Name:          name,
-			Description:   mapping.Description,
-			Personality:   mapping.Personality,
-			BasePrompt:    mapping.SystemPrompt,
-			Status:        "enabled",
-			CardDataJSON:  string(cardDataBytes),
-			CharacterBase: mapping.Scenario,
-			Revision:      1,
-		}
-		var count int64
-		if err := s.characterOwnerQuery(tx.Table("characters"), spaceID).Count(&count).Error; err == nil && count == 0 {
-			char.IsDefault = 1
-		}
-		if err := tx.Create(char).Error; err != nil {
-			return err
-		}
-		if err := s.recordCharacterChangeTx(tx, char, sync.OpCreate, spaceID); err != nil {
-			return err
-		}
-		operation = CardImportOperation{
-			SpaceID:           spaceID,
-			ID:                importID,
-			SourceHash:        sourceHash,
-			CharacterID:       char.ID,
-			CharacterName:     char.Name,
-			SourceFormat:      string(c.SourceFormat),
-			Status:            "pending",
-			WorldbookExpected: len(entries),
-			CreatedAt:         now,
-			UpdatedAt:         now,
-		}
-		return tx.Create(&operation).Error
-	})
-	if err != nil {
-		return nil, fmt.Errorf("创建角色与导入会话失败: %w", err)
-	}
-	unlock()
-	unlock = nil
-	if operation.Status == "ready" {
-		return cardImportResult(operation), nil
-	}
-	if s.cardWorldbook == nil {
-		if len(entries) > 0 {
-			err = fmt.Errorf("世界书导入服务尚未就绪")
-		}
-	} else {
-		operation.WorldbookImported, err = s.cardWorldbook.ImportCardWorldbook(ctx, importID, sourceHash, spaceID, operation.CharacterID, entries)
-	}
-	operation.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	if err != nil {
-		operation.Status = "failed"
-		operation.LastError = truncateCardImportError(err.Error())
-	} else {
-		operation.Status = "ready"
-		operation.LastError = ""
-	}
-	if updateErr := s.db.WithContext(ctx).Model(&CardImportOperation{}).
-		Where("space_id = ? AND id = ?", spaceID, importID).
-		Updates(map[string]any{
-			"status":             operation.Status,
-			"worldbook_imported": operation.WorldbookImported,
-			"last_error":         operation.LastError,
-			"updated_at":         operation.UpdatedAt,
-		}).Error; updateErr != nil {
-		return nil, errors.Join(err, fmt.Errorf("更新角色卡导入会话失败: %w", updateErr))
-	}
-	if err != nil {
-		return nil, err
-	}
-	return cardImportResult(operation), nil
-}
-
-func validCardImportID(value string) bool {
-	if value == "" || len(value) > 128 {
-		return false
-	}
-	for _, character := range value {
-		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || character == '-' || character == '_' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-func truncateCardImportError(value string) string {
-	if len(value) <= 4096 {
-		return value
-	}
-	return value[:4096]
-}
-
-func cardImportResult(operation CardImportOperation) *CardImportResult {
-	return &CardImportResult{
-		ImportID:               operation.ID,
-		CharacterID:            operation.CharacterID,
-		Name:                   operation.CharacterName,
-		SourceFormat:           operation.SourceFormat,
-		Status:                 operation.Status,
-		LorebookEntryCount:     operation.WorldbookExpected,
-		WorldbookImportedCount: operation.WorldbookImported,
-	}
-}
-
-func (s *service) ExportCard(characterID string, format string) (*CardExportResult, []byte, error) {
-	return s.ExportCardForSpaceContext(context.Background(), characterID, format, requestidentity.CanonicalSpaceID())
-}
-
-func (s *service) ExportCardForSpace(characterID, format, spaceID string) (*CardExportResult, []byte, error) {
-	return s.ExportCardForSpaceContext(context.Background(), characterID, format, spaceID)
-}
-
-func (s *service) ExportCardForSpaceContext(ctx context.Context, characterID, format, spaceID string) (*CardExportResult, []byte, error) {
-	char, err := s.requireCharacterOwner(characterID, spaceID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("角色不存在")
-	}
-
-	var cardData card.CharacterCardData
-	if char.CardDataJSON != "" && char.CardDataJSON != "{}" {
-		if err := json.Unmarshal([]byte(char.CardDataJSON), &cardData); err != nil {
-			return nil, nil, fmt.Errorf("解析卡片数据失败: %w", err)
-		}
-	}
-
-	exporter := card.NewExporter("data")
-	if cardData.ExternalExtensions == nil {
-		cardData.ExternalExtensions = map[string]any{}
-	}
-	systemPrompt := strings.TrimSpace(cardData.SystemPrompt)
-	if systemPrompt == "" {
-		systemPrompt = strings.TrimSpace(char.CharacterBase)
-	}
-	if systemPrompt == "" {
-		systemPrompt = strings.TrimSpace(char.BasePrompt)
-	}
-	var characterBook *card.CharacterBook
-	if s.cardWorldbook != nil {
-		characterBook, err = s.cardWorldbook.ExportCardWorldbook(ctx, spaceID, characterID)
-		if err != nil {
-			return nil, nil, fmt.Errorf("读取角色世界书失败: %w", err)
-		}
-	}
-	input := card.ExportInput{
-		Name:               char.Name,
-		Description:        char.Description,
-		Personality:        char.Personality,
-		Scenario:           cardData.Scenario,
-		AlternateGreetings: cardData.AlternateGreetings,
-		ExampleMessages:    cardData.ExampleMessages,
-		SystemPrompt:       systemPrompt,
-		PostHistory:        cardData.PostHistoryInstructions,
-		Creator:            cardData.Creator,
-		CreatorNotes:       cardData.CreatorNotes,
-		CharacterVersion:   cardData.CharacterVersion,
-		Tags:               cardData.Tags,
-		Nickname:           cardData.Nickname,
-		GroupOnlyGreetings: cardData.GroupOnlyGreetings,
-		Source:             "Amitia",
-		Extensions:         cardData.ExternalExtensions,
-		CharacterBook:      characterBook,
-		AvatarURL:          char.Avatar,
-		SourceFormat:       string(card.FormatV3CHARX),
-	}
-
-	result, data, err := exporter.Export(input, format)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &CardExportResult{
-		ResourceURI: result.ResourceURI,
-		Format:      result.Format,
-		Filename:    result.Filename,
-		SizeBytes:   result.SizeBytes,
-		ContentHash: result.ContentHash,
-	}, data, nil
-}
-
-func (s *service) GetCardData(characterID string) (*card.CharacterCardData, error) {
-	return s.GetCardDataForSpace(characterID, requestidentity.CanonicalSpaceID())
-}
-
-func (s *service) GetCardDataForSpace(characterID, spaceID string) (*card.CharacterCardData, error) {
-	char, err := s.requireCharacterOwner(characterID, spaceID)
-	if err != nil {
-		return nil, fmt.Errorf("角色不存在")
-	}
-
-	if char.CardDataJSON == "" || char.CardDataJSON == "{}" {
-		return &card.CharacterCardData{}, nil
-	}
-
-	var cardData card.CharacterCardData
-	if err := json.Unmarshal([]byte(char.CardDataJSON), &cardData); err != nil {
-		return nil, fmt.Errorf("解析卡片数据失败: %w", err)
-	}
-	return &cardData, nil
-}
-
-func (s *service) UpdateCardData(characterID string, cardData *card.CharacterCardData) error {
-	return s.UpdateCardDataForSpace(characterID, cardData, requestidentity.CanonicalSpaceID())
-}
-
-func (s *service) UpdateCardDataForSpace(characterID string, cardData *card.CharacterCardData, spaceID string) error {
-	_, err := s.requireCharacterOwner(characterID, spaceID)
-	if err != nil {
-		return fmt.Errorf("角色不存在")
-	}
-
-	data, err := json.Marshal(cardData)
-	if err != nil {
-		return fmt.Errorf("序列化卡片数据失败: %w", err)
-	}
-
-	_, err = s.updateCharacterFieldsForSpace(characterID, map[string]interface{}{"card_data_json": string(data)}, spaceID)
 	return err
 }

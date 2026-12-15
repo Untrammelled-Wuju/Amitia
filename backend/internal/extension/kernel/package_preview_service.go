@@ -185,7 +185,6 @@ func (r *Runtime) PreviewPackage(ctx context.Context, request PackagePreviewRequ
 			preview.Issues = append(preview.Issues, PreviewIssue{Category: PreviewNotInstallable, Code: "trust_policy_rejected", Message: reason})
 		}
 	}
-	appendGamePluginArtifactPackageIssues(pkg, &preview)
 	r.evaluatePackageCompatibilityAndDependencies(ctx, pkg, &preview)
 	if !request.TrustedBundled {
 		r.evaluatePackageUpdateRisks(ctx, &preview)
@@ -427,12 +426,7 @@ func (r *Runtime) evaluatePackageCompatibilityAndDependenciesWithHostValidator(c
 	if pkg == nil || preview == nil {
 		return
 	}
-	// Keep preview and execute-time compatibility checks on the same canonical
-	// path. In particular, GameHost sandbox prerequisites are host-state
-	// sensitive and must be revalidated immediately before install/update/rollback
-	// so a stale preview cannot authorize a package after the environment changed.
 	appendPackageHostCompatibilityIssues(pkg.Manifest, preview)
-	appendGamePluginNetworkCompatibilityIssuesWithHostValidator(pkg.Manifest, preview, validateHost)
 
 	platform := platformcompat.Normalize(runtime.GOOS)
 	hostVersion := currentPackageHostVersion()

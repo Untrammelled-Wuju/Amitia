@@ -582,13 +582,11 @@ func TestAndroidStyleRequiredProviderOverrides(t *testing.T) {
 	t.Setenv("AMITIA_SCRIPT_RUNTIME_REQUIRED", "true")
 	t.Setenv("AMITIA_VECTOR_STORE_ENABLED", "true")
 	t.Setenv("AMITIA_GRAPH_STORE_ENABLED", "false")
-	t.Setenv("AMITIA_DESKTOP_PET_RUNTIME_ENABLED", "false")
 	defer func() {
 		os.Unsetenv("AMITIA_SCRIPT_RUNTIME_ENABLED")
 		os.Unsetenv("AMITIA_SCRIPT_RUNTIME_REQUIRED")
 		os.Unsetenv("AMITIA_VECTOR_STORE_ENABLED")
 		os.Unsetenv("AMITIA_GRAPH_STORE_ENABLED")
-		os.Unsetenv("AMITIA_DESKTOP_PET_RUNTIME_ENABLED")
 	}()
 
 	cfg, err := loadConfig(dir)
@@ -604,9 +602,6 @@ func TestAndroidStyleRequiredProviderOverrides(t *testing.T) {
 	}
 	if !cfg.Providers.VectorStore.Enabled {
 		t.Error("VectorStore should be enabled")
-	}
-	if cfg.DesktopPetRuntime.Enabled {
-		t.Error("DesktopPetRuntime should be disabled")
 	}
 }
 

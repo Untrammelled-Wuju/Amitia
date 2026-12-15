@@ -43,6 +43,12 @@ const (
 
 	approvalRequested event.EventTypeID = "approval.requested"
 	approvalResolved  event.EventTypeID = "approval.resolved"
+
+	conversationTurnListening event.EventTypeID = "conversation.turn.listening"
+	conversationTurnThinking  event.EventTypeID = "conversation.turn.thinking"
+	conversationTurnSpeaking  event.EventTypeID = "conversation.turn.speaking"
+	conversationTurnCompleted event.EventTypeID = "conversation.turn.completed"
+	conversationTurnFailed    event.EventTypeID = "conversation.turn.failed"
 )
 
 const eventVersion = 1
@@ -97,6 +103,11 @@ func RegisterCloudFoundationEventTypes(
 		taskRunRecoveryRequired,
 		approvalRequested,
 		approvalResolved,
+		conversationTurnListening,
+		conversationTurnThinking,
+		conversationTurnSpeaking,
+		conversationTurnCompleted,
+		conversationTurnFailed,
 	}
 	for _, id := range types {
 		if err := registry.RegisterEventType(ctx, event.EventTypeDefinition{

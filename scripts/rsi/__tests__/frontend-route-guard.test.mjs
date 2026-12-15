@@ -49,7 +49,7 @@ test('路由面差分能识别新增、删除与组件替换', () => {
 
 test('路由指纹对 runtimeCapability 与鉴权标记敏感', () => {
   const base = [{ path: '/x', name: 'x', component: '@/x.vue', redirect: null, runtimeCapability: null, requiresAuth: true }]
-  const gated = [{ ...base[0], runtimeCapability: 'gameMode' }]
+  const gated = [{ ...base[0], runtimeCapability: 'devicePluginRuntime' }]
   const unauthenticated = [{ ...base[0], requiresAuth: false }]
   const digest = routeSurfaceDigest(base)
   assert.notEqual(routeSurfaceDigest(gated), digest)

@@ -50,13 +50,13 @@ func TestActualTLSCoreDataIsReadOnlyWithoutAdministrator(t *testing.T) {
 		t.Fatalf("unexpected non-administrator access: %+v", state)
 	}
 	const endpoint = "/api/device-mesh/v1/business"
-	view := decodeThreeCoreMemoryResponse[business.QueryResult](t, b.request(t, a, http.MethodGet, endpoint+"/data?kind=worldbook&characterId=one", nil, http.StatusOK))
+	view := decodeThreeCoreMemoryResponse[business.MemoryManagementResponse](t, b.request(t, a, http.MethodGet, endpoint+"/memories?characterId=one", nil, http.StatusOK))
 	if view.Scope.ResourceOwnerID != b.core {
-		t.Fatal("center worldbook was not readable")
+		t.Fatal("center memories were not readable")
 	}
-	b.request(t, a, http.MethodPost, endpoint+"/worldbook/manage", map[string]any{
+	b.request(t, a, http.MethodPost, endpoint+"/memories/manage", map[string]any{
 		"requestId": uuid.NewString(), "characterId": "one", "expectedExecutionScope": view.Scope,
-		"action": "create", "rule": map[string]any{"scope": "role", "matchType": "keyword", "matchPattern": "只读拒绝", "matchScope": "full_context", "injectContent": "不得保存", "priority": 1, "enabled": true},
+		"action": "create", "key": "只读拒绝", "value": "不得保存", "memoryType": "fact", "importance": 1,
 	}, http.StatusForbidden)
 	policy, err = b.services.DeviceMesh.Coordination.GrantAdministrator(t.Context(), b.core, a.device.DeviceID.String(), state.Policy.PermissionRevision, true)
 	if err != nil {
@@ -66,12 +66,12 @@ func TestActualTLSCoreDataIsReadOnlyWithoutAdministrator(t *testing.T) {
 	if !state.CanAdminister || !state.Policy.Administrator || !state.CoreDataAccess.Write || state.CoreDataAccess.Reason != "" {
 		t.Fatalf("administrator did not receive write access: %+v", state)
 	}
-	view = decodeThreeCoreMemoryResponse[business.QueryResult](t, b.request(t, a, http.MethodGet, endpoint+"/data?kind=worldbook&characterId=one", nil, http.StatusOK))
-	created := decodeThreeCoreMemoryResponse[business.WorldbookMutationResponse](t, b.request(t, a, http.MethodPost, endpoint+"/worldbook/manage", map[string]any{
+	view = decodeThreeCoreMemoryResponse[business.MemoryManagementResponse](t, b.request(t, a, http.MethodGet, endpoint+"/memories?characterId=one", nil, http.StatusOK))
+	created := decodeThreeCoreMemoryResponse[business.MemoryManagementResponse](t, b.request(t, a, http.MethodPost, endpoint+"/memories/manage", map[string]any{
 		"requestId": uuid.NewString(), "characterId": "one", "expectedExecutionScope": view.Scope,
-		"action": "create", "rule": map[string]any{"scope": "role", "matchType": "keyword", "matchPattern": "管理员写入", "matchScope": "full_context", "injectContent": "允许保存", "priority": 1, "enabled": true},
+		"action": "create", "key": "管理员写入", "value": "允许保存", "memoryType": "fact", "importance": 1,
 	}, http.StatusOK))
-	if !created.Saved || created.Rule == nil || created.Acknowledgement.OwnerID != b.core {
+	if !created.Saved || len(created.Resources) == 0 || created.Acknowledgement.OwnerID != b.core {
 		t.Fatal("administrator write was not committed by center")
 	}
 	policy, err = b.services.DeviceMesh.Coordination.GrantAdministrator(t.Context(), b.core, a.device.DeviceID.String(), policy.PermissionRevision, false)
@@ -82,13 +82,13 @@ func TestActualTLSCoreDataIsReadOnlyWithoutAdministrator(t *testing.T) {
 	if state.CanAdminister || state.Policy.Administrator || state.CoreDataAccess.Write || state.CoreDataAccess.Reason == "" {
 		t.Fatalf("revocation did not restore read-only access: %+v", state)
 	}
-	b.request(t, a, http.MethodPost, endpoint+"/worldbook/manage", map[string]any{
-		"requestId": uuid.NewString(), "characterId": "one", "expectedExecutionScope": view.Scope,
-		"action": "delete", "expectedRevision": created.Rule.Revision, "rule": map[string]any{"id": created.Rule.ID, "scope": "role"},
+	b.request(t, a, http.MethodPost, endpoint+"/memories/manage", map[string]any{
+		"requestId": uuid.NewString(), "characterId": "one", "expectedExecutionScope": created.Scope,
+		"action": "create", "key": "撤销后拒绝", "value": "不得保存", "memoryType": "fact", "importance": 1,
 	}, http.StatusForbidden)
-	listed := decodeThreeCoreMemoryResponse[business.QueryResult](t, b.request(t, a, http.MethodGet, endpoint+"/data?kind=worldbook&characterId=one", nil, http.StatusOK))
-	if len(listed.Snapshot.Resources) != 1 {
-		t.Fatalf("read-only revocation changed center data: %d", len(listed.Snapshot.Resources))
+	listed := decodeThreeCoreMemoryResponse[business.MemoryManagementResponse](t, b.request(t, a, http.MethodGet, endpoint+"/memories?characterId=one", nil, http.StatusOK))
+	if len(listed.Resources) != 1 {
+		t.Fatalf("read-only revocation changed center data: %d", len(listed.Resources))
 	}
 }
 

@@ -24,7 +24,7 @@ void main() {
     expect(paths, contains(AppRoutes.memoryGraph));
     expect(paths, contains(AppRoutes.memoryTimeline));
     expect(paths, contains(AppRoutes.memoryProfiles));
-    expect(paths, contains(AppRoutes.memoryWorldBook));
+    expect(paths, isNot(contains('/memory/world-book')));
     expect(paths, isNot(contains('/memory/manager')));
     expect(paths, isNot(contains('/memory-manager')));
     expect(paths, isNot(contains('/knowledge')));

@@ -18,8 +18,6 @@ func BuiltinAdapterDescriptors() []AdapterDescriptor {
 		builtinAdapter("ui_slot", []string{"ui_slot"}),
 		builtinAdapter("background", []string{"background_task"}),
 		builtinAdapter("provider", []string{"provider"}),
-		builtinAdapter("game", []string{"gamex"}),
-		builtinAdapter("desktop_pet", []string{"petx"}),
 	}
 }
 

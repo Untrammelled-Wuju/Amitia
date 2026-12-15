@@ -24,11 +24,10 @@ vi.mock("../ui-runtime/providerRoutes", () => ({
   },
 }));
 
-async function render(sectionId: "character" | "memory" | "tasks" | "game" | "workshop" | "extensions") {
+async function render(sectionId: "character" | "memory" | "tasks" | "extensions") {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: "/game-center/plugin", component: { template: "<div />" } },
       { path: "/:pathMatch(.*)*", component: { template: "<div />" } },
     ],
   });
@@ -46,7 +45,7 @@ describe("一级导航对应的第二栏", () => {
   it("角色和记忆显示各自的二级进入入口", async () => {
     const character = await render("character");
     expect(character.wrapper.findAll(".section-entry strong").map(node => node.text())).toEqual(
-      expect.arrayContaining(["角色管理", "团队", "世界书"]),
+      ["角色管理", "团队"],
     );
     character.wrapper.unmount();
 
@@ -72,30 +71,5 @@ describe("一级导航对应的第二栏", () => {
     await tasks.wrapper.findAll(".section-entry")[1].trigger("click");
     await vi.waitFor(() => expect(tasks.router.currentRoute.value.fullPath).toBe("/continuity"));
     tasks.wrapper.unmount();
-  });
-
-  it("游戏模式显示添加入口与已安装插件列表", async () => {
-    mocks.get.mockResolvedValue({
-      items: [{
-        extensionId: "com.example/game",
-        pluginId: "game-plugin",
-        name: "示例游戏",
-        version: "1.0.0",
-        enabled: true,
-      }],
-    });
-    const game = await render("game");
-    expect(mocks.get).toHaveBeenCalledWith("/api/game-center/plugins", { page: 1, pageSize: 100 });
-    expect(game.wrapper.findAll(".game-plugin-row strong").map(node => node.text())).toEqual(["示例游戏"]);
-    await game.wrapper.get(".game-plugin-row").trigger("click");
-    await vi.waitFor(() => expect(game.router.currentRoute.value).toMatchObject({
-      path: "/game-center/plugin",
-      query: { pluginId: "game-plugin", extensionId: "com.example/game" },
-    }));
-    await game.router.push("/chat");
-    await flushPromises();
-    await game.wrapper.findAll("button.section-action.primary")[0].trigger("click");
-    await vi.waitFor(() => expect(game.router.currentRoute.value.fullPath).toBe("/game-center?install=1"));
-    game.wrapper.unmount();
   });
 });

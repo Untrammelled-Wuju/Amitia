@@ -1,4 +1,4 @@
-# 此文件为工作区代码打包工具，不可更改文件内任何内容，除非用户允许
+﻿# 此文件为工作区代码打包工具，不可更改文件内任何内容，除非用户允许
 param(
     [string]$OutputName = "U-Ai-source"
 )
@@ -27,12 +27,6 @@ Set-Location $workspace
 & node scripts/audit/verify-source-hygiene.mjs
 if ($LASTEXITCODE -ne 0) {
     Write-Host "FAIL: source hygiene gate did not pass. Aborting source pack."
-    exit 1
-}
-
-& node desktop/scripts/verify-desktop-pet-finalization.mjs
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "FAIL: desktop-pet finalization gate did not pass. Aborting source pack."
     exit 1
 }
 
@@ -76,7 +70,6 @@ $excludes = @(
     "--exclude=$folderName/mobile_app/ios/Flutter/ephemeral"
     "--exclude=$folderName/mobile_app/linux/flutter/ephemeral"
     "--exclude=$folderName/mobile_app/macos/Flutter/ephemeral"
-    "--exclude=backend/pkg/gameplugin/sdk/game-plugin/dist"
     "--exclude=*.db"
     "--exclude=*.db-shm"
     "--exclude=*.db-wal"
@@ -244,19 +237,12 @@ if (Test-Path $tempTar) { Remove-Item $tempTar -Force }
 # ============================================================
 Write-Host "=== P0-01: Required Source check ==="
 $requiredSourceFiles = @(
-    "backend/internal/desktoppet/storage/pathguard.go",
-    "backend/internal/desktoppet/storage/roots.go",
-    "backend/internal/desktoppet/release/storage/filesystem.go",
-    "backend/internal/desktoppet/release/storage/filesystem_test.go",
-    "backend/internal/gamehost/storage/paths.go",
-    "backend/internal/gamehost/storage/directory_manager.go",
     "backend/pkg/database/surrealdb/manager.go",
     "backend/pkg/database/surrealdb/spec.go",
     "backend/pkg/database/qdrant/client.go",
     "backend/pkg/database/qdrant/manager.go",
     "backend/pkg/database/qdrant/spec.go",
-    "desktop/src/main/artifacts/artifact-client.ts",
-    "desktop/src/renderer/pet-animation-globals.d.ts"
+    "desktop/src/main/artifacts/artifact-client.ts"
 )
 
 $missingFiles = @()
@@ -298,13 +284,6 @@ if ($LASTEXITCODE -ne 0) {
 }
 $entries = ($verifyResult | Measure-Object -Line).Lines
 Write-Host "Verified: $entries entries"
-
-$gcFound = $verifyResult | Select-String "game_center_api.dart"
-if ($gcFound) {
-    Write-Host "game_center_api.dart: FOUND"
-} else {
-    Write-Host "game_center_api.dart: MISSING!"
-}
 
 $goFiles = ($verifyResult | Select-String "\.go$" | Measure-Object).Count
 Write-Host ".go files: $goFiles"

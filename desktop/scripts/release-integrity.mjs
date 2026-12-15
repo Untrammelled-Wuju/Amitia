@@ -18,7 +18,7 @@ const __dirname = fileURLToPath(new URL(".", import.meta.url));
 export const desktopRoot = resolve(__dirname, "..");
 export const repositoryRoot = resolve(desktopRoot, "..");
 export const releaseDir = resolve(desktopRoot, process.env.AMITIA_RELEASE_DIR?.trim() || "release");
-export const releaseGateStampPath = resolve(releaseDir, ".desktop-pet-release-gate.json");
+export const releaseGateStampPath = resolve(releaseDir, ".amitia-release-gate.json");
 const coreBuildStampPath = resolve(desktopRoot, "resources/core/.amitiacore-build.json");
 const runtimeAssetsManifestPath = resolve(desktopRoot, "resources/release-runtime/.release-runtime-assets.json");
 
@@ -130,8 +130,6 @@ export async function writeReleaseGateStamp(platform = process.env.AMITIA_RELEAS
     createdAt: new Date().toISOString(),
     platform: normalizedPlatform,
     packageVersion: packageJson.version,
-    desktopPetRuntimeVersion: packageJson.desktopPetRuntimeVersion,
-    desktopPetRuntimeContractVersion: packageJson.desktopPetRuntimeContractVersion,
     packageJsonSha256: sha256File(packageJsonPath),
     sourceGateSha256: preBuild.sourceGateHash,
     freezeShaVerified: preBuild.freezeShaVerified,

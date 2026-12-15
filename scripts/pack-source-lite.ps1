@@ -72,7 +72,6 @@ $excludes = @(
     "--exclude=mobile_app/android/app/src/main/assets"
     "--exclude=mobile_app/android/app/src/debug"
     "--exclude=mobile_app/android/app/src/profile"
-    "--exclude=backend/pkg/gameplugin/sdk/game-plugin/dist"
     "--exclude=qdrant/storage"
     "--exclude=surrealdb/surreal.exe"
     "--exclude=surrealdb/data"

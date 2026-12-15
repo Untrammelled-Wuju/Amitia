@@ -109,6 +109,7 @@ hostClientId = `ui-host-${Date.now().toString(36)}-${Math.random().toString(36).
         "ui.navigate",
         ...(desktopStyleHost ? [] : ["ui.style"]),
         ...(typeof window !== "undefined" && window.amitiaDesktop?.selectDirectory ? ["ui.directory.pick"] : []),
+        ...(typeof window !== "undefined" && window.amitiaDesktop?.overlay ? ["host.overlay"] : []),
       ],
     });
     hostSessionId = String(result.hostSessionId ?? "").trim();
@@ -523,6 +524,87 @@ return null;
     }
   }
 
+  async function sendOverlayResponse(
+    requestId: string,
+    responseHostClientId: string,
+    responseHostSessionId: string,
+    data?: Record<string, unknown>,
+    error?: string,
+  ) {
+    try {
+      await postHostSession("/api/extensions/ui/overlay-response", {
+        requestId,
+        hostClientId: responseHostClientId,
+        hostSessionId: responseHostSessionId,
+        data: data ?? {},
+        error: error ?? "",
+      });
+    } catch (err) {
+      console.error("[original-error]", err);
+    }
+  }
+
+  async function handleOverlay(event: MessageEvent) {
+    const envelope = parseEnvelope(event);
+    if (!envelope || !envelope.payload) return;
+    if (!shouldProcess(envelope)) return;
+    const payload = envelope.payload;
+    const requestId = String(payload.requestId ?? envelope.requestId ?? "").trim();
+    if (!requestId) {
+      console.error("[original-error]", new Error(`ui_overlay 缺少 requestId: ${JSON.stringify(payload)}`));
+      return;
+    }
+    const responseHostClientId = String(envelope.hostClientId ?? hostClientId).trim();
+    const responseHostSessionId = String(envelope.hostSessionId ?? hostSessionId).trim();
+    const overlayApi = typeof window !== "undefined" ? window.amitiaDesktop?.overlay : undefined;
+    if (!overlayApi) {
+      await sendOverlayResponse(
+        requestId,
+        responseHostClientId,
+        responseHostSessionId,
+        {},
+        "当前宿主不支持系统级悬浮窗（host.overlay），请在桌面端或 Android 客户端执行，或使用页面内 ui.portal.overlay 槽位",
+      );
+      return;
+    }
+    try {
+      const operation = String(payload.operation ?? "").trim();
+      let data: Record<string, unknown>;
+      switch (operation) {
+        case "open":
+          data = await overlayApi.open({
+            ...(payload as Record<string, unknown>),
+            extensionId: envelope.extensionId,
+          });
+          break;
+        case "update":
+          data = await overlayApi.update({
+            ...(payload as Record<string, unknown>),
+            overlayId: String(payload.overlayId ?? ""),
+            extensionId: envelope.extensionId,
+          });
+          break;
+        case "close":
+          data = await overlayApi.close(String(payload.overlayId ?? ""), envelope.extensionId);
+          break;
+        case "list":
+          data = await overlayApi.list();
+          break;
+        default:
+          throw new Error(`不支持的 overlay 操作: ${operation}`);
+      }
+      await sendOverlayResponse(requestId, responseHostClientId, responseHostSessionId, data, "");
+    } catch (error) {
+      await sendOverlayResponse(
+        requestId,
+        responseHostClientId,
+        responseHostSessionId,
+        {},
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
   function handleDialog(event: MessageEvent) {
     const envelope = parseEnvelope(event);
     if (!envelope || !envelope.payload) return;
@@ -670,6 +752,9 @@ return null;
         break;
       case "ui_directory_pick":
         void handleDirectoryPick(event);
+        break;
+      case "ui_overlay":
+        void handleOverlay(event);
         break;
       case "ui_client_runtime_command":
         void handleClientRuntimeCommand(event);

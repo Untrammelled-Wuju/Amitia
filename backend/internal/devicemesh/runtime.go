@@ -347,24 +347,6 @@ func (rt *Runtime) AttachDeviceAgent(dataDir string, platform runtimeidentity.Pl
 	return nil
 }
 
-// InvokeDeviceHandler sends a bounded management invocation to the active
-// Device Agent for targetDeviceID and waits for the result. It is intended for
-// cloud control-plane bridges such as Game Center; execution still occurs only
-// on the device.
-func (rt *Runtime) InvokeDeviceHandler(
-	ctx context.Context,
-	spaceID runtimeidentity.SpaceID,
-	targetDeviceID runtimeidentity.DeviceID,
-	handlerName string,
-	input []byte,
-	deadline time.Duration,
-) (capability.UnifiedToolResult, error) {
-	return rt.InvokeDeviceHandlerWithRuntimeType(ctx, spaceID, targetDeviceID, capability.RuntimeTypeGameHost, handlerName, input, deadline)
-}
-
-// InvokeDeviceHandlerWithRuntimeType is the generic cloud-to-device control
-// plane primitive. It keeps GameHost compatibility while allowing internal
-// subsystems such as Desktop Pet Behavior to use their own runtime identity.
 func (rt *Runtime) InvokeDeviceHandlerWithRuntimeType(
 	ctx context.Context,
 	spaceID runtimeidentity.SpaceID,

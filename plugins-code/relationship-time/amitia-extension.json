@@ -1,0 +1,392 @@
+{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "com.amitia/relationship-time",
+    "name": {
+      "default": "关系时间"
+    },
+    "description": {
+      "default": "让角色理解相识时长、互动节奏与久别重逢，同时保持关系状态连续。"
+    },
+    "version": "1.0.0",
+    "license": "AGPL-3.0-only",
+    "homepage": "https://amitia.untrammelled.top",
+    "categories": [
+      "companion",
+      "temporal"
+    ],
+    "keywords": [
+      "关系时间",
+      "久别重逢",
+      "互动节奏",
+      "连续性"
+    ],
+    "publisher": {
+      "id": "com.amitia",
+      "displayName": "Amitia",
+      "trustLevel": "official"
+    }
+  },
+  "compatibility": {
+    "minHostVersion": "0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos",
+      "android",
+      "ios"
+    ]
+  },
+  "modules": [
+    {
+      "id": "relationship-time-runtime",
+      "name": {
+        "default": "关系时间运行时"
+      },
+      "description": {
+        "default": "维护每个角色的成功互动节奏、重逢状态与连续性，并在实时提示与提交阶段更新。"
+      },
+      "runtime": {
+        "adapter": "javascript",
+        "entry": "dist/index.js",
+        "timeout": "120s",
+        "memoryBytes": 134217728,
+        "capabilities": {
+          "network": false,
+          "filesystem": false
+        },
+        "hostAccess": {
+          "filesystem": {
+            "mode": "none"
+          },
+          "network": {
+            "mode": "none"
+          },
+          "process": {
+            "mode": "none"
+          }
+        }
+      },
+      "contributions": [
+        {
+          "id": "relationship-time-command",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "管理关系时间设置与状态"
+          },
+          "description": {
+            "default": "读取、保存或重置指定角色的关系时间设置并查看关系状态"
+          },
+          "spec": {
+            "toolId": "com.amitia/relationship-time/command",
+            "modelName": "relationship_time_command",
+            "handlerName": "command",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "load",
+                    "save",
+                    "reset"
+                  ]
+                },
+                "characterId": {
+                  "type": "string"
+                },
+                "spaceId": {
+                  "type": "string"
+                },
+                "config": {
+                  "type": "object"
+                },
+                "payload": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": true
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "medium",
+            "sideEffect": "write",
+            "internal": true,
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "command"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write",
+            "character.read"
+          ]
+        },
+        {
+          "id": "relationship-time-context",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "关系时间实时上下文与回合提交"
+          },
+          "description": {
+            "default": "在对话前注入相识时长与重逢规则，并在回合提交后更新关系状态"
+          },
+          "spec": {
+            "toolId": "com.amitia/relationship-time/context",
+            "modelName": "relationship_time_context",
+            "handlerName": "context",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "characterId"
+              ],
+              "properties": {
+                "spaceId": {
+                  "type": "string"
+                },
+                "characterId": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "phase": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            },
+            "outputSchema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "riskLevel": "medium",
+            "sideEffect": "write",
+            "internal": true,
+            "metadata": {
+              "amitia.context.provides": [
+                "chat.realtime.prompt",
+                "chat.turn.commit"
+              ],
+              "amitia.context.priority": 225,
+              "amitia.context.key": "relationship-time"
+            },
+            "runtime": {
+              "runtimeType": "javascript",
+              "handlerName": "context"
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write",
+            "character.read"
+          ]
+        }
+      ],
+      "placement": "device"
+    },
+    {
+      "id": "relationship-time-ui",
+      "name": {
+        "default": "关系时间设置"
+      },
+      "description": {
+        "default": "提供角色详情页的关系时间设置与当前关系状态面板"
+      },
+      "contributions": [
+        {
+          "id": "relationship-time-character-desktop",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "关系时间"
+          },
+          "description": {
+            "default": "配置相识时长、久别重逢规则并查看当前关系状态"
+          },
+          "spec": {
+            "contribution_id": "relationship-time-character-desktop",
+            "extension_id": "com.amitia/relationship-time",
+            "module_id": "relationship-time-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "关系时间"
+              },
+              "description": {
+                "default": "配置相识时长、久别重逢规则并查看当前关系状态"
+              },
+              "icon": "clock"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/relationship-time-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 225
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/relationship-time",
+              "cell_id": "relationship-time-character-desktop"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "保存关系时间"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/relationship-time/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "relationship-time-desktop-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "relationship-time-character-mobile",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "关系时间"
+          },
+          "description": {
+            "default": "配置相识时长、久别重逢规则并查看当前关系状态"
+          },
+          "spec": {
+            "contribution_id": "relationship-time-character-mobile",
+            "extension_id": "com.amitia/relationship-time",
+            "module_id": "relationship-time-ui",
+            "kind": "schema_page",
+            "slot": {
+              "slot_id": "character.detail.tab",
+              "contract_version": 1
+            },
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "关系时间"
+              },
+              "description": {
+                "default": "配置相识时长、久别重逢规则并查看当前关系状态"
+              },
+              "icon": "clock"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/relationship-time-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 225
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/relationship-time",
+              "cell_id": "relationship-time-character-mobile"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "保存关系时间"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/relationship-time/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "relationship-time-mobile-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        }
+      ],
+      "placement": "device"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "storage.state.read",
+      "reason": "读取关系时间设置与互动节奏状态。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "storage.state.write",
+      "reason": "保存关系时间设置并在对话提交时更新互动状态。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "character.read",
+      "reason": "校验所属角色并展示当前角色关系状态。",
+      "required": true,
+      "scope": "global"
+    },
+    {
+      "name": "tool.invoke",
+      "reason": "执行扩展页面上的读取与保存操作。",
+      "required": true,
+      "scope": "extension"
+    }
+  ],
+  "data": {
+    "schemaVersion": 1,
+    "backup": true,
+    "export": true,
+    "uninstall": "retain"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "contentTreeHash": ""
+  }
+}

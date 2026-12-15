@@ -30,9 +30,6 @@ func newIdentityCoreTestService(t *testing.T) (*service, *gorm.DB) {
 		character_base TEXT DEFAULT '',
 		system_prompt TEXT DEFAULT '',
 		boundary_rules TEXT DEFAULT '',
-		gender TEXT DEFAULT '',
-		pronoun TEXT DEFAULT '',
-		self_reference TEXT DEFAULT '',
 		life_identity TEXT DEFAULT '',
 		personality TEXT DEFAULT '',
 		speaking_style TEXT DEFAULT '',
@@ -51,8 +48,8 @@ func newIdentityCoreTestService(t *testing.T) (*service, *gorm.DB) {
 
 func TestGetIdentityCoreReturnsReadOnlySnapshot(t *testing.T) {
 	svc, db := newIdentityCoreTestService(t)
-	if err := db.Exec(`INSERT INTO characters (id, name, identity, system_prompt, boundary_rules, gender, pronoun, self_reference, life_identity)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "char-core", "阿米提亚", "本地陪伴角色", "保持一致身份", "不得声称真人", "FEMALE", "她", "我", "AI_COMPANION").Error; err != nil {
+	if err := db.Exec(`INSERT INTO characters (id, name, identity, system_prompt, boundary_rules, life_identity)
+		VALUES (?, ?, ?, ?, ?, ?)`, "char-core", "阿米提亚", "本地陪伴角色", "保持一致身份", "不得声称真人", "AI_COMPANION").Error; err != nil {
 		t.Fatal(err)
 	}
 

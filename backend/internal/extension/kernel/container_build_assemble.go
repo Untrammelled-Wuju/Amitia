@@ -1,25 +1,14 @@
 package kernel
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/u-ai/backend/internal/extension/kernel/builtin"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
 	"github.com/u-ai/backend/internal/extension/kernel/capability/acquisition"
-	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/enablement"
 	"github.com/u-ai/backend/internal/extension/kernel/event"
-	"github.com/u-ai/backend/internal/extension/kernel/host_api"
-	"github.com/u-ai/backend/internal/extension/kernel/lifecycle_manager"
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/retrievalcutover"
-	"github.com/u-ai/backend/internal/gamehost"
-	"github.com/u-ai/backend/internal/gamehost/hostapi"
-	"github.com/u-ai/backend/internal/gamehost/integration/service_definition"
-	"github.com/u-ai/backend/internal/gamehost/upgrade"
-	"log"
-	"strings"
 )
 
 func (s *kernelBuildState) assembleContainer() (*Container, error) {
@@ -56,7 +45,6 @@ func (s *kernelBuildState) assembleContainer() (*Container, error) {
 	uiContribRepo := s.uiContribRepo
 	pluginChannelProviders := s.pluginChannelProviders
 	builtinCatalog := s.builtinCatalog
-	var err error
 
 	container := &Container{
 		Store:                  store,
@@ -67,8 +55,12 @@ func (s *kernelBuildState) assembleContainer() (*Container, error) {
 		ContributionRepository: contribRepo,
 		EnablementStore:        s.stateStore,
 		RuntimeRepository:      s.runtimeRepo,
-		ExtensionStateStore:    s.extensionStateStore,
-		OperationRepository:    opRepo,
+		ExtensionStateStore:       s.extensionStateStore,
+		ExtensionDeviceStateStore: s.extensionDeviceStateStore,
+		ExtensionDeviceLeaseStore: s.extensionDeviceLeaseStore,
+		AgentWakeup:               s.agentWakeup,
+		DeviceMeshControl:         s.deviceMeshControl,
+		OperationRepository:       opRepo,
 		ScopeRepository:        s.scopeRepo,
 		PermissionRepository:   permRepo,
 		ResourceRepository:     s.resourceRepo,
@@ -170,7 +162,6 @@ func (s *kernelBuildState) assembleContainer() (*Container, error) {
 		DesktopHost:              s.desktopHost,
 		DesktopAPI:               s.desktopAPI,
 		DesktopActionBridge:      s.desktopActionBridge,
-		DesktopPetPluginBoundary: s.petPluginBoundary,
 		PackageDistribution:      s.packageDistribution,
 		ExtensionCenterService:   s.extensionCenterService,
 		ExtensionDetailService:   s.extensionDetailService,
@@ -308,231 +299,6 @@ func (s *kernelBuildState) assembleContainer() (*Container, error) {
 	devModeReloader.SetSessionManager(devModeSessions)
 	devModeReloader.SetCleanupFailureStore(NewSQLiteCleanupFailureStore(db))
 
-	// GameHost is a device execution plane. Cloud Core keeps the extension
-	// metadata and package state, but must never compose or start a local game
-	// plugin runtime. Enforce the runtime-profile policy at the composition
-	// boundary so downstream services cannot accidentally expose a half-wired
-	// GameHost on cloud deployments.
-	var gameHost *gamehost.GameHostContainer
-	var productionArchiveUpdater *ProductionArchiveUpdater
-	if b.runtimePolicy.DevicePluginRuntime {
-		kernelSource := gamehost.NewKernelContributionSource(instRepo, defRepo, contribRepo)
-
-		var archiveUpdater upgrade.KernelArchiveUpdater
-		if b.gameHostArchiveUpdater != nil {
-			archiveUpdater = upgrade.NewKernelArchiveUpdaterAdapterWithArchivePath(b.gameHostArchiveUpdater.GetPreviousArchivePath, b.gameHostArchiveUpdater.UpdateArchive)
-		} else {
-			productionArchiveUpdater = NewProductionArchiveUpdater()
-			archiveUpdater = upgrade.NewKernelArchiveUpdaterAdapterWithArchivePath(productionArchiveUpdater.GetPreviousArchivePath, productionArchiveUpdater.UpdateArchive)
-		}
-
-		gameHost, err = gamehost.ComposeGameHost(gamehost.GameHostComposeOptions{
-			DataRoot:           b.extRoot,
-			KernelSource:       kernelSource,
-			TrustedSupervisor:  s.trustedSupervisor,
-			NodeResolver:       s.nodeResolver,
-			GenerationResolver: newGameHostInstalledGenerationResolver(s.packageGenerationStore),
-			EventService:       s.eventSvc,
-			HostAPIGateway:     hostAPIGateway,
-			SecretBroker:       s.kernelSecretBroker,
-			PermissionBroker:   s.permBroker,
-			ArchiveUpdater:     archiveUpdater,
-			StrictProduction:   true,
-
-			KernelPermissionBroker:        s.permBroker,
-			KernelPermissionSnapshotStore: s.permSnapshotStore,
-			KernelScopeManager:            scopeManager,
-
-			DefinitionReconcile: newGameHostDefinitionReconcile(instRepo, defRepo, contribRepo, typedInstaller),
-			KernelLifecycle:     newGameHostKernelLifecycle(s.lifecycleMgr),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("kernel: compose gamehost: %w", err)
-		}
-		container.GameHost = gameHost
-		if gameHost.AgentBridge != nil {
-			if err := s.adapterRegistry.RegisterAdapter(capability.RuntimeTypeGameHost, gameHost.AgentBridge); err != nil {
-				return nil, fmt.Errorf("kernel: register game host runtime adapter: %w", err)
-			}
-		}
-		if gameHost.ResourceViewer != nil {
-			if err := registerGameHostResourcePolicyRoutes(hostAPIGateway, gameHost.ResourceViewer); err != nil {
-				return nil, fmt.Errorf("kernel: register gamehost resource policy route: %w", err)
-			}
-			if gameHost.HostAPIAdapter != nil && gameHost.HostHandlerRegistry != nil {
-				if err := hostapi.RegisterHostAPIMethods(gameHost.HostAPIAdapter, gameHost.HostHandlerRegistry, []host_api.Method{host_api.MethodRuntimeResourcePolicy}); err != nil {
-					return nil, fmt.Errorf("kernel: register gamehost resource policy RPC handler: %w", err)
-				}
-			}
-		}
-	}
-
-	if productionArchiveUpdater != nil {
-		productionArchiveUpdater.SetContainer(container)
-	}
-
-	s.permBroker.OnPermissionRevoked = func(extensionID, runtimeID string) {
-		if gameHost != nil && gameHost.SecretSubscriptions != nil {
-			gameHost.SecretSubscriptions.OnPermissionRevoked(extensionID, runtimeID)
-		}
-	}
 	s.container = container
-	s.gameHost = gameHost
-	s.productionArchiveUpdater = productionArchiveUpdater
 	return container, nil
-}
-
-func newGameHostDefinitionReconcile(instRepo domain.InstallationRepository, defRepo domain.DefinitionRepository, contribRepo sqlite.ContributionRepository, installer *TypedContributionInstaller) upgrade.DefinitionReconciler {
-	return &gameHostDefinitionReconcile{instRepo: instRepo, defRepo: defRepo, contribRepo: contribRepo, installer: installer}
-}
-
-func (r *gameHostDefinitionReconcile) ReconcileExtension(extensionID string) *service_definition.ReconcileReport {
-	report := &service_definition.ReconcileReport{ExtensionID: extensionID, DefinitionErrors: make(map[string]error)}
-	ctx := context.Background()
-	extID := domain.ExtensionID(extensionID)
-	if r.instRepo == nil || r.defRepo == nil || r.contribRepo == nil || r.installer == nil {
-		report.Errors = append(report.Errors, fmt.Errorf("gamehost definition reconcile: required repository or installer is unavailable"))
-		return report
-	}
-	inst, err := r.instRepo.GetInstallation(ctx, extID)
-	if err != nil {
-		report.Errors = append(report.Errors, fmt.Errorf("get installation: %w", err))
-		return report
-	}
-	def, err := r.defRepo.GetExtension(ctx, extID, inst.InstalledVersion)
-	if err != nil {
-		report.Errors = append(report.Errors, fmt.Errorf("get installed extension definition: %w", err))
-		return report
-	}
-	desired := def.AllContributions()
-	current, err := r.contribRepo.ListContributions(ctx, extID)
-	if err != nil {
-		report.Errors = append(report.Errors, fmt.Errorf("list persisted contributions: %w", err))
-		return report
-	}
-
-	currentByID := make(map[domain.ContributionID]domain.ContributionDefinition, len(current))
-	for _, item := range current {
-		currentByID[item.ID] = item
-	}
-	desiredByID := make(map[domain.ContributionID]domain.ContributionDefinition, len(desired))
-	for _, item := range desired {
-		item.ExtensionID = extID
-		desiredByID[item.ID] = item
-		if before, ok := currentByID[item.ID]; !ok {
-			report.Added++
-		} else {
-			beforeJSON, _ := json.Marshal(before)
-			afterJSON, _ := json.Marshal(item)
-			if string(beforeJSON) == string(afterJSON) {
-				report.Skipped++
-			} else {
-				report.Updated++
-			}
-		}
-	}
-	for id := range currentByID {
-		if _, ok := desiredByID[id]; !ok {
-			report.Removed++
-		}
-	}
-	if report.Added == 0 && report.Updated == 0 && report.Removed == 0 {
-		return report
-	}
-
-	// Unregister the old runtime contributions first, then atomically rebuild the
-	// persisted contribution view. If any stage fails, restore the previous view
-	// and registrations so upgrade does not report a false successful reconcile.
-	if err := r.installer.UninstallContributions(ctx, extID); err != nil {
-		report.Errors = append(report.Errors, fmt.Errorf("uninstall previous contributions: %w", err))
-		return report
-	}
-	restore := func(cause error) {
-		if err := r.installer.UninstallContributions(ctx, extID); err != nil {
-			report.Errors = append(report.Errors, fmt.Errorf("rollback uninstall partial contributions: %w", err))
-		}
-		if err := r.contribRepo.DeleteContributions(ctx, extID); err != nil {
-			log.Printf("[original-error] %v", err)
-		}
-		for _, item := range current {
-			if err := r.contribRepo.PutContribution(ctx, item); err != nil {
-				log.Printf("[original-error] %v", err)
-			}
-		}
-		if err := r.installer.InstallContributions(ctx, current, inst.Generation); err != nil {
-			report.Errors = append(report.Errors, fmt.Errorf("rollback contribution registrations: %w", err))
-		} else if inst.EnablementState == domain.EnablementEnabled {
-			if err := r.installer.ActivateContributions(ctx, extID); err != nil {
-				report.Errors = append(report.Errors, fmt.Errorf("rollback contribution activation: %w", err))
-			}
-		}
-		report.Errors = append(report.Errors, cause)
-	}
-	if err := r.contribRepo.DeleteContributions(ctx, extID); err != nil {
-		restore(fmt.Errorf("replace contribution records: %w", err))
-		return report
-	}
-	for _, item := range desired {
-		item.ExtensionID = extID
-		if err := r.contribRepo.PutContribution(ctx, item); err != nil {
-			restore(fmt.Errorf("persist contribution %s: %w", item.ID, err))
-			return report
-		}
-	}
-	if err := r.installer.InstallContributions(ctx, desired, inst.Generation); err != nil {
-		restore(fmt.Errorf("install reconciled contributions: %w", err))
-		return report
-	}
-	if inst.EnablementState == domain.EnablementEnabled {
-		if err := r.installer.ActivateContributions(ctx, extID); err != nil {
-			restore(fmt.Errorf("activate reconciled contributions: %w", err))
-			return report
-		}
-	}
-	return report
-}
-
-func newGameHostKernelLifecycle(manager *lifecycle_manager.Manager) upgrade.KernelExtensionLifecycle {
-	return &gameHostKernelLifecycle{manager: manager}
-}
-
-func (k *gameHostKernelLifecycle) ExecuteUpdate(ctx context.Context, extensionID string, targetVersion string, operationID upgrade.UpgradeOperationID) (*upgrade.KernelUpdateResult, error) {
-	if k.manager == nil {
-		return nil, fmt.Errorf("kernel lifecycle manager not available")
-	}
-	version, err := domain.ParseVersion(strings.TrimSpace(targetVersion))
-	if err != nil {
-		return &upgrade.KernelUpdateResult{Success: false, Reason: err.Error()}, fmt.Errorf("parse target version %q: %w", targetVersion, err)
-	}
-	result, err := k.manager.Execute(ctx, lifecycle_manager.LifecycleCommand{
-		Kind: lifecycle_manager.CmdUpdate, ExtensionID: domain.ExtensionID(extensionID), TargetVersion: version, RequestID: string(operationID),
-	})
-	if err != nil {
-		return &upgrade.KernelUpdateResult{Success: false, Reason: err.Error()}, err
-	}
-	if result.Status != "completed" {
-		err := fmt.Errorf("kernel update did not complete: status=%s reason=%s", result.Status, result.Error)
-		return &upgrade.KernelUpdateResult{Success: false, Reason: err.Error()}, err
-	}
-	if result.FinalState.Installation == nil {
-		err := fmt.Errorf("kernel update completed without installation state")
-		return &upgrade.KernelUpdateResult{Success: false, Reason: err.Error()}, err
-	}
-	newVersion := strings.TrimSpace(result.FinalState.Installation.InstalledVersion.String())
-	if newVersion == "" || newVersion != version.String() {
-		err := fmt.Errorf("kernel update version mismatch: expected %s, got %q", version.String(), newVersion)
-		return &upgrade.KernelUpdateResult{Success: false, NewVersion: newVersion, Reason: err.Error()}, err
-	}
-	return &upgrade.KernelUpdateResult{Success: true, NewVersion: newVersion}, nil
-}
-
-type gameHostDefinitionReconcile struct {
-	instRepo    domain.InstallationRepository
-	defRepo     domain.DefinitionRepository
-	contribRepo sqlite.ContributionRepository
-	installer   *TypedContributionInstaller
-}
-
-type gameHostKernelLifecycle struct {
-	manager *lifecycle_manager.Manager
 }

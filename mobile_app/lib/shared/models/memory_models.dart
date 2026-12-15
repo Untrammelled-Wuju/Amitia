@@ -108,24 +108,6 @@ class UserProfile {
   });
 }
 
-class WorldBookEntry {
-  final String id;
-  final String keyword;
-  final String content;
-  final int priority;
-  final bool isEnabled;
-  final String category;
-
-  WorldBookEntry({
-    required this.id,
-    required this.keyword,
-    required this.content,
-    this.priority = 5,
-    this.isEnabled = true,
-    this.category = '默认',
-  });
-}
-
 class ChatLogConversation {
   final String id;
   final String title;

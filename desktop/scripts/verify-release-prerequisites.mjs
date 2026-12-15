@@ -274,20 +274,6 @@ function main() {
     );
   }
 
-  if (forcedRaceChecks || fullGoTests || goPackages.some((value) => value.includes("internal/desktoppet"))) {
-    console.log("[release-prerequisites] backend: focused desktoppet race checks");
-    runGoTest(goBin, ["./internal/desktoppet/installation/..."], {
-      cwd: backendRoot,
-      env: backendTestEnv,
-      extraArgs: [
-        "-race",
-        "-timeout=20m",
-        "-run",
-        "Test.*(Concurrent|Parallel|Atomic|CAS|Lease|Claim|Cancel|Recover|Recovery|Idempotent|Lock|Serialized)",
-      ],
-    });
-  }
-
   console.log("[release-prerequisites] backend: go build ./cmd/server");
   const buildOutput = resolve(os.tmpdir(), process.platform === "win32" ? "amitia-release-gate-server.exe" : "amitia-release-gate-server");
   rmSync(buildOutput, { force: true });

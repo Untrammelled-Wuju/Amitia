@@ -11,7 +11,6 @@ import '../../../features/conversations/presentation/pages/conversation_search_p
 import '../../../features/agent/presentation/pages/agent_page.dart';
 import '../../../features/agent/presentation/pages/agent_task_detail_page.dart';
 import '../../../features/characters/presentation/pages/character_list_page.dart';
-import '../../../features/characters/presentation/pages/character_card_workshop_page.dart';
 import '../../../features/characters/presentation/pages/character_detail_page.dart';
 import '../../../features/characters/presentation/pages/character_voice_page.dart';
 import '../../../features/characters/presentation/pages/character_teams_page.dart';
@@ -20,7 +19,6 @@ import '../../../features/memory/presentation/pages/episodic_memory_page.dart';
 import '../../../features/memory/presentation/pages/memory_graph_page.dart';
 import '../../../features/memory/presentation/pages/memory_timeline_page.dart';
 import '../../../features/memory/presentation/pages/user_profiles_page.dart';
-import '../../../features/memory/presentation/pages/world_book_page.dart';
 import '../../../features/knowledge/presentation/pages/knowledge_page.dart';
 import '../../../features/reminders/presentation/pages/reminders_page.dart';
 import '../../../features/continuity/presentation/pages/continuity_page.dart';
@@ -34,15 +32,8 @@ import '../../../features/extensions/presentation/pages/mcp_detail_page.dart';
 import '../../../features/extensions/presentation/pages/mcp_edit_page.dart';
 import '../../../features/extensions/presentation/pages/agent_skills_page.dart';
 import '../../../features/extensions/presentation/pages/extension_page_host_page.dart';
-import '../../../features/game_center/presentation/pages/game_center_page.dart';
-import '../../../features/game_center/presentation/pages/plugin_detail_page.dart'
-    as game_center;
-import '../../../features/desktop_pet/presentation/pages/desktop_pet_page.dart';
-import '../../../features/workshop/presentation/pages/workshop_home_page.dart';
 import '../../../features/workshop/presentation/pages/workflow_list_page.dart';
 import '../../../features/workshop/presentation/pages/workflow_editor_page.dart';
-import '../../../features/workshop/presentation/pages/pet_center_page.dart';
-import '../../../features/workshop/presentation/pages/pet_installations_page.dart';
 import '../../../features/dashboard/presentation/pages/dashboard_page.dart';
 import '../../../features/characters/presentation/pages/character_create_page.dart';
 import '../../../features/settings/presentation/pages/settings_page.dart';
@@ -362,14 +353,6 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
         amitiaSlidePage(state: state, child: const KnowledgePage()),
   ),
   GoRoute(
-    path: '/memory/world-book',
-    pageBuilder: (context, state) => amitiaSlidePage(
-      context: context,
-      state: state,
-      child: const WorldBookPage(),
-    ),
-  ),
-  GoRoute(
     path: '/reminders',
     pageBuilder: (context, state) =>
         amitiaSlidePage(state: state, child: const RemindersPage()),
@@ -476,41 +459,7 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
     ),
   ),
   GoRoute(
-    path: '/game-center',
-    pageBuilder: (context, state) =>
-        amitiaSlidePage(state: state, child: const GameCenterPage()),
-  ),
-  GoRoute(
-    path: AppRoutes.gamePlugin,
-    pageBuilder: (context, state) => amitiaSlidePage(
-      context: context,
-      state: state,
-      child: game_center.PluginDetailPage(
-        pluginId: state.uri.queryParameters['pluginId'] ?? '',
-        extensionId: state.uri.queryParameters['extensionId'] ?? '',
-      ),
-    ),
-  ),
-  GoRoute(
-    path: '/desktop-pet',
-    pageBuilder: (context, state) =>
-        amitiaSlidePage(state: state, child: const DesktopPetPage()),
-  ),
-  GoRoute(
-    path: '/workshop',
-    pageBuilder: (context, state) =>
-        amitiaSlidePage(state: state, child: const WorkshopHomePage()),
-  ),
-  GoRoute(
-    path: '/workshop/character-cards',
-    pageBuilder: (context, state) => amitiaSlidePage(
-      context: context,
-      state: state,
-      child: const CharacterCardWorkshopPage(),
-    ),
-  ),
-  GoRoute(
-    path: '/workshop/workflows',
+    path: '/extensions/workflows',
     pageBuilder: (context, state) => amitiaSlidePage(
       context: context,
       state: state,
@@ -518,7 +467,7 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
     ),
   ),
   GoRoute(
-    path: '/workshop/workflows/:id',
+    path: '/extensions/workflows/:id',
     pageBuilder: (context, state) => amitiaSlidePage(
       context: context,
       state: state,
@@ -526,24 +475,6 @@ List<RouteBase> buildBuiltinBusinessRoutes() => <RouteBase>[
         workflowId: state.pathParameters['id']!,
         location: state.uri.queryParameters['location'] ?? 'cloud',
         deviceId: state.uri.queryParameters['deviceId'] ?? '',
-      ),
-    ),
-  ),
-  GoRoute(
-    path: '/workshop/pet',
-    pageBuilder: (context, state) => amitiaSlidePage(
-      context: context,
-      state: state,
-      child: const PetCenterPage(),
-    ),
-  ),
-  GoRoute(
-    path: '/workshop/pet/installations',
-    pageBuilder: (context, state) => amitiaSlidePage(
-      context: context,
-      state: state,
-      child: PetInstallationsPage(
-        initialReleaseId: state.uri.queryParameters['releaseId'] ?? '',
       ),
     ),
   ),

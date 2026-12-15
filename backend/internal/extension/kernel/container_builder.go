@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"github.com/u-ai/backend/internal/artifact"
 	"github.com/u-ai/backend/internal/browser"
-	"github.com/u-ai/backend/internal/desktoppet/integration"
 	"github.com/u-ai/backend/internal/devicemesh/server"
 	"github.com/u-ai/backend/internal/extension/kernel/agent_skill"
 	"github.com/u-ai/backend/internal/extension/kernel/authority"
@@ -47,6 +46,7 @@ type ContainerBuilder struct {
 	scopeRelationDB              *sql.DB
 	characterReader              CharacterReader
 	characterRevisionReader      CharacterRevisionReader
+	characterManager             CharacterManager
 	conversationReader           ConversationReader
 	extensionDataSources         ExtensionDataSource
 	memoryQueryService           MemoryQueryService
@@ -60,12 +60,10 @@ type ContainerBuilder struct {
 	imagegenSvc                  imagegen.Service
 	imageProviderRegistry        *imageprovider.Registry
 	resourceResolver             *resourceuri.PhysicalResolver
-	gameHostArchiveUpdater       GameHostArchiveUpdater
 	mediaService                 *media.Service
 	artifactService              *artifact.Service
 	workspaceService             *workspace.Service
 	browserProvider              browser.BrowserProvider
-	desktopPetPluginCapabilities *integration.DesktopPetPluginCapabilities
 	runtimeProfile               runtimeprofile.Profile
 	runtimePolicy                runtimeprofile.Policy
 	runtimeIdentity              runtimeidentity.Identity

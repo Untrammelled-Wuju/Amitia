@@ -71,7 +71,7 @@ export const buildCommand: CliCommand = {
 
 export const packCommand: CliCommand = {
   name: "pack",
-  description: "Pack the extension into a unified .amitiax/.gamex/.petx plugin package",
+  description: "Pack the extension into a unified .amitiax plugin package",
   usage: "amitia-ext pack [options]",
   options: [
     { name: "--manifest", shortName: "-m", description: "Manifest path", takesValue: true },
@@ -96,7 +96,7 @@ export const signCommand: CliCommand = {
   description: "Sign a unified plugin package with a developer key (delegates to amitiax CLI)",
   usage: "amitia-ext sign [options]",
   options: [
-    { name: "--package", shortName: "-p", description: "Package path (.amitiax/.gamex/.petx)", takesValue: true, required: true },
+    { name: "--package", shortName: "-p", description: "Package path (.amitiax)", takesValue: true, required: true },
     { name: "--private-key", shortName: "-k", description: "Private key file path (PEM ed25519 or hex)", takesValue: true, required: true },
     { name: "--key-id", description: "Signing key identifier (default: derived from key fingerprint)", takesValue: true },
     { name: "--publisher-id", description: "Publisher ID (default: read from manifest.json)", takesValue: true },

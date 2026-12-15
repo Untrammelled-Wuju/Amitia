@@ -111,12 +111,6 @@ var existingComponentBindings = []ExistingComponentBinding{
 		Role:             "Runtime Provider Factory / Slot / Instance 构造与 Runtime 生命周期装配；不是 AI Capability Provider 权威。",
 	},
 	{
-		ComponentPackage: "backend/internal/desktoppet/runtime/protocol/v1",
-		Disposition:      DispositionAdapter,
-		CanonicalDomain:  DomainDevice,
-		Role:             "现有桌宠 Runtime v1 中的 hello/session/heartbeat/command/ack/sequence/resume/reconcile/dedup 是后续通用 Device Runtime Protocol 的抽取来源，但桌宠协议本身不能继续作为全局 Device 权威。",
-	},
-	{
 		ComponentPackage: "backend/internal/system",
 		Disposition:      DispositionProjection,
 		CanonicalDomain:  DomainEvent,
@@ -127,18 +121,6 @@ var existingComponentBindings = []ExistingComponentBinding{
 		Disposition:      DispositionAdapter,
 		CanonicalDomain:  DomainDevice,
 		Role:             "sse_ui_host.go / ui_contribution 仅作为 UI Host Adapter，不得继续扩张成独立的 Cloud Device Registry。",
-	},
-	{
-		ComponentPackage: "backend/internal/gamehost",
-		Disposition:      DispositionAdapter,
-		CanonicalDomain:  DomainDevice,
-		Role:             "仅作为领域消费者 / Adapter，不得声明自己为 Device、Task、Event 或 Permission 的全局 Source of Truth。",
-	},
-	{
-		ComponentPackage: "backend/internal/desktoppet",
-		Disposition:      DispositionAdapter,
-		CanonicalDomain:  DomainDevice,
-		Role:             "仅作为领域消费者 / Adapter，不得声明自己为 Device、Task、Event 或 Permission 的全局 Source of Truth。",
 	},
 }
 

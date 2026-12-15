@@ -13,7 +13,6 @@ const roots = [
   "plugins-code",
   "runtime/plugin-host/src",
   "runtime/task-host/src",
-  "backend/pkg/gameplugin/sdk",
   "scripts",
   "front/scripts",
   "desktop/scripts",

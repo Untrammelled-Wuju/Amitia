@@ -27,7 +27,7 @@ describe("角色来源路由", () => {
     expect(isDeviceRoleManagementPath("/api/characters/role-1")).toBe(true);
     expect(isDeviceRoleManagementPath("/api/roles/teams")).toBe(true);
     expect(isDeviceRoleManagementPath("/api/roles")).toBe(true);
-    expect(isDeviceRoleManagementPath("/api/characters/generate-card")).toBe(false);
+    expect(isDeviceRoleManagementPath("/api/characters/role-1/test")).toBe(false);
     expect(isDeviceRoleManagementPath("/api/chat/messages")).toBe(false);
   });
 

@@ -6,9 +6,6 @@ import (
 	"github.com/u-ai/backend/config"
 	"github.com/u-ai/backend/internal/agentrun"
 	"github.com/u-ai/backend/internal/chat"
-	"github.com/u-ai/backend/internal/desktoppet/readiness"
-	"github.com/u-ai/backend/internal/desktoppet/runtime"
-	runtimev1 "github.com/u-ai/backend/internal/desktoppet/runtime/protocol/v1"
 	"github.com/u-ai/backend/internal/devicemesh"
 	devicemeshagent "github.com/u-ai/backend/internal/devicemesh/agent"
 	meshaudit "github.com/u-ai/backend/internal/devicemesh/audit"
@@ -66,15 +63,11 @@ func wireDeviceMeshAndStartup(
 	artifactRuntime *ArtifactRuntime,
 	memoryConsumers *ownedMemoryConsumers,
 	workspaceService *workspace.Service,
-	behaviorMeshPublisher *desktopPetBehaviorMeshPublisher,
-	bootstrapTicketRepo *runtime.BootstrapTicketRepository,
-	runtimeV1Facade *runtimev1.RuntimeFacade,
 	kernelRecoveryErr error,
 	runtimeProfile runtimeprofile.Profile,
 	usageStore *mindruntime.ModelUsageStore,
 	reflectionMemoryAdapter *reflectionMemoryServiceAdapter,
 ) error {
-	var readinessSvc *readiness.ReadinessService
 
 	dataPortability, dataPortabilityErr := buildDataPortabilityCoordinator(dataPortabilityDeps{
 		DataDir:       cfg.Storage.DataDir,
@@ -116,7 +109,11 @@ func wireDeviceMeshAndStartup(
 			deviceMeshRuntime.SetTaskRuntime(NewTaskRuntimeExecutor(kernelContainer.TaskRuntimeService))
 		}
 		services.DeviceMesh = deviceMeshRuntime
-		services.Extension.AttachWorkflowDeviceControl(newWorkflowDeviceControlPlane(deviceMeshRuntime))
+		deviceControlPlane := newWorkflowDeviceControlPlane(deviceMeshRuntime)
+		services.Extension.AttachWorkflowDeviceControl(deviceControlPlane)
+		if kernelContainer != nil && kernelContainer.DeviceMeshControl != nil {
+			kernelContainer.DeviceMeshControl.Set(&kernelDeviceMeshAdapter{control: deviceControlPlane})
+		}
 		localSpace, spaceErr := spaceidentity.Open(mcpDataDirectory(ctx))
 		if spaceErr != nil {
 			return spaceErr
@@ -198,8 +195,8 @@ func wireDeviceMeshAndStartup(
 		services.OwnedIngress = newOwnedChatIngress(services, localSpace.SpaceID())
 		entry.SetEntryExecutor(services.OwnedIngress)
 		builtin.SetRSIControlToolRunner(newServerRSIControlToolRunner(services, localSpace.SpaceID()))
-		if kernelContainer != nil && kernelContainer.GameHost != nil {
-			kernelContainer.GameHost.SetAgentWakeupPort(&gameHostAgentWakeupAdapter{entry: entry, defaultCharacterProvider: defaultCharProvider, bindLocal: services.OwnedIngress.bindLocalSource, withOwner: services.OwnedBusiness.WithExecutionScope})
+		if kernelContainer != nil && kernelContainer.AgentWakeup != nil {
+			kernelContainer.AgentWakeup.Set(newExtensionAgentWakeupAdapter(entry, defaultCharProvider, services.OwnedIngress.bindLocalSource, services.OwnedBusiness.WithExecutionScope))
 		}
 		ownedWorkerPort.engine = services.OwnedBusiness
 		codingAllocator.services = services
@@ -215,6 +212,11 @@ func wireDeviceMeshAndStartup(
 		kernelProjectAdapter.workspaces = services.WorkspaceService
 		kernelTurnController.engine, kernelTurnController.coreID = services.OwnedBusiness, localSpace.SpaceID()
 		kernelCharReader.engine, kernelCharReader.catalog, kernelCharReader.coreID = services.OwnedBusiness, deviceMeshRuntime, localSpace.SpaceID()
+		kernelCharReader.db = services.DB
+		kernelCharReader.agentPlatform = services.AgentPlatform
+		if services.Sync != nil {
+			kernelCharReader.changeRecorder = services.Sync.ChangeLog
+		}
 		var inferenceAuthority chat.InferenceAuthority
 		if deviceMeshRuntime.LocalHandler != nil {
 			inferenceAuthority = deviceMeshRuntime.LocalHandler.LocalInferenceContext
@@ -253,11 +255,7 @@ func wireDeviceMeshAndStartup(
 		registerDeviceWorkbenchBrowserHandler(localRuntimeDispatcher, services)
 		registerDeviceCodingWorktreeHandler(localRuntimeDispatcher, services)
 		extension.RegisterDeviceWorkflowMeshHandlers(localRuntimeDispatcher, services.Extension)
-		localRuntimeDispatcher.RegisterCancellable(desktopPetBehaviorMeshResolveHandler, newDesktopPetBehaviorMeshResolveHandler(services))
-		localRuntimeDispatcher.RegisterCancellable(desktopPetBehaviorMeshHandler, newDesktopPetBehaviorMeshInvokeHandler(services))
-		if kernelContainer.GameHost != nil {
-			localRuntimeDispatcher.RegisterCancellable(gameHostManagementInvokeHandler, newGameHostManagementInvokeHandler(services))
-		}
+		extension.RegisterDevicePluginMeshHandlers(localRuntimeDispatcher, services.Extension)
 		deviceDispatcher := devicemeshagent.NewChainedRuntimeDispatcher(localRuntimeDispatcher, dispatcher)
 		if err := deviceMeshRuntime.AttachDeviceAgent(mcpDataDirectory(ctx), devicePlatformFromDescriptor(platform.Get().Descriptor(), goruntime.GOOS), deviceDispatcher, runtimeProfile.IsDeviceAgent(), func(cred *devicemeshagent.StoredCredential) error {
 			auditContext := meshaudit.WithActor(context.Background(), meshaudit.Actor{SpaceID: localSpace.SpaceID(), DeviceID: physicalIdentity.DeviceID.String(), PrincipalType: "device_runtime", AuthMethod: "local_provider_authority", Realm: "local"})
@@ -265,10 +263,7 @@ func wireDeviceMeshAndStartup(
 			if _, _, err := deviceMeshRuntime.Coordination.BindProvider(auditContext, providerCore); err != nil {
 				return err
 			}
-			if !runtimeProfile.IsDeviceAgent() {
-				return nil
-			}
-			return syncDesktopPetOwnerFromCredential(context.Background(), services, cred)
+			return nil
 		}); err != nil {
 			return fmt.Errorf("initialize hybrid device Agent: %w", err)
 		}
@@ -304,75 +299,23 @@ func wireDeviceMeshAndStartup(
 				}
 			})
 		}
-		if deviceMeshRuntime.Handler != nil && services.GameMode != nil {
+		if deviceMeshRuntime.Handler != nil && kernelContainer != nil && kernelContainer.ExtensionDeviceLeaseStore != nil {
+			deviceMeshRuntime.Handler.AddOnDeviceDisconnect(func(spaceID runtimeidentity.SpaceID, deviceID runtimeidentity.DeviceID) {
+				if err := kernelContainer.ExtensionDeviceLeaseStore.MarkOwnerDisconnected(context.Background(), spaceID.String(), deviceID.String()); err != nil {
+					amitialog.Printf("[original-error] %v", err)
+				}
+			})
 			deviceMeshRuntime.Handler.AddOnReady(func(spaceID runtimeidentity.SpaceID, deviceID runtimeidentity.DeviceID) {
-				if err := reconcileGameModeAfterDeviceReady(context.Background(), services, spaceID, deviceID); err != nil {
+				if err := kernelContainer.ExtensionDeviceLeaseStore.ReconcileOwnerReady(context.Background(), spaceID.String(), deviceID.String()); err != nil {
 					amitialog.Printf("[original-error] %v", err)
 				}
 			})
 		}
-		if behaviorMeshPublisher != nil {
-			behaviorMeshPublisher.SetRuntime(deviceMeshRuntime)
-		}
 	}
 
-	if runtimeV1Facade != nil {
-		readinessSvc, err = readiness.NewFullStartupReadinessService(readiness.StartupReadinessDeps{
-			DB:        ctx.DB,
-			Extension: extensionRuntime,
-			DesktopSessionReady: func() error {
-				sqlDB, err := ctx.DB.DB()
-				if err != nil {
-					return fmt.Errorf("get underlying db: %w", err)
-				}
-				return sqlDB.PingContext(context.Background())
-			},
-			OwnershipReady: func() error {
-				if services.OwnershipGuard == nil {
-					return fmt.Errorf("ownership guard is nil")
-				}
-				return nil
-			},
-			RuntimeTicketReady: func() error {
-				return bootstrapTicketRepo.ReadinessCheck(context.Background())
-			},
-			RuntimeGatewayReady: func() error {
-				if services.DesktopPetRuntimeV1 == nil {
-					return fmt.Errorf("runtime v1 facade is nil")
-				}
-				return nil
-			},
-			PathGuardReady: func() error {
-				if services.PathRegistry == nil {
-					return fmt.Errorf("path registry is nil")
-				}
-				return services.PathRegistry.Validate()
-			},
-			InstallationWorkerReady: func() error {
-				if services.InstallationCoordinator == nil {
-					return fmt.Errorf("installation coordinator is nil")
-				}
-				return nil
-			},
-			BehaviorWorkerReady: func() error {
-				if services.BehaviorService == nil {
-					return fmt.Errorf("behavior service is nil")
-				}
-				return nil
-			},
-			MeshReady: func() error {
-				return checkDesktopPetMeshReadiness(services)
-			},
-		})
-		if err != nil {
-			return fmt.Errorf("initialize readiness service: %w", err)
-		}
-		if err := registerKernelRecoveryReadiness(readinessSvc, kernelRecoveryErr); err != nil {
-			return fmt.Errorf("register kernel recovery readiness: %w", err)
-		}
-		services.Readiness = readinessSvc
-	} else if kernelRecoveryErr != nil {
-		return fmt.Errorf("kernel recovery: %w", kernelRecoveryErr)
+	if kernelRecoveryErr != nil {
+		services.KernelRecoveryError = kernelRecoveryErr
+		amitialog.Printf("[original-error] kernel recovery: %v", kernelRecoveryErr)
 	}
 
 	if err := runCanonicalBuildAssertions(services); err != nil {

@@ -23,6 +23,7 @@ const (
 	dialogResponseTimeout       = 25 * time.Second
 	directoryPickTimeout        = 5 * time.Minute
 	clientRuntimeCommandTimeout = 20 * time.Second
+	overlayResponseTimeout      = 15 * time.Second
 )
 
 type pendingDialog struct {
@@ -34,6 +35,13 @@ type pendingDialog struct {
 
 type pendingDirectoryPick struct {
 	resultCh      chan string
+	errCh         chan error
+	hostClientID  string
+	hostSessionID string
+}
+
+type pendingOverlay struct {
+	resultCh      chan json.RawMessage
 	errCh         chan error
 	hostClientID  string
 	hostSessionID string
@@ -92,6 +100,7 @@ type SSEUIHostNotifier struct {
 	mu                           sync.Mutex
 	pendingDialogs               map[string]*pendingDialog
 	pendingDirectoryPicks        map[string]*pendingDirectoryPick
+	pendingOverlays              map[string]*pendingOverlay
 	pendingNavigations           map[string]*pendingNavigation
 	pendingClientRuntimeCommands map[string]*pendingClientRuntimeCommand
 	clientRuntimeSessions        map[string]*clientRuntimeSessionState
@@ -104,6 +113,7 @@ func NewSSEUIHostNotifier(hub *sse.Hub, registry *host_registry.Registry) *SSEUI
 		hostRegistry:                 registry,
 		pendingDialogs:               make(map[string]*pendingDialog),
 		pendingDirectoryPicks:        make(map[string]*pendingDirectoryPick),
+		pendingOverlays:              make(map[string]*pendingOverlay),
 		pendingNavigations:           make(map[string]*pendingNavigation),
 		pendingClientRuntimeCommands: make(map[string]*pendingClientRuntimeCommand),
 		clientRuntimeSessions:        make(map[string]*clientRuntimeSessionState),
@@ -384,6 +394,104 @@ func (n *SSEUIHostNotifier) FailDirectoryPick(requestID string, hostClientID str
 	}
 	select {
 	case pp.errCh <- err:
+		return true
+	default:
+		return false
+	}
+}
+
+func (n *SSEUIHostNotifier) Overlay(ctx context.Context, extensionID string, operation string, payload map[string]interface{}) (json.RawMessage, error) {
+	if n.hostRegistry == nil {
+		return nil, ErrOverlayHostUnavailable
+	}
+	target, err := n.hostRegistry.FindTargetHostString(ctx, uiHostSpaceID(ctx), host_registry.EndpointFeatureOverlay, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if target == nil || n.hub == nil || !n.hub.ClientExists(target.HostClientID) {
+		return nil, ErrOverlayHostUnavailable
+	}
+	requestID := fmt.Sprintf("overlay-%s", uuid.NewString())
+	po := &pendingOverlay{
+		resultCh:      make(chan json.RawMessage, 1),
+		errCh:         make(chan error, 1),
+		hostClientID:  target.HostClientID,
+		hostSessionID: target.HostSessionID,
+	}
+	n.mu.Lock()
+	if n.pendingOverlays == nil {
+		n.pendingOverlays = make(map[string]*pendingOverlay)
+	}
+	n.pendingOverlays[requestID] = po
+	n.mu.Unlock()
+
+	reqPayload := map[string]interface{}{
+		"requestId": requestID,
+		"operation": operation,
+	}
+	for k, v := range payload {
+		reqPayload[k] = v
+	}
+	envelope := NewSSEEventEnvelope("ui_overlay", extensionID, reqPayload, dialogEventTTL)
+	envelopeMap := envelope.ToMap()
+	envelopeMap["hostClientId"] = target.HostClientID
+	envelopeMap["hostSessionId"] = target.HostSessionID
+	n.hub.SendToClient(target.HostClientID, "ui_overlay", envelopeMap)
+
+	defer func() {
+		n.mu.Lock()
+		delete(n.pendingOverlays, requestID)
+		n.mu.Unlock()
+	}()
+
+	select {
+	case result := <-po.resultCh:
+		return result, nil
+	case err := <-po.errCh:
+		return nil, err
+	case <-timeoutpolicy.After(overlayResponseTimeout):
+		return nil, fmt.Errorf("overlay %s (%s) timed out waiting for host response", requestID, operation)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (n *SSEUIHostNotifier) ResolveOverlay(requestID string, hostClientID string, hostSessionID string, data json.RawMessage) bool {
+	n.mu.Lock()
+	po, ok := n.pendingOverlays[requestID]
+	n.mu.Unlock()
+	if !ok {
+		return false
+	}
+	if po.hostSessionID != "" && po.hostSessionID != hostSessionID {
+		return false
+	}
+	if po.hostClientID != "" && po.hostClientID != hostClientID {
+		return false
+	}
+	select {
+	case po.resultCh <- data:
+		return true
+	default:
+		return false
+	}
+}
+
+func (n *SSEUIHostNotifier) FailOverlay(requestID string, hostClientID string, hostSessionID string, err error) bool {
+	n.mu.Lock()
+	po, ok := n.pendingOverlays[requestID]
+	n.mu.Unlock()
+	if !ok {
+		return false
+	}
+	if po.hostSessionID != "" && po.hostSessionID != hostSessionID {
+		return false
+	}
+	if po.hostClientID != "" && po.hostClientID != hostClientID {
+		return false
+	}
+	select {
+	case po.errCh <- err:
 		return true
 	default:
 		return false

@@ -7,7 +7,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
 const rendererDir = resolve(projectRoot, "dist/renderer");
 const preloadDir = resolve(projectRoot, "dist/preload");
-const petMainPath = resolve(rendererDir, "pet-main.js");
 
 const errors = [];
 const warnings = [];
@@ -122,7 +121,7 @@ function extractModuleReferences(source) {
 }
 
 function checkRendererModuleGraph(entryPath) {
-  if (!checkBundleNonEmpty(entryPath, "pet-main bundle")) return;
+  if (!checkBundleNonEmpty(entryPath, "renderer bundle")) return;
   const pending = [entryPath];
   const visited = new Set();
 
@@ -165,17 +164,7 @@ function checkRendererModuleGraph(entryPath) {
   }
 
   if (visited.size === 0) {
-    errors.push("MISSING: pet-main module graph could not be traversed");
-  }
-}
-
-function checkPetMainIsViteOutput() {
-  if (!existsSync(petMainPath)) return;
-  const source = readFileSync(petMainPath, "utf8");
-  if (source.includes("../desktop-pet/") || source.includes("../shared/")) {
-    errors.push(
-      "FORBIDDEN: pet-main.js still contains source-tree relative imports; it was not bundled by Vite/Rollup",
-    );
+    errors.push("MISSING: renderer module graph could not be traversed");
   }
 }
 
@@ -202,26 +191,14 @@ function main() {
   console.log("[verify-renderer-build] starting...");
 
   checkExists(rendererDir, "dist/renderer directory");
-  checkExists(resolve(rendererDir, "pet.html"), "dist/renderer/pet.html");
   checkExists(resolve(rendererDir, "index.html"), "dist/renderer/index.html");
 
-  checkNoTsInHtml(resolve(rendererDir, "pet.html"), "pet.html");
   checkNoTsInHtml(resolve(rendererDir, "index.html"), "index.html");
 
-  checkHtmlAssetReferences(resolve(rendererDir, "pet.html"), "pet.html");
   checkHtmlAssetReferences(resolve(rendererDir, "index.html"), "index.html");
 
-  checkRendererModuleGraph(petMainPath);
   checkJavaScriptSyntax(rendererDir);
-  checkPetMainIsViteOutput();
   checkPreloadOutputs();
-
-  if (existsSync(rendererDir)) {
-    const rootJs = readdirSync(rendererDir).filter((name) => name.endsWith(".js"));
-    if (!rootJs.includes("pet-main.js")) {
-      errors.push("MISSING: Vite must emit dist/renderer/pet-main.js as the production pet entry");
-    }
-  }
 
   if (warnings.length > 0) {
     console.log("[verify-renderer-build] warnings:");

@@ -18,29 +18,13 @@ import (
 	_ "github.com/u-ai/backend/internal/chat/localmodel/mnn"
 	"github.com/u-ai/backend/internal/decision"
 	"github.com/u-ai/backend/internal/delivery"
-	"github.com/u-ai/backend/internal/desktoppet/behavior"
-	"github.com/u-ai/backend/internal/desktoppet/behavior/adapters"
-	"github.com/u-ai/backend/internal/desktoppet/behavior/events"
-	"github.com/u-ai/backend/internal/desktoppet/installation"
-	"github.com/u-ai/backend/internal/desktoppet/installation/coordinator"
-	installationprojection "github.com/u-ai/backend/internal/desktoppet/installation/projection"
-	installationrecovery "github.com/u-ai/backend/internal/desktoppet/installation/recovery"
-	"github.com/u-ai/backend/internal/desktoppet/readiness"
-	"github.com/u-ai/backend/internal/desktoppet/release"
-	"github.com/u-ai/backend/internal/desktoppet/release/importer"
-	releaseworker "github.com/u-ai/backend/internal/desktoppet/release/worker"
-	"github.com/u-ai/backend/internal/desktoppet/runtime"
-	runtimev1 "github.com/u-ai/backend/internal/desktoppet/runtime/protocol/v1"
-	desktoppetsecurity "github.com/u-ai/backend/internal/desktoppet/security"
 	"github.com/u-ai/backend/internal/devicemesh"
 	"github.com/u-ai/backend/internal/devicemesh/business"
-	"github.com/u-ai/backend/internal/devicemesh/gamemode"
 	"github.com/u-ai/backend/internal/extension"
 	"github.com/u-ai/backend/internal/extension/kernel"
 	extensionmcp "github.com/u-ai/backend/internal/extension/kernel/mcp"
 	mcpservice "github.com/u-ai/backend/internal/extension/mcpruntime/service"
 	"github.com/u-ai/backend/internal/extensioncontext"
-	"github.com/u-ai/backend/internal/gamehost/management"
 	"github.com/u-ai/backend/internal/graph"
 	"github.com/u-ai/backend/internal/imagegen"
 	"github.com/u-ai/backend/internal/imageintelligence"
@@ -67,7 +51,6 @@ import (
 	"github.com/u-ai/backend/pkg/app"
 	"gorm.io/gorm"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -100,32 +83,12 @@ type AppServices struct {
 	RuntimeQueue                 *queue.SQLiteRuntimeQueueStore
 	NewOutbox                    *newoutbox.SQLiteOutboxStore
 	OutboxWorker                 *newoutbox.Worker
-	InstallationCoordinator      coordinator.InstallationCoordinator
-	InstallationRepo             installation.RepositoryV2
-	InstallationRecoveryWorker   *installationrecovery.RecoveryWorker
-	InstallationProjectionBridge *installationprojection.ProjectionBridge
-	InstallationDesiredOutbox    *installation.DesiredStateOutboxWorker
-	NewReleaseService            release.ReleaseService
-	ReleaseRecoveryWorker        *release.ReleaseRecoveryWorker
-	ReleaseEventPublisher        *release.ReleaseEventPublisher
-	ReleaseEventOutboxDispatcher *releaseworker.EventOutboxDispatcher
-	DesktopPetRuntimeV1          *runtimev1.RuntimeFacade
-	BehaviorService              *behavior.BehaviorService
-	AdapterManager               *adapters.AdapterManager
-	DesktopPetBehaviorMesh       *desktopPetBehaviorMeshPublisher
-	DesktopPetOwnerMapper        *desktopPetOwnerMapper
 	Reconciliation               *mindruntime.ReconciliationEngine
 	VoiceEntry                   *interaction.VoiceEntry
 	Extension                    *extension.Runtime
 	KernelContainer              *kernel.Container
+	KernelRecoveryError          error
 	Temporal                     *temporal.Service
-	RelTimeCoordinator           *temporal.RelationshipTimeCoordinator
-	OwnershipGuard               desktoppetsecurity.OwnershipGuard
-	PathRegistry                 *desktoppetsecurity.PathRootRegistry
-	ImportStagingRepo            desktoppetsecurity.ImportStagingRepository
-	PackageImporter              *importer.PackageImporter
-	Readiness                    *readiness.ReadinessService
-	SafeMode                     *readiness.SafeModeController
 	CanonicalStdioFactory        *extensionmcp.CanonicalStdioFactory
 	CanonicalStdioRegistry       *extensionmcp.CanonicalStdioRegistry
 	CanonicalRemoteRegistry      *extensionmcp.CanonicalRemoteRegistry
@@ -133,14 +96,11 @@ type AppServices struct {
 	MCPRuntime                   *mcpservice.Runtime
 	DesktopInstanceStore         *security.DesktopInstanceStore
 	RuntimeOrchestrator          RuntimeOrchestrator
-	RuntimeDomainEventConsumer   *runtimev1.OutboxConsumer
 	RecoveryDescriptor           *interaction.RecoveryDescriptorService
 	PauseResumeService           *interaction.PauseResumeService
 	BackgroundTaskCoordinator    *interaction.BackgroundTaskCoordinator
 	MultiAgentCoordinator        *interaction.MultiAgentCoordinator
 	WorkbenchTaskTracker         interaction.InteractionTracker
-	GameCenterService            *management.GameCenterManagementService
-	GameMode                     *gamemode.Service
 	MediaService                 *media.Service
 	WorkspaceRegistry            *workspace.Registry
 	WorkspaceService             *workspace.Service
@@ -292,10 +252,7 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 	if err := b.buildRecoveryAndMCPBindings(); err != nil {
 		return nil, err
 	}
-	if err := b.buildDesktopPetInstallationReleaseRecovery(); err != nil {
-		return nil, err
-	}
-	if err := b.buildBehaviorAndSync(); err != nil {
+	if err := b.buildDesktopInstanceAndRecovery(); err != nil {
 		return nil, err
 	}
 	if err := b.buildNotificationAndAgentPlatform(); err != nil {
@@ -314,35 +271,42 @@ func NewAppServices(ctx *app.AppContext, graphSvc graph.Service, bootstrap *runt
 			services.KernelContainer.ExecutionKernel.AgentObserver = runtimeBridge
 		}
 	}
-	if services.KernelContainer != nil && services.KernelContainer.ToolFacade != nil && services.GameMode != nil {
-		services.KernelContainer.ToolFacade.SetGameHostExecutionGuard(&gameModeExecutionGuard{service: services.GameMode})
-	}
-	if err := wireDeviceMeshAndStartup(services, b.ctx, config.AppCfg, b.extensionRuntime, b.kernelContainer, b.meshHub, b.pendingInvocationManager, b.pendingTaskManager, b.taskOwnershipBinding, b.agentAdminController, b.nativeMultiAgent, b.multiAgentCoordinator, b.codingAllocator, b.codingReviewer, b.ownedWorkerPort, b.kernelMemQuerySvc, b.kernelChatAppender, b.kernelConvReader, b.kernelConversationCreator, b.kernelProjectAdapter, b.kernelTurnController, b.kernelCharReader, b.rsiRuntime, b.tracker, b.entry, b.defaultCharProvider, b.chatSvc, b.artifactRuntime, b.memoryConsumers, b.workspaceService, b.behaviorMeshPublisher, b.bootstrapTicketRepo, b.runtimeV1Facade, b.kernelRecoveryErr, b.runtimeProfile, b.usageStore, b.reflectionMemoryAdapter); err != nil {
+	if err := wireDeviceMeshAndStartup(services, b.ctx, config.AppCfg, b.extensionRuntime, b.kernelContainer, b.meshHub, b.pendingInvocationManager, b.pendingTaskManager, b.taskOwnershipBinding, b.agentAdminController, b.nativeMultiAgent, b.multiAgentCoordinator, b.codingAllocator, b.codingReviewer, b.ownedWorkerPort, b.kernelMemQuerySvc, b.kernelChatAppender, b.kernelConvReader, b.kernelConversationCreator, b.kernelProjectAdapter, b.kernelTurnController, b.kernelCharReader, b.rsiRuntime, b.tracker, b.entry, b.defaultCharProvider, b.chatSvc, b.artifactRuntime, b.memoryConsumers, b.workspaceService, b.kernelRecoveryErr, b.runtimeProfile, b.usageStore, b.reflectionMemoryAdapter); err != nil {
 		return nil, err
 	}
 	return services, nil
 }
 
-type characterOwnerPort struct {
-	installRepo installation.Repository
-}
-
-func (p *characterOwnerPort) ResolveSpaceID(ctx context.Context, characterID string) string {
-	return ""
-}
-
-type petInfoPort struct {
-	installRepo installation.Repository
-}
-
-func (p *petInfoPort) ResolvePetInfo(ctx context.Context, petInstanceID string) (string, string) {
-	if p.installRepo == nil {
-		return "", ""
+func (b *appServicesBuilder) buildDesktopInstanceAndRecovery() error {
+	if config.AppCfg != nil && strings.TrimSpace(config.AppCfg.Storage.DataDir) != "" && (config.AppCfg.Security.Mode == "local_single_user" || b.runtimeProfile.IsDeviceAgent()) {
+		store, err := security.NewDesktopInstanceStore(config.AppCfg.Storage.DataDir)
+		if err != nil {
+			return fmt.Errorf("initialize desktop instance store: %w", err)
+		}
+		b.desktopInstanceStore = store
 	}
-	if inst, err := p.installRepo.GetInstallation(petInstanceID); err == nil && inst != nil {
-		return inst.SpaceID, ""
+	if b.extensionRuntime != nil && b.extensionRuntime.Kernel != nil {
+		if err := b.extensionRuntime.Kernel.RecoverPackageOperations(context.Background()); err != nil {
+			b.kernelRecoveryErr = err
+		}
 	}
-	return "", ""
+	if b.kernelContainer != nil {
+		if err := b.kernelContainer.Recover(context.Background()); err != nil {
+			b.kernelRecoveryErr = errors.Join(b.kernelRecoveryErr, err)
+		}
+	}
+	if b.artifactRuntime != nil && b.kernelContainer != nil && b.kernelContainer.EventService != nil {
+		b.artifactRuntime.SetEventPublisher(b.kernelContainer.EventService)
+	}
+	if b.chatSvc != nil && b.artifactRuntime != nil {
+		resolver := &chatArtifactAdapter{resolver: b.artifactRuntime.Resolver}
+		b.chatSvc.SetArtifactResolver(resolver)
+		chat.SetGlobalArtifactResolver(resolver)
+		if b.artifactRuntime.Service != nil {
+			b.chatSvc.SetArtifactImporter(b.artifactRuntime.Service)
+		}
+	}
+	return nil
 }
 
 func newRuntimeContextLoaderRegistry(ctx *app.AppContext, charRepo character.Repository, extensionContext extensioncontext.Provider, memoryReader business.MemoryConsumerReader, temporalServices ...*temporal.Service) *interaction.ContextLoaderRegistry {
@@ -445,160 +409,3 @@ type noopPublisher struct{}
 func (p *noopPublisher) Publish(record newoutbox.OutboxRecord) error {
 	return nil
 }
-
-type runtimeEventSinkHolder struct {
-	mu   sync.Mutex
-	sink runtime.RuntimeEventSink
-}
-
-func (h *runtimeEventSinkHolder) OnRuntimeEvent(ctx context.Context, event runtime.RuntimeDomainEvent) error {
-	h.mu.Lock()
-	sink := h.sink
-	h.mu.Unlock()
-	if sink == nil {
-		return errors.New("runtime event sink is not configured")
-	}
-	return sink.OnRuntimeEvent(ctx, event)
-}
-
-func (h *runtimeEventSinkHolder) Set(sink runtime.RuntimeEventSink) {
-	h.mu.Lock()
-	h.sink = sink
-	h.mu.Unlock()
-}
-
-type BehaviorRuntimeEventSink struct {
-	installRepo installation.Repository
-	engine      *behavior.BehaviorEngine
-}
-
-func NewBehaviorRuntimeEventSink(installRepo installation.Repository, engine *behavior.BehaviorEngine) *BehaviorRuntimeEventSink {
-	return &BehaviorRuntimeEventSink{installRepo: installRepo, engine: engine}
-}
-
-func (s *BehaviorRuntimeEventSink) OnRuntimeEvent(ctx context.Context, event runtime.RuntimeDomainEvent) error {
-	if s.engine == nil {
-		return nil
-	}
-	characterID, petInstanceID := s.resolveCharacterAndPet(event)
-	now := time.Now()
-
-	canonicalEventType := event.EventType
-	switch event.EventType {
-	case "clicked":
-		canonicalEventType = "runtime.pointer.clicked"
-	case "dragged":
-		canonicalEventType = "runtime.drag.completed"
-	case "playback_completed":
-		canonicalEventType = "runtime.playback.action_completed"
-	case "playback_interrupted":
-		canonicalEventType = "runtime.playback.action_interrupted"
-	}
-
-	switch canonicalEventType {
-	case "runtime.pointer.clicked", "runtime.pointer.double_clicked", "runtime.pointer.hovered",
-		"runtime.drag.started", "runtime.drag.moved", "runtime.drag.completed", "runtime.drag.cancelled",
-		"runtime.pet.fall.started", "runtime.pet.edge.reached", "runtime.pet.interacted":
-		dedupOrdinal := event.Timestamp.Format(time.RFC3339Nano)
-		if event.Sequence > 0 {
-			dedupOrdinal = fmt.Sprintf("s%d", event.Sequence)
-		}
-		builder := events.NewEnvelope(canonicalEventType, behavior.OriginDesktop).
-			SpaceID(event.SpaceID).
-			CharacterID(characterID).
-			SessionID(event.SessionID).
-			PetInstanceID(petInstanceID).
-			InstallationID(event.InstallationID).
-			Sequence(event.Sequence).
-			OccurredAt(event.Timestamp).
-			DedupKey(events.BuildDedupKey(petInstanceID, canonicalEventType, dedupOrdinal))
-		if len(event.Payload) > 0 {
-			builder.PayloadRaw(event.Payload)
-		}
-		return s.engine.SubmitEvent(ctx, builder.Build(now))
-
-	case "runtime.playback.action_started", "runtime.playback.action_completed",
-		"runtime.playback.action_interrupted", "runtime.playback.action_failed":
-		return s.submitPlaybackEvent(ctx, event, characterID, petInstanceID, canonicalEventType, now)
-	}
-
-	return nil
-}
-
-func (s *BehaviorRuntimeEventSink) submitPlaybackEvent(ctx context.Context, event runtime.RuntimeDomainEvent, characterID, petInstanceID, eventType string, now time.Time) error {
-	commandID := ""
-	decisionID := ""
-	actionKey := ""
-	errorClass := ""
-	if len(event.Payload) > 0 {
-		var payload map[string]interface{}
-		if json.Unmarshal(event.Payload, &payload) == nil {
-			if v, ok := payload["commandId"].(string); ok {
-				commandID = v
-			}
-			if v, ok := payload["decisionId"].(string); ok {
-				decisionID = v
-			}
-			if v, ok := payload["actionKey"].(string); ok {
-				actionKey = v
-			}
-			if v, ok := payload["errorClass"].(string); ok {
-				errorClass = v
-			} else if v, ok := payload["errorCode"].(string); ok {
-				errorClass = v
-			}
-		}
-	}
-
-	dedupOrdinal := event.Timestamp.Format(time.RFC3339Nano)
-	if event.Sequence > 0 {
-		dedupOrdinal = fmt.Sprintf("s%d", event.Sequence)
-	}
-	builder := events.NewEnvelope(eventType, behavior.OriginPlayback).
-		SpaceID(event.SpaceID).
-		CharacterID(characterID).
-		SessionID(event.SessionID).
-		PetInstanceID(petInstanceID).
-		InstallationID(event.InstallationID).
-		Sequence(event.Sequence).
-		OccurredAt(event.Timestamp).
-		DedupKey(events.BuildDedupKey(commandID, eventType, dedupOrdinal))
-
-	if commandID != "" {
-		builder.PayloadField("commandId", commandID)
-	}
-	if decisionID != "" {
-		builder.PayloadField("decisionId", decisionID)
-	}
-	if actionKey != "" && (eventType == "runtime.playback.action_started" || eventType == "runtime.playback.action_completed") {
-		builder.PayloadField("actionKey", actionKey)
-	}
-	if errorClass != "" && eventType == "runtime.playback.action_failed" {
-		builder.PayloadField("errorClass", errorClass)
-	}
-
-	return s.engine.SubmitEvent(ctx, builder.Build(now))
-}
-
-func (s *BehaviorRuntimeEventSink) resolveCharacterAndPet(event runtime.RuntimeDomainEvent) (string, string) {
-	characterID := ""
-	petInstanceID := ""
-
-	if len(event.Payload) > 0 {
-		var payload map[string]interface{}
-		if json.Unmarshal(event.Payload, &payload) == nil {
-			if v, ok := payload["petInstanceId"].(string); ok && v != "" {
-				petInstanceID = v
-			}
-		}
-	}
-
-	if petInstanceID == "" {
-		petInstanceID = event.RuntimeID
-	}
-
-	return characterID, petInstanceID
-}
-
-var _ runtime.RuntimeEventSink = (*runtimeEventSinkHolder)(nil)
-var _ runtime.RuntimeEventSink = (*BehaviorRuntimeEventSink)(nil)

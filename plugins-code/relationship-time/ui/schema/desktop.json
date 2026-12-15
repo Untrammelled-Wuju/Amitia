@@ -1,0 +1,321 @@
+{
+  "schemaVersion": "schema-ui/1",
+  "type": "document",
+  "title": "关系时间（桌面端）",
+  "lifecycle": {
+    "onMount": [
+      {
+        "action_id": "command",
+        "target": "tool",
+        "input": {
+          "action": "load",
+          "characterId": "$context.characterId"
+        },
+        "statePath": "view"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "actionId": "command",
+      "target": "tool"
+    }
+  ],
+  "dataSources": [],
+  "children": [
+    {
+      "id": "rel-desktop-page",
+      "type": "page",
+      "children": [
+        {
+          "id": "rel-desktop-intro",
+          "type": "alert",
+          "props": {
+            "type": "success",
+            "title": "服务可用",
+            "description": "让角色理解相识时长、互动节奏与久别重逢，同时保持关系状态连续。"
+          }
+        },
+        {
+          "id": "rel-desktop-toolbar",
+          "type": "button_group",
+          "children": [
+            {
+              "id": "rel-save-btn",
+              "type": "button",
+              "props": {
+                "text": "保存关系时间设置",
+                "type": "primary"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "save",
+                    "characterId": "$context.characterId",
+                    "config": "$form_state.config"
+                  },
+                  "statePath": "view"
+                }
+              ]
+            },
+            {
+              "id": "rel-reset-btn",
+              "type": "button",
+              "props": {
+                "text": "恢复默认设置",
+                "type": "warning"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "confirmation": "确定将关系时间设置恢复为默认值吗（不会清空已记录的关系状态）？",
+                  "input": {
+                    "action": "reset",
+                    "characterId": "$context.characterId"
+                  },
+                  "statePath": "view"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "rel-desktop-settings-card",
+          "type": "card",
+          "props": {
+            "title": "关系时间设置",
+            "subtitle": "控制时间感知、重逢规则与关系节奏注入权限"
+          },
+          "children": [
+            {
+              "id": "rel-desktop-settings-grid",
+              "type": "grid",
+              "props": {
+                "columns": 2
+              },
+              "children": [
+                {
+                  "id": "rel-enabled-field",
+                  "type": "field",
+                  "props": {
+                    "label": "关系时间感知（关闭后不向角色注入相识时长、互动节奏或连续性信息）"
+                  },
+                  "children": [
+                    {
+                      "id": "rel-enabled-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "开启",
+                        "inactiveText": "关闭"
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.enabled",
+                          "source": "form_state",
+                          "default": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "rel-reunion-field",
+                  "type": "field",
+                  "props": {
+                    "label": "久别重逢（只在符合节奏偏差与重逢规则时表达，不会因自然离线降低关系值）"
+                  },
+                  "children": [
+                    {
+                      "id": "rel-reunion-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "开启",
+                        "inactiveText": "关闭"
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.reunionEnabled",
+                          "source": "form_state",
+                          "default": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "rel-sensitivity-field",
+                  "type": "field",
+                  "props": {
+                    "label": "表达强度（控制时间感受的表达程度，不改变关系状态本身）"
+                  },
+                  "children": [
+                    {
+                      "id": "rel-sensitivity-select",
+                      "type": "select",
+                      "props": {
+                        "placeholder": "选择表达强度",
+                        "options": [
+                          { "label": "保守", "value": "conservative" },
+                          { "label": "均衡", "value": "balanced" },
+                          { "label": "丰富", "value": "expressive" }
+                        ]
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.sensitivity",
+                          "source": "form_state",
+                          "default": "balanced"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "rel-max-sentences-slider",
+                  "type": "slider",
+                  "props": {
+                    "label": "最多重逢表达句数（设为 0 时保留重逢识别，但不生成重逢表达）",
+                    "min": 0,
+                    "max": 5,
+                    "step": 1,
+                    "showInput": true
+                  },
+                  "bindings": [
+                    {
+                      "path": "config.maxMentionSentences",
+                      "source": "form_state",
+                      "default": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "rel-memory-field",
+                  "type": "field",
+                  "props": {
+                    "label": "允许回忆相关记忆（允许关系时间上下文引用与当前关系阶段相关的记忆）"
+                  },
+                  "children": [
+                    {
+                      "id": "rel-memory-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "允许",
+                        "inactiveText": "禁止"
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.allowMemoryRecall",
+                          "source": "form_state",
+                          "default": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "rel-age-field",
+                  "type": "field",
+                  "props": {
+                    "label": "允许提及相识时长"
+                  },
+                  "children": [
+                    {
+                      "id": "rel-age-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "允许",
+                        "inactiveText": "禁止"
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.allowRelationshipAge",
+                          "source": "form_state",
+                          "default": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "rel-proactive-field",
+                  "type": "field",
+                  "props": {
+                    "label": "允许主动引用关系时间（允许主动任务在符合规则时引用相识时长或关系节奏）"
+                  },
+                  "children": [
+                    {
+                      "id": "rel-proactive-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "允许",
+                        "inactiveText": "禁止"
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.allowProactiveReference",
+                          "source": "form_state",
+                          "default": false
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "rel-reunion-mention-field",
+                  "type": "field",
+                  "props": {
+                    "label": "允许提及重逢"
+                  },
+                  "children": [
+                    {
+                      "id": "rel-reunion-mention-switch",
+                      "type": "switch",
+                      "props": {
+                        "activeText": "允许",
+                        "inactiveText": "禁止"
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.allowReunionMention",
+                          "source": "form_state",
+                          "default": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "rel-desktop-state-card",
+          "type": "card",
+          "props": {
+            "title": "当前关系状态",
+            "subtitle": "状态来自已成功提交的互动，不使用仅被观察到但失败的请求。"
+          },
+          "children": [
+            {
+              "id": "rel-desktop-state-kv",
+              "type": "key_value",
+              "props": {
+                "columns": 2
+              },
+              "bindings": [
+                {
+                  "path": "items",
+                  "source": "state",
+                  "sourcePath": "view.statusSummary"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

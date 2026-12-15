@@ -12,15 +12,6 @@ void main() {
     );
     expect(isDeviceLocalApiPath('/api/extensions/kernel/agent-skills'), isTrue);
     expect(isDeviceLocalApiPath('/api/extensions/ui/snapshot'), isTrue);
-    expect(isDeviceLocalApiPath('/api/extensions/pet/plugins'), isTrue);
-    expect(
-      isDeviceLocalApiPath('/api/extensions/pet/plugins/qa-pet/enable'),
-      isTrue,
-    );
-    expect(
-      isDeviceLocalApiPath('/api/extensions/desktop-pet/plugins/install'),
-      isTrue,
-    );
     expect(isDeviceLocalApiPath('/api/mcp/interactions'), isTrue);
     expect(isDeviceLocalApiPath('/api/proactive-sse'), isTrue);
     expect(isDeviceLocalApiPath('/api/reminders'), isTrue);

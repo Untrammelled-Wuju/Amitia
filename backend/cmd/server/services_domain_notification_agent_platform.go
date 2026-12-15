@@ -45,12 +45,6 @@ func (b *appServicesBuilder) buildNotificationAndAgentPlatform() error {
 		b.notificationRuntime.Start(notificationContext)
 	}
 
-	if b.runtimeProfile.IsDeviceAgent() {
-		b.desktopPetOwnerMapper, err = newDesktopPetOwnerMapper(b.ctx.DB)
-		if err != nil {
-			return fmt.Errorf("initialize desktop pet owner mapper: %w", err)
-		}
-	}
 	b.agentPlatformService, err = agentplatform.NewService(b.ctx.DB, agentplatform.ServiceConfig{
 		DataDir: config.AppCfg.Storage.DataDir,
 	})

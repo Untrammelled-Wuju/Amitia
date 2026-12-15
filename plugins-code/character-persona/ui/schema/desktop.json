@@ -1,0 +1,504 @@
+{
+  "schemaVersion": "schema-ui/1",
+  "type": "document",
+  "title": "人设与性格（桌面端）",
+  "lifecycle": {
+    "onMount": [
+      {
+        "action_id": "command",
+        "target": "tool",
+        "input": {
+          "action": "load",
+          "characterId": "$context.characterId"
+        },
+        "statePath": "view"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "actionId": "command",
+      "target": "tool"
+    }
+  ],
+  "dataSources": [],
+  "children": [
+    {
+      "id": "persona-desktop-page",
+      "type": "page",
+      "children": [
+        {
+          "id": "persona-desktop-toolbar",
+          "type": "button_group",
+          "children": [
+            {
+              "id": "persona-save-btn",
+              "type": "button",
+              "props": {
+                "text": "保存人设与性格",
+                "type": "primary"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "save",
+                    "characterId": "$context.characterId",
+                    "config": "$form_state.config"
+                  },
+                  "statePath": "view"
+                }
+              ]
+            },
+            {
+              "id": "persona-reset-btn",
+              "type": "button",
+              "props": {
+                "text": "重置默认",
+                "type": "warning"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "confirmation": "确定将当前角色的人设与性格恢复为默认设置吗？",
+                  "input": {
+                    "action": "reset",
+                    "characterId": "$context.characterId"
+                  },
+                  "statePath": "view"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "persona-desktop-gender-card",
+          "type": "card",
+          "props": {
+            "title": "角色性别",
+            "subtitle": "角色的基础性别画像，不影响聊天功能"
+          },
+          "children": [
+            {
+              "id": "persona-desktop-gender-grid",
+              "type": "grid",
+              "props": {
+                "columns": 2
+              },
+              "children": [
+                {
+                  "id": "persona-gender-field",
+                  "type": "field",
+                  "props": {
+                    "label": "角色性别"
+                  },
+                  "children": [
+                    {
+                      "id": "persona-gender-select",
+                      "type": "select",
+                      "props": {
+                        "placeholder": "选择角色性别",
+                        "options": [
+                          { "label": "不强调性别", "value": "UNSPECIFIED" },
+                          { "label": "男生", "value": "MALE" },
+                          { "label": "女生", "value": "FEMALE" },
+                          { "label": "非二元", "value": "NON_BINARY" },
+                          { "label": "自定义", "value": "CUSTOM" }
+                        ]
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.gender",
+                          "source": "form_state",
+                          "default": "UNSPECIFIED"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "persona-gender-custom-field",
+                  "type": "field",
+                  "visibleWhen": [
+                    {
+                      "field": "config.gender",
+                      "operator": "eq",
+                      "value": "CUSTOM"
+                    }
+                  ],
+                  "props": {
+                    "label": "自定义性别标签",
+                    "placeholder": "如：中性、精灵等",
+                    "maxlength": 32,
+                    "clearable": true
+                  },
+                  "bindings": [
+                    {
+                      "path": "config.genderLabel",
+                      "source": "form_state",
+                      "default": ""
+                    }
+                  ]
+                },
+                {
+                  "id": "persona-pronoun-field",
+                  "type": "field",
+                  "props": {
+                    "label": "角色代词（在对话中引用角色时使用的代词）"
+                  },
+                  "children": [
+                    {
+                      "id": "persona-pronoun-select",
+                      "type": "select",
+                      "props": {
+                        "placeholder": "选择代词",
+                        "options": [
+                          { "label": "TA", "value": "TA" },
+                          { "label": "他", "value": "他" },
+                          { "label": "她", "value": "她" }
+                        ]
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.pronoun",
+                          "source": "form_state",
+                          "default": "TA"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "persona-addressing-field",
+                  "type": "field",
+                  "props": {
+                    "label": "用户称呼风格（角色称呼用户的风格）"
+                  },
+                  "children": [
+                    {
+                      "id": "persona-addressing-select",
+                      "type": "select",
+                      "props": {
+                        "placeholder": "选择称呼风格",
+                        "options": [
+                          { "label": "自然称呼", "value": "自然称呼" },
+                          { "label": "亲近一点", "value": "亲近一点" },
+                          { "label": "礼貌一点", "value": "礼貌一点" },
+                          { "label": "自定义", "value": "自定义" }
+                        ]
+                      },
+                      "bindings": [
+                        {
+                          "path": "config.userAddressingStyle",
+                          "source": "form_state",
+                          "default": "自然称呼"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "persona-addressing-custom-field",
+                  "type": "field",
+                  "visibleWhen": [
+                    {
+                      "field": "config.userAddressingStyle",
+                      "operator": "eq",
+                      "value": "自定义"
+                    }
+                  ],
+                  "props": {
+                    "label": "自定义称呼风格",
+                    "placeholder": "输入自定义称呼方式",
+                    "maxlength": 32,
+                    "clearable": true
+                  },
+                  "bindings": [
+                    {
+                      "path": "config.customUserAddressingStyle",
+                      "source": "form_state",
+                      "default": ""
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "persona-gender-expression-slider",
+              "type": "slider",
+              "props": {
+                "label": "性别表达强度（中性 ←→ 明显：控制角色在语言风格、生活习惯中体现性别特征的强弱）",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "showInput": true
+              },
+              "bindings": [
+                {
+                  "path": "config.genderExpression",
+                  "source": "form_state",
+                  "default": 30
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "persona-desktop-tabs",
+          "type": "tabs",
+          "children": [
+            {
+              "id": "persona-tab-basic",
+              "type": "tab_item",
+              "props": { "label": "基础性格", "name": "basic" },
+              "children": [
+                {
+                  "id": "persona-basic-grid",
+                  "type": "grid",
+                  "props": { "columns": 2 },
+                  "children": [
+                    {
+                      "id": "slider-familiarity",
+                      "type": "slider",
+                      "props": { "label": "熟悉感（客气 ←→ 熟悉）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.familiarity", "source": "form_state", "default": 78 }]
+                    },
+                    {
+                      "id": "slider-formality",
+                      "type": "slider",
+                      "props": { "label": "正式度（口语 ←→ 正式）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.formality", "source": "form_state", "default": 22 }]
+                    },
+                    {
+                      "id": "slider-warmth",
+                      "type": "slider",
+                      "props": { "label": "亲和度（冷静 ←→ 温暖）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.warmth", "source": "form_state", "default": 58 }]
+                    },
+                    {
+                      "id": "slider-directness",
+                      "type": "slider",
+                      "props": { "label": "直接程度（委婉 ←→ 直接）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.directness", "source": "form_state", "default": 75 }]
+                    },
+                    {
+                      "id": "slider-rationality",
+                      "type": "slider",
+                      "props": { "label": "理性程度（感性 ←→ 理性）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.rationality", "source": "form_state", "default": 50 }]
+                    },
+                    {
+                      "id": "slider-humor",
+                      "type": "slider",
+                      "props": { "label": "幽默感（严肃 ←→ 幽默）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.humor", "source": "form_state", "default": 40 }]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "persona-tab-chat",
+              "type": "tab_item",
+              "props": { "label": "聊天习惯", "name": "chat" },
+              "children": [
+                {
+                  "id": "persona-chat-grid",
+                  "type": "grid",
+                  "props": { "columns": 2 },
+                  "children": [
+                    {
+                      "id": "slider-verbosity",
+                      "type": "slider",
+                      "props": { "label": "回复长度（简短 ←→ 详细）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.verbosity", "source": "form_state", "default": 32 }]
+                    },
+                    {
+                      "id": "slider-shortSentence",
+                      "type": "slider",
+                      "props": { "label": "短句程度（段落 ←→ 短句）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.shortSentence", "source": "form_state", "default": 85 }]
+                    },
+                    {
+                      "id": "slider-toneWords",
+                      "type": "slider",
+                      "props": { "label": "语气词使用（不用 ←→ 多用）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.toneWords", "source": "form_state", "default": 45 }]
+                    },
+                    {
+                      "id": "slider-initiative",
+                      "type": "slider",
+                      "props": { "label": "主动性（被动回应 ←→ 主动找话题）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.initiative", "source": "form_state", "default": 50 }]
+                    },
+                    {
+                      "id": "slider-teasing",
+                      "type": "slider",
+                      "props": { "label": "吐槽程度（从不禁 ←→ 可吐槽）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.teasing", "source": "form_state", "default": 30 }]
+                    },
+                    {
+                      "id": "slider-customerServiceAvoidance",
+                      "type": "slider",
+                      "props": { "label": "客服腔抑制（官方 ←→ 自然）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.customerServiceAvoidance", "source": "form_state", "default": 92 }]
+                    }
+                  ]
+                },
+                {
+                  "id": "persona-initiative-note",
+                  "type": "alert",
+                  "props": {
+                    "type": "info",
+                    "title": "主动性说明",
+                    "description": "数值越高，AI 越可能在对话中主动延续话题。后台主动推送由可选的「主动性扩展」按授权决定。"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "persona-tab-companion",
+              "type": "tab_item",
+              "props": { "label": "陪伴设置", "name": "companion" },
+              "children": [
+                {
+                  "id": "persona-companion-grid",
+                  "type": "grid",
+                  "props": { "columns": 2 },
+                  "children": [
+                    {
+                      "id": "slider-companionship",
+                      "type": "slider",
+                      "props": { "label": "陪伴感（独立 ←→ 陪伴）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.companionship", "source": "form_state", "default": 55 }]
+                    },
+                    {
+                      "id": "slider-comfortLevel",
+                      "type": "slider",
+                      "props": { "label": "安抚强度（中立 ←→ 安抚）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.comfortLevel", "source": "form_state", "default": 55 }]
+                    },
+                    {
+                      "id": "slider-patience",
+                      "type": "slider",
+                      "props": { "label": "耐心（直接 ←→ 耐心）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.patience", "source": "form_state", "default": 60 }]
+                    },
+                    {
+                      "id": "slider-preachingAvoidance",
+                      "type": "slider",
+                      "props": { "label": "说教抑制（可说教 ←→ 严禁说教）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.preachingAvoidance", "source": "form_state", "default": 88 }]
+                    },
+                    {
+                      "id": "slider-boundary",
+                      "type": "slider",
+                      "props": { "label": "边界感（放松 ←→ 严谨）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.boundary", "source": "form_state", "default": 85 }]
+                    },
+                    {
+                      "id": "slider-dependencyAvoidance",
+                      "type": "slider",
+                      "props": { "label": "依赖引导抑制（允许 ←→ 严禁）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.dependencyAvoidance", "source": "form_state", "default": 85 }]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "persona-tab-task",
+              "type": "tab_item",
+              "props": { "label": "任务能力", "name": "task" },
+              "children": [
+                {
+                  "id": "persona-task-grid",
+                  "type": "grid",
+                  "props": { "columns": 2 },
+                  "children": [
+                    {
+                      "id": "slider-execution",
+                      "type": "slider",
+                      "props": { "label": "执行力（倾听 ←→ 给方案）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.execution", "source": "form_state", "default": 75 }]
+                    },
+                    {
+                      "id": "slider-explanationDepth",
+                      "type": "slider",
+                      "props": { "label": "解释深度（简述 ←→ 深入）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.explanationDepth", "source": "form_state", "default": 55 }]
+                    },
+                    {
+                      "id": "slider-structureLevel",
+                      "type": "slider",
+                      "props": { "label": "结构化程度（随性 ←→ 条理）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.structureLevel", "source": "form_state", "default": 40 }]
+                    },
+                    {
+                      "id": "slider-judgment",
+                      "type": "slider",
+                      "props": { "label": "判断力（谨慎 ←→ 果断）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.judgment", "source": "form_state", "default": 75 }]
+                    },
+                    {
+                      "id": "slider-clarification",
+                      "type": "slider",
+                      "props": { "label": "追问倾向（不追问 ←→ 会追问）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.clarification", "source": "form_state", "default": 35 }]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "persona-tab-intimacy",
+              "type": "tab_item",
+              "props": { "label": "亲密边界（高级设置）", "name": "intimacy" },
+              "children": [
+                {
+                  "id": "persona-intimacy-grid",
+                  "type": "grid",
+                  "props": { "columns": 2 },
+                  "children": [
+                    {
+                      "id": "slider-intimacyExpression",
+                      "type": "slider",
+                      "props": { "label": "亲密表达（回避 ←→ 主动）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.intimacyExpression", "source": "form_state", "default": 25 }]
+                    },
+                    {
+                      "id": "slider-flirtiness",
+                      "type": "slider",
+                      "props": { "label": "暧昧度（不调情 ←→ 轻度调情）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.flirtiness", "source": "form_state", "default": 0 }]
+                    },
+                    {
+                      "id": "slider-romanticTone",
+                      "type": "slider",
+                      "props": { "label": "浪漫语气（克制 ←→ 浪漫）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.romanticTone", "source": "form_state", "default": 0 }]
+                    },
+                    {
+                      "id": "slider-suggestivenessAvoidance",
+                      "type": "slider",
+                      "props": { "label": "暗示抑制（允许 ←→ 严禁）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.suggestivenessAvoidance", "source": "form_state", "default": 100 }]
+                    },
+                    {
+                      "id": "slider-intimacyBoundary",
+                      "type": "slider",
+                      "props": { "label": "亲密边界（宽松 ←→ 严谨）", "min": 0, "max": 100, "step": 1, "showInput": true },
+                      "bindings": [{ "path": "config.intimacyBoundary", "source": "form_state", "default": 90 }]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

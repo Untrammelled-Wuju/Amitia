@@ -13,7 +13,7 @@ type providerRuntimeHealthAdapter struct {
 }
 
 func (a providerRuntimeHealthAdapter) Supports(binding capability.RuntimeBinding) bool {
-	return binding.RuntimeType == capability.RuntimeTypeGameHost
+	return binding.RuntimeType == capability.RuntimeTypePluginJS
 }
 
 func (a providerRuntimeHealthAdapter) Execute(context.Context, capability.RuntimeBinding, capability.ToolInvocationContext, json.RawMessage) capability.UnifiedToolResult {
@@ -27,19 +27,19 @@ func (a providerRuntimeHealthAdapter) Health(context.Context, capability.Runtime
 func TestReconcileProviderRuntimeStateRestoresExecutableProviderAfterRuntimeStartup(t *testing.T) {
 	registry := capability.NewProviderRegistry()
 	provider := capability.CapabilityProviderDefinition{
-		ID:           "game-provider",
-		CapabilityID: "com.example.game/move",
+		ID:           "plugin-provider",
+		CapabilityID: "com.example.ext/action",
 		Kind:         capability.ProviderKindExtension,
 		Placement:    capability.ProviderPlacementDevice,
-		ExtensionID:  "com.example.game",
-		ModuleID:     "game-runtime",
-		Runtime:      capability.RuntimeBinding{RuntimeType: capability.RuntimeTypeGameHost},
+		ExtensionID:  "com.example.ext",
+		ModuleID:     "plugin-runtime",
+		Runtime:      capability.RuntimeBinding{RuntimeType: capability.RuntimeTypePluginJS},
 	}
 	if err := registry.RegisterDefinition(provider); err != nil {
 		t.Fatal(err)
 	}
 	instance := capability.CapabilityProviderInstance{
-		ID:           "game-instance",
+		ID:           "plugin-instance",
 		ProviderID:   provider.ID,
 		CapabilityID: provider.CapabilityID,
 		Placement:    provider.Placement,
@@ -55,11 +55,11 @@ func TestReconcileProviderRuntimeStateRestoresExecutableProviderAfterRuntimeStar
 		t.Fatal(err)
 	}
 	adapters := capability.NewRuntimeAdapterRegistry()
-	if err := adapters.RegisterAdapter(capability.RuntimeTypeGameHost, providerRuntimeHealthAdapter{health: capability.HealthReady}); err != nil {
+	if err := adapters.RegisterAdapter(capability.RuntimeTypePluginJS, providerRuntimeHealthAdapter{health: capability.HealthReady}); err != nil {
 		t.Fatal(err)
 	}
 	container := &Container{CapabilityProviders: registry, AdapterRegistry: adapters}
-	if err := container.ReconcileProviderRuntimeState(context.Background(), capability.RuntimeTypeGameHost); err != nil {
+	if err := container.ReconcileProviderRuntimeState(context.Background(), capability.RuntimeTypePluginJS); err != nil {
 		t.Fatal(err)
 	}
 	updated, found := registry.GetInstanceByID(instance.ID)

@@ -1,6 +1,6 @@
 import { clipboard, type BrowserWindow } from "electron";
 import { getLocalAdminHeaders } from "./backend-session-client";
-import { getDeviceId } from "./pet/runtime-identity";
+import { getDeviceId } from "./device-identity";
 import { IPC_CHANNELS } from "../shared/ipc";
 import { getCoreBaseURL, waitForCoreEndpoint } from "./core-endpoint";
 import { isHostCommandForLocal, normalizeHostAddress } from "./device-mesh/host-target.js";

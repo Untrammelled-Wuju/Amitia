@@ -47,7 +47,7 @@ func (h *Handler) GetDiagnostics(c *gin.Context) {
 		h.respond(c, nil, err)
 		return
 	}
-	h.respond(c, gin.H{"snapshot": snapshot, "core": gin.H{"featureFlags": h.service.FeatureFlags(), "clockSource": "system", "timezone": snapshot.UserTime.Timezone, "tzdb": "go-embedded-tzdata/" + runtime.Version()}, "relationshipTime": snapshot.RelationshipTime, "promptSections": []gin.H{{"type": "temporal_context", "content": h.service.RenderSnapshot(snapshot)}}, "commitEffects": []interface{}{}, "metrics": h.service.Metrics(), "diagnostics": []string{}, "snapshotVersion": SnapshotVersion}, nil)
+	h.respond(c, gin.H{"snapshot": snapshot, "core": gin.H{"featureFlags": h.service.FeatureFlags(), "clockSource": "system", "timezone": snapshot.UserTime.Timezone, "tzdb": "go-embedded-tzdata/" + runtime.Version()}, "promptSections": []gin.H{{"type": "temporal_context", "content": h.service.RenderSnapshot(snapshot)}}, "commitEffects": []interface{}{}, "metrics": h.service.Metrics(), "diagnostics": []string{}, "snapshotVersion": SnapshotVersion}, nil)
 }
 
 func (h *Handler) requireCharacterOwner(c *gin.Context, characterID string) bool {

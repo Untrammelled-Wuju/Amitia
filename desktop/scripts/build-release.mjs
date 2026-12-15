@@ -12,7 +12,6 @@ import {
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const cliPath = fileURLToPath(new URL("../node_modules/electron-builder/cli.js", import.meta.url));
-const verifyPackagedPath = resolve(__dirname, "verify-packaged-desktop-pet.mjs");
 const verifyPackagedCorePath = resolve(__dirname, "verify-packaged-core.mjs");
 const buildAmitiaCorePath = resolve(__dirname, "build-amitiacore.mjs");
 const buildRuntimeHostsPath = resolve(__dirname, "build-runtime-hosts.mjs");
@@ -158,7 +157,6 @@ async function main() {
   if (!target.dirOnly) ensureUpdateMetadata(target.platform);
 
   const unpacked = resolvePackagedContents(target.platform, target.arch);
-  run(process.execPath, [verifyPackagedPath, unpacked]);
   run(process.execPath, [verifyPackagedCorePath, unpacked]);
   run(process.execPath, [verifyPackagedRuntimeAssetsPath, unpacked]);
 

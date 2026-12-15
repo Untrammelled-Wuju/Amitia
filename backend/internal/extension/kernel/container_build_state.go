@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/u-ai/backend/internal/delivery"
-	"github.com/u-ai/backend/internal/desktoppet/plugin_boundary"
 	"github.com/u-ai/backend/internal/deviceruntime"
 	coreexec "github.com/u-ai/backend/internal/execution"
 	"github.com/u-ai/backend/internal/extension/kernel/adapterprovider"
@@ -57,7 +56,6 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/update"
 	"github.com/u-ai/backend/internal/extension/kernel/wasm_runtime"
 	"github.com/u-ai/backend/internal/extension/kernel/workflow"
-	"github.com/u-ai/backend/internal/gamehost"
 	"github.com/u-ai/backend/internal/imageintelligence"
 	"github.com/u-ai/backend/internal/imageprovider/backgroundremoval"
 	"github.com/u-ai/backend/internal/uiagent"
@@ -79,6 +77,10 @@ type kernelBuildState struct {
 	runtimeRepo                  *sqlite.RuntimeRepository
 	moduleRepo                   sqlite.ModuleRepository
 	extensionStateStore          *sqlite.ExtensionStateStoreRepository
+	extensionDeviceStateStore    *sqlite.ExtensionDeviceStateStoreRepository
+	extensionDeviceLeaseStore    *sqlite.ExtensionDeviceLeaseStoreRepository
+	agentWakeup                  *AgentWakeupHolder
+	deviceMeshControl            *DeviceMeshControlHolder
 	contribRepo                  *sqlite.SQLiteContributionRepository
 	opRepo                       sqlite.OperationRepository
 	scopeRepo                    *sqlite.SQLiteScopeRepository
@@ -154,7 +156,6 @@ type kernelBuildState struct {
 	hostEmitter                  event.HostEventEmitter
 	lifecycleEmitter             *event.LifecycleEventEmitter
 	eventBridgePublisher         *eventbridge.Publisher
-	petPluginBoundary            *plugin_boundary.DesktopPetPluginBoundary
 	jsFactory                    *javascript_main.RuntimeFactory
 	eventDeliveryAdapter         *javascript_main.EventDeliveryAdapter
 	hostAPIGateway               *host_api.DefaultGateway
@@ -303,6 +304,4 @@ type kernelBuildState struct {
 	initCancel                   context.CancelFunc
 	container                    *Container
 	candidateMgr                 *CandidateContributionManager
-	gameHost                     *gamehost.GameHostContainer
-	productionArchiveUpdater     *ProductionArchiveUpdater
 }

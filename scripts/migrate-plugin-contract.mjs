@@ -23,8 +23,6 @@ const contributionAdapters = {
   background_task: "background",
   background: "background",
   provider: "provider",
-  gamex: "game",
-  petx: "desktop_pet",
 };
 
 const runtimeAdapters = {

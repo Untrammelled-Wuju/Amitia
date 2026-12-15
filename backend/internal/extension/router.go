@@ -18,12 +18,12 @@ func RegisterRouter(group *gin.RouterGroup, ctx *app.AppContext, runtime *Runtim
 	eventAPI := NewEventAPI(runtime)
 	scheduleAPI := NewScheduleAPI(runtime)
 	workflowAPI := NewWorkflowAPI(runtime)
+	pluginMeshAPI := NewPluginMeshAPI(runtime)
 	uiAPI := NewUIAPI(runtime)
 	desktopAPIAdapter := NewDesktopAPIAdapter(runtime)
 	devConsoleAPI := NewDevConsoleAPI(runtime)
 	updateAPI := NewUpdateAPI(runtime)
 	canaryAPI := NewCanaryAPI(runtime)
-	petPluginAPI := NewPetPluginAPI(runtime)
 	extensions := group.Group("/extensions")
 	extensions.GET("/openapi.json", handler.OpenAPI)
 
@@ -40,12 +40,12 @@ func RegisterRouter(group *gin.RouterGroup, ctx *app.AppContext, runtime *Runtim
 	eventAPI.RegisterRoutes(extensions)
 	scheduleAPI.RegisterRoutes(extensions)
 	workflowAPI.RegisterRoutes(extensions)
+	pluginMeshAPI.RegisterRoutes(extensions)
 	uiAPI.RegisterRoutes(extensions, group)
 	desktopAPIAdapter.RegisterRoutes(extensions)
 	devConsoleAPI.RegisterRoutes(group)
 	updateAPI.RegisterRoutes(extensions)
 	canaryAPI.RegisterRoutes(extensions)
-	petPluginAPI.RegisterRoutes(extensions)
 }
 
 func extensionAuth() gin.HandlerFunc {

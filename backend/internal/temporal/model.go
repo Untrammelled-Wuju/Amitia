@@ -74,16 +74,15 @@ type TemporalBehaviorPolicy struct {
 }
 
 type Snapshot struct {
-	Version          string                   `json:"version"`
-	NowUTC           time.Time                `json:"nowUtc"`
-	UserTime         CivilTimeSnapshot        `json:"userTime"`
-	CharacterTime    CivilTimeSnapshot        `json:"characterTime"`
-	RelationshipTime *RelationshipTimeContext `json:"relationshipTime,omitempty"`
-	Schedule         ScheduleTemporalSnapshot `json:"schedule"`
-	CalendarEvents   []CalendarEvent          `json:"calendarEvents,omitempty"`
-	Signals          TemporalSignals          `json:"signals"`
-	Policy           TemporalBehaviorPolicy   `json:"policy"`
-	GeneratedAt      time.Time                `json:"generatedAt"`
+	Version        string                   `json:"version"`
+	NowUTC         time.Time                `json:"nowUtc"`
+	UserTime       CivilTimeSnapshot        `json:"userTime"`
+	CharacterTime  CivilTimeSnapshot        `json:"characterTime"`
+	Schedule       ScheduleTemporalSnapshot `json:"schedule"`
+	CalendarEvents []CalendarEvent          `json:"calendarEvents,omitempty"`
+	Signals        TemporalSignals          `json:"signals"`
+	Policy         TemporalBehaviorPolicy   `json:"policy"`
+	GeneratedAt    time.Time                `json:"generatedAt"`
 }
 
 type SnapshotInput struct {

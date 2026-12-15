@@ -33,7 +33,6 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/workflow"
 	"github.com/u-ai/backend/internal/extension/runtimegate"
 	"github.com/u-ai/backend/internal/runtimeprofile"
-	gameprotocol "github.com/u-ai/backend/pkg/gameplugin/protocol"
 	"github.com/u-ai/backend/pkg/resourceuri"
 )
 
@@ -220,24 +219,6 @@ func (i *TypedContributionInstaller) registerBuiltInAdapters() {
 		deactivate: i.deactivateUISlot,
 		discard: func(ctx context.Context, contrib domain.ContributionDefinition, data []byte, _ map[string]bool) error {
 			return i.discardUISlot(ctx, contrib, data)
-		},
-	})
-	i.registerAdapter(domain.ContributionAdapterGame, contributionAdapterHandler{
-		build: i.buildGamePluginOp,
-	})
-	i.registerAdapter(domain.ContributionAdapterDesktopPet, contributionAdapterHandler{
-		build: i.buildDesktopPetPluginOp,
-		activate: func(ctx context.Context, contrib domain.ContributionDefinition, _ int64) error {
-			if i.container.DesktopPetPluginBoundary == nil {
-				return nil
-			}
-			return i.container.DesktopPetPluginBoundary.MarkContributionAvailable(ctx, contrib.ExtensionID, contrib)
-		},
-		deactivate: func(ctx context.Context, contrib domain.ContributionDefinition) error {
-			if i.container.DesktopPetPluginBoundary == nil {
-				return nil
-			}
-			return i.container.DesktopPetPluginBoundary.MarkContributionUnavailable(ctx, contrib.ExtensionID, contrib)
 		},
 	})
 }
@@ -685,14 +666,8 @@ func (i *TypedContributionInstaller) buildToolOp(ctx context.Context, contrib do
 		toolSource = capability.ToolSourceBuiltin
 	}
 
-	runtimeBinding := enrichGameHostToolRuntimeBinding(i.buildRuntimeBindingFromValues(contrib, handlerName, runtimeType, runtimeID, toolID), def.Runtime)
+	runtimeBinding := i.buildRuntimeBindingFromValues(contrib, handlerName, runtimeType, runtimeID, toolID)
 	runtimeBinding = i.enrichToolPlacement(ctx, contrib, runtimeBinding)
-	if runtimeBinding.RuntimeType == capability.RuntimeTypeGameHost && toolSource == capability.ToolSourcePlugin {
-		toolID = canonicalGameHostToolID(string(contrib.ExtensionID), toolID)
-		if def.CapabilityID == "" {
-			capID = capability.CapabilityID(toolID)
-		}
-	}
 
 	toolDef := capability.ToolDefinition{
 		ID:           toolID,
@@ -740,86 +715,6 @@ func (i *TypedContributionInstaller) buildToolOp(ctx context.Context, contrib do
 			if err := i.container.ToolRegistry.Unregister(ctx, toolID); err != nil {
 				log.Printf("[original-error] %v", err)
 			}
-		},
-	}, nil
-}
-
-func (i *TypedContributionInstaller) buildGamePluginOp(ctx context.Context, contrib domain.ContributionDefinition, defData []byte, generation int64) (installOp, error) {
-	var raw map[string]any
-	if err := json.Unmarshal(defData, &raw); err != nil {
-		return installOp{}, fmt.Errorf("unmarshal game plugin: %w", err)
-	}
-	spec, err := gameprotocol.ParsePluginHostSpec(raw)
-	if err != nil {
-		return installOp{}, fmt.Errorf("gamex: %w", err)
-	}
-	if err := spec.Validate(); err != nil {
-		return installOp{}, fmt.Errorf("gamex: %w", err)
-	}
-	if contrib.ID == "" {
-		return installOp{}, fmt.Errorf("gamex: id required")
-	}
-	return installOp{
-		kind: domain.ContributionKindGamePlugin,
-		doInstall: func(ctx context.Context) error {
-			i.logAudit(lifecycleAuditEntry{
-				ContributionID: string(contrib.ID),
-				Kind:           string(contrib.Kind),
-				OperationID:    newOperationID("game-plugin-install"),
-				Generation:     generation,
-				StartedAt:      time.Now().UTC(),
-				FinishedAt:     time.Now().UTC(),
-				Result:         auditResultSucceeded,
-			})
-			return nil
-		},
-		doRollback: func(ctx context.Context) {
-			i.logAudit(lifecycleAuditEntry{
-				ContributionID: string(contrib.ID),
-				Kind:           string(contrib.Kind),
-				OperationID:    newOperationID("game-plugin-rollback"),
-				Generation:     generation,
-				StartedAt:      time.Now().UTC(),
-				FinishedAt:     time.Now().UTC(),
-				Result:         auditResultRollback,
-			})
-		},
-	}, nil
-}
-
-func (i *TypedContributionInstaller) buildDesktopPetPluginOp(ctx context.Context, contrib domain.ContributionDefinition, defData []byte, generation int64) (installOp, error) {
-	if contrib.ID == "" {
-		return installOp{}, fmt.Errorf("petx: id required")
-	}
-	return installOp{
-		kind: domain.ContributionKindPetPlugin,
-		doInstall: func(ctx context.Context) error {
-			i.logAudit(lifecycleAuditEntry{
-				ContributionID: string(contrib.ID),
-				Kind:           string(contrib.Kind),
-				OperationID:    newOperationID("desktop-pet-plugin-install"),
-				Generation:     generation,
-				StartedAt:      time.Now().UTC(),
-				FinishedAt:     time.Now().UTC(),
-				Result:         auditResultSucceeded,
-			})
-			if i.container.DesktopPetPluginBoundary != nil {
-				if err := i.container.DesktopPetPluginBoundary.MarkContributionAvailable(ctx, contrib.ExtensionID, contrib); err != nil {
-					return fmt.Errorf("petx: install contribution %s: %w", contrib.ID, err)
-				}
-			}
-			return nil
-		},
-		doRollback: func(ctx context.Context) {
-			i.logAudit(lifecycleAuditEntry{
-				ContributionID: string(contrib.ID),
-				Kind:           string(contrib.Kind),
-				OperationID:    newOperationID("desktop-pet-plugin-rollback"),
-				Generation:     generation,
-				StartedAt:      time.Now().UTC(),
-				FinishedAt:     time.Now().UTC(),
-				Result:         auditResultRollback,
-			})
 		},
 	}, nil
 }
@@ -1600,65 +1495,6 @@ func (i *TypedContributionInstaller) registerPage(ctx context.Context, uiDef ui_
 	return i.container.PageHost.RegisterPage(ctx, pageDef)
 }
 
-// canonicalGameHostToolID gives every third-party GameHost tool a stable
-// extension-owned global ID while allowing manifests to keep concise local
-// names. This prevents unrelated game plugins from colliding on natural names
-// such as move, attack or inspect. Already-namespaced IDs are preserved.
-func contributionUsesGameHostRuntime(contrib domain.ContributionDefinition, defData []byte) bool {
-	var def struct {
-		Runtime map[string]any `json:"runtime,omitempty"`
-	}
-	if err := json.Unmarshal(defData, &def); err != nil {
-		return false
-	}
-	runtimeType, _ := def.Runtime["runtimeType"].(string)
-	return strings.EqualFold(strings.TrimSpace(runtimeType), string(capability.RuntimeTypeGameHost))
-}
-
-func canonicalGameHostToolID(extensionID, toolID string) string {
-	return string(capability.CanonicalGameHostCapabilityID(extensionID, toolID))
-}
-
-func canonicalGameHostPluginID(extensionID, pluginID string) string {
-	extensionID = strings.Trim(strings.TrimSpace(extensionID), "/")
-	pluginID = strings.Trim(strings.TrimSpace(pluginID), "/")
-	if extensionID == "" || pluginID == "" {
-		return pluginID
-	}
-	prefix := extensionID + "/"
-	if strings.HasPrefix(pluginID, prefix) {
-		return pluginID
-	}
-	return prefix + pluginID
-}
-
-// enrichGameHostToolRuntimeBinding preserves GameHost route selectors from a
-// tool definition. The generic RuntimeBinding fields do not carry pluginId or
-// serviceId, but those selectors are required to route deterministically when
-// one extension exposes multiple game plugins or executable services.
-func enrichGameHostToolRuntimeBinding(binding capability.RuntimeBinding, runtimeDef map[string]any) capability.RuntimeBinding {
-	if binding.RuntimeType != capability.RuntimeTypeGameHost || len(runtimeDef) == 0 {
-		return binding
-	}
-	if binding.Metadata == nil {
-		binding.Metadata = make(map[string]any)
-	}
-	runtimeID, _ := runtimeDef["runtimeId"].(string)
-	binding.RuntimeID = strings.TrimSpace(runtimeID)
-	for _, key := range []string{"pluginId", "serviceId"} {
-		value, _ := runtimeDef[key].(string)
-		value = strings.TrimSpace(value)
-		if key == "pluginId" {
-			extensionID, _ := binding.Metadata["extensionId"].(string)
-			value = canonicalGameHostPluginID(extensionID, value)
-		}
-		if value != "" {
-			binding.Metadata[key] = value
-		}
-	}
-	return binding
-}
-
 func (i *TypedContributionInstaller) buildRuntimeBinding(contrib domain.ContributionDefinition) capability.RuntimeBinding {
 	return i.buildRuntimeBindingWithHandler(contrib, "", "")
 }
@@ -1941,20 +1777,9 @@ func (i *TypedContributionInstaller) activateTool(ctx context.Context, contrib d
 		toolSource = capability.ToolSourceBuiltin
 	}
 
-	runtimeBinding := enrichGameHostToolRuntimeBinding(i.buildRuntimeBindingFromValues(contrib, handlerName, runtimeType, runtimeID, toolID), def.Runtime)
+	runtimeBinding := i.buildRuntimeBindingFromValues(contrib, handlerName, runtimeType, runtimeID, toolID)
 	runtimeBinding = i.enrichToolPlacement(ctx, contrib, runtimeBinding)
-	if runtimeBinding.RuntimeType == capability.RuntimeTypeGameHost && toolSource == capability.ToolSourcePlugin {
-		toolID = canonicalGameHostToolID(string(contrib.ExtensionID), toolID)
-		if def.CapabilityID == "" {
-			capID = capability.CapabilityID(toolID)
-		}
-	}
 	enabled := true
-	if runtimeBinding.RuntimeType == capability.RuntimeTypeGameHost && !i.container.RuntimePolicy.DevicePluginRuntime {
-		// Cloud Core may retain/sync the package definition, but it must not
-		// advertise a device-only GameHost tool to the model.
-		enabled = false
-	}
 
 	toolDef := capability.ToolDefinition{
 		ID:           toolID,
@@ -2338,9 +2163,6 @@ func (i *TypedContributionInstaller) deactivateTool(ctx context.Context, contrib
 	toolID := def.ToolID
 	if toolID == "" {
 		toolID = string(contrib.ID)
-	}
-	if contributionUsesGameHostRuntime(contrib, defData) && !isSystemBuiltin(contrib.Metadata) {
-		toolID = canonicalGameHostToolID(string(contrib.ExtensionID), toolID)
 	}
 	if i.container.ScopeManager != nil {
 		if err := deleteScopeBindings(ctx, i.container.ScopeManager, scope.SubjectTool, toolID); err != nil {
@@ -3026,9 +2848,6 @@ func (i *TypedContributionInstaller) discardTool(ctx context.Context, contrib do
 	toolID := def.ToolID
 	if toolID == "" {
 		toolID = string(contrib.ID)
-	}
-	if contributionUsesGameHostRuntime(contrib, defData) && !isSystemBuiltin(contrib.Metadata) {
-		toolID = canonicalGameHostToolID(string(contrib.ExtensionID), toolID)
 	}
 	if i.container.ScopeManager != nil {
 		if err := deleteScopeBindings(ctx, i.container.ScopeManager, scope.SubjectTool, toolID); err != nil {

@@ -2710,7 +2710,7 @@
               "navigationItems": [
                 {
                   "id": "dsh-compatible-host",
-                  "label": "DSH 插件",
+                  "label": "DSH 插件管理",
                   "route": "/dsh-compatible-host",
                   "icon": "extension",
                   "group": "compatibility",
@@ -2726,7 +2726,16 @@
                   "providerId": "dsh-compatible-page-provider",
                   "capability": "page.provider",
                   "priority": 500,
-                  "title": "DSH 插件"
+                  "title": "DSH 插件管理"
+                }
+              ],
+              "sectionEntries": [
+                {
+                  "id": "dsh-compatible-host",
+                  "section": "extensions",
+                  "route": "/dsh-compatible-host",
+                  "label": "DSH 插件管理",
+                  "order": 100
                 }
               ]
             }

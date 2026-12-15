@@ -30,7 +30,6 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/persistence/sqlite"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
 	"github.com/u-ai/backend/internal/extension/kernel/schedule"
-	"github.com/u-ai/backend/internal/gamehost/resource"
 )
 
 type hostAPIAuditWriter struct {
@@ -211,6 +210,46 @@ type CharacterRevisionReader func(ctx context.Context, characterID string) (int6
 
 type CharacterLister interface {
 	ListCharacters(ctx context.Context, spaceID string, includeDisabled bool) ([]json.RawMessage, error)
+}
+
+type CharacterCreateRequest struct {
+	Name              string `json:"name"`
+	Identity          string `json:"identity"`
+	Personality       string `json:"personality"`
+	SpeakingStyle     string `json:"speakingStyle"`
+	RelationshipStyle string `json:"relationshipStyle"`
+	CharacterBase     string `json:"characterBase"`
+	BoundaryRules     string `json:"boundaryRules"`
+	Description       string `json:"description"`
+	BasePrompt        string `json:"basePrompt"`
+	LifeIdentity      string `json:"lifeIdentity"`
+	Avatar            string `json:"avatar"`
+	IsDefault         bool   `json:"isDefault"`
+}
+
+type CharacterUpdateRequest struct {
+	IsDefault         *bool   `json:"isDefault"`
+	Name              *string `json:"name"`
+	Identity          *string `json:"identity"`
+	Personality       *string `json:"personality"`
+	SpeakingStyle     *string `json:"speakingStyle"`
+	RelationshipStyle *string `json:"relationshipStyle"`
+	CharacterBase     *string `json:"characterBase"`
+	BoundaryRules     *string `json:"boundaryRules"`
+	Description       *string `json:"description"`
+	BasePrompt        *string `json:"basePrompt"`
+	LifeIdentity      *string `json:"lifeIdentity"`
+	Avatar            *string `json:"avatar"`
+	Status            *string `json:"status"`
+	IsActive          *int    `json:"isActive"`
+}
+
+type CharacterManager interface {
+	ListCharacterProfiles(ctx context.Context, spaceID string, includeDisabled bool) ([]json.RawMessage, error)
+	CreateCharacter(ctx context.Context, spaceID string, request CharacterCreateRequest) (json.RawMessage, error)
+	UpdateCharacter(ctx context.Context, spaceID string, characterID string, request CharacterUpdateRequest) (json.RawMessage, error)
+	DeleteCharacter(ctx context.Context, spaceID string, characterID string) error
+	SetActiveCharacter(ctx context.Context, spaceID string, characterID string) (json.RawMessage, error)
 }
 
 type ConversationReader interface {
@@ -520,11 +559,116 @@ type ExtensionDataSource interface {
 	Read(ctx context.Context, sourceID string, params json.RawMessage) (json.RawMessage, error)
 }
 
+type ExtensionDeviceStateStore interface {
+	Get(ctx context.Context, spaceID, extensionID, deviceID, stateKey string) (*sqlite.ExtensionDeviceStateRecord, bool, error)
+	Set(ctx context.Context, spaceID, extensionID, deviceID, stateKey string, value json.RawMessage) (*sqlite.ExtensionDeviceStateRecord, error)
+	List(ctx context.Context, spaceID, extensionID, deviceID string) ([]sqlite.ExtensionDeviceStateRecord, error)
+}
+
+type DeviceMeshDeviceDescriptor struct {
+	DeviceID   string    `json:"deviceId"`
+	RuntimeID  string    `json:"runtimeId,omitempty"`
+	Label      string    `json:"label,omitempty"`
+	Platform   string    `json:"platform,omitempty"`
+	Online     bool      `json:"online"`
+	LastSeenAt time.Time `json:"lastSeenAt,omitempty"`
+}
+
+type DeviceMeshControlPlane interface {
+	ListDevices(ctx context.Context, spaceID string) ([]DeviceMeshDeviceDescriptor, error)
+	InvokePlugin(ctx context.Context, spaceID, deviceID, extensionID, toolID string, input json.RawMessage) (json.RawMessage, error)
+}
+
+type DeviceMeshControlHolder struct {
+	mu      sync.RWMutex
+	control DeviceMeshControlPlane
+}
+
+func (h *DeviceMeshControlHolder) Set(control DeviceMeshControlPlane) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.control = control
+	h.mu.Unlock()
+}
+
+func (h *DeviceMeshControlHolder) Get() DeviceMeshControlPlane {
+	if h == nil {
+		return nil
+	}
+	h.mu.RLock()
+	c := h.control
+	h.mu.RUnlock()
+	return c
+}
+
+type ExtensionDeviceLeaseStore interface {
+	Acquire(ctx context.Context, spaceID, extensionID, leaseKey, ownerDeviceID, ownerSessionID string, metadata json.RawMessage, ttlSeconds int, expectedRevision *int64) (*sqlite.ExtensionDeviceLeaseRecord, error)
+	Release(ctx context.Context, spaceID, extensionID, leaseKey, ownerDeviceID string, expectedRevision *int64) (*sqlite.ExtensionDeviceLeaseRecord, error)
+	Get(ctx context.Context, spaceID, extensionID, leaseKey string) (*sqlite.ExtensionDeviceLeaseRecord, bool, error)
+	ListByExtension(ctx context.Context, spaceID, extensionID string) ([]sqlite.ExtensionDeviceLeaseRecord, error)
+}
+
+type AgentWakeRequest struct {
+	ExtensionID    string          `json:"extensionId"`
+	ModuleID       string          `json:"moduleId,omitempty"`
+	SpaceID        string          `json:"spaceId"`
+	CharacterID    string          `json:"characterId,omitempty"`
+	ConversationID string          `json:"conversationId,omitempty"`
+	Channel        string          `json:"channel,omitempty"`
+	SourceDeviceID string          `json:"sourceDeviceId,omitempty"`
+	EventType      string          `json:"eventType"`
+	Payload        json.RawMessage `json:"payload"`
+	IdempotencyKey string          `json:"idempotencyKey,omitempty"`
+	HostSessionID  string          `json:"hostSessionId,omitempty"`
+}
+
+type AgentWakeResult struct {
+	RequestID   string `json:"requestId"`
+	Status      string `json:"status"`
+	CharacterID string `json:"characterId,omitempty"`
+}
+
+type AgentWakeupPort interface {
+	WakeExtensionAgent(ctx context.Context, req AgentWakeRequest) (AgentWakeResult, error)
+}
+
+type AgentWakeupHolder struct {
+	mu   sync.RWMutex
+	port AgentWakeupPort
+}
+
+func (h *AgentWakeupHolder) Set(port AgentWakeupPort) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.port = port
+	h.mu.Unlock()
+}
+
+func (h *AgentWakeupHolder) Get() AgentWakeupPort {
+	if h == nil {
+		return nil
+	}
+	h.mu.RLock()
+	p := h.port
+	h.mu.RUnlock()
+	return p
+}
+
 type HostAPIRouteDeps struct {
 	StateStore                  ExtensionStateStore
+	DeviceStateStore            ExtensionDeviceStateStore
+	LeaseStore                  ExtensionDeviceLeaseStore
+	AgentWakeup                 *AgentWakeupHolder
+	DeviceMeshControl           *DeviceMeshControlHolder
+	LocalDeviceID               string
 	CharacterReader             CharacterReader
 	CharacterRevisionReader     CharacterRevisionReader
 	CharacterLister             CharacterLister
+	CharacterManager            CharacterManager
 	ConversationReader          ConversationReader
 	ConversationSearcher        ConversationSearcher
 	MemoryQueryService          MemoryQueryService
@@ -1173,6 +1317,28 @@ func hostRouteOutput(value json.RawMessage, fallback string) host_api.CallResult
 		return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeOutputInvalid, Message: "host route produced invalid JSON"}}
 	}
 	return host_api.CallResult{Status: host_api.StatusSuccess, Output: output}
+}
+
+func resolveSpaceHostScope(ctx context.Context, deps HostAPIRouteDeps, req host_api.CallRequest, inputSpaceID string) (context.Context, HostAPIScopeContext, host_api.CallResult, bool) {
+	ctx = resolveHostAPIScope(ctx, deps.ScopeSnapshotStore, req.ScopeSnapshotID)
+	scope := GetHostAPIScope(ctx)
+	if req.SpaceID != "" {
+		if scope.SpaceID != "" && scope.SpaceID != req.SpaceID {
+			return ctx, scope, hostRouteScopeDenied("spaceId does not match current scope"), false
+		}
+		scope.SpaceID = req.SpaceID
+	}
+	if inputSpaceID != "" {
+		if scope.SpaceID != "" && scope.SpaceID != inputSpaceID {
+			return ctx, scope, hostRouteScopeDenied("spaceId does not match current scope"), false
+		}
+		scope.SpaceID = inputSpaceID
+	}
+	if scope.SpaceID == "" {
+		return ctx, scope, hostRouteInputInvalid("spaceId is required"), false
+	}
+	ctx = WithHostAPIScope(ctx, scope)
+	return ctx, scope, host_api.CallResult{}, true
 }
 
 func resolveProjectHostScope(ctx context.Context, deps HostAPIRouteDeps, req host_api.CallRequest, inputSpaceID string, inputCharacterID string) (context.Context, HostAPIScopeContext, host_api.CallResult, bool) {
@@ -3134,14 +3300,9 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 			sideEffectLevel: host_api.SideEffectReadOnly,
 			timeout:         5 * time.Second,
 			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
-				if deps.CharacterLister == nil {
-					return host_api.CallResult{
-						Status: host_api.StatusFailed,
-						Error:  &host_api.Error{Code: host_api.ErrorCodeHostUnavailable, Message: "character lister not configured"},
-					}, nil
-				}
 				var p struct {
 					IncludeDisabled bool `json:"includeDisabled"`
+					IncludeProfile  bool `json:"includeProfile"`
 				}
 				if len(req.Input) > 0 {
 					if err := json.Unmarshal(req.Input, &p); err != nil {
@@ -3153,6 +3314,20 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 				}
 				ctx = resolveHostAPIScope(ctx, deps.ScopeSnapshotStore, req.ScopeSnapshotID)
 				scope := GetHostAPIScope(ctx)
+				if p.IncludeProfile && deps.CharacterManager != nil {
+					items, err := deps.CharacterManager.ListCharacterProfiles(ctx, scope.SpaceID, p.IncludeDisabled)
+					if err != nil {
+						return hostRouteInternal(err), nil
+					}
+					output, _ := json.Marshal(map[string]any{"items": items})
+					return host_api.CallResult{Status: host_api.StatusSuccess, Output: output}, nil
+				}
+				if deps.CharacterLister == nil {
+					return host_api.CallResult{
+						Status: host_api.StatusFailed,
+						Error:  &host_api.Error{Code: host_api.ErrorCodeHostUnavailable, Message: "character lister not configured"},
+					}, nil
+				}
 				items, err := deps.CharacterLister.ListCharacters(ctx, scope.SpaceID, p.IncludeDisabled)
 				if err != nil {
 					return host_api.CallResult{
@@ -3162,6 +3337,148 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 				}
 				output, _ := json.Marshal(map[string]any{"items": items})
 				return host_api.CallResult{Status: host_api.StatusSuccess, Output: output}, nil
+			},
+		},
+		{
+			method:          host_api.MethodCharacterCreate,
+			riskLevel:       host_api.RiskMedium,
+			sideEffectLevel: host_api.SideEffectWrite,
+			timeout:         10 * time.Second,
+			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
+				var p struct {
+					SpaceID string `json:"spaceId"`
+					CharacterCreateRequest
+				}
+				if err := json.Unmarshal(req.Input, &p); err != nil {
+					return hostRouteInputInvalid(err.Error()), nil
+				}
+				ctx, scope, rejected, ok := resolveSpaceHostScope(ctx, deps, req, strings.TrimSpace(p.SpaceID))
+				if !ok {
+					return rejected, nil
+				}
+				if deps.CharacterManager == nil {
+					return hostRouteUnavailable("character manager not configured"), nil
+				}
+				output, err := deps.CharacterManager.CreateCharacter(ctx, scope.SpaceID, p.CharacterCreateRequest)
+				if err != nil {
+					return hostRouteInternal(err), nil
+				}
+				return hostRouteOutput(output, `{}`), nil
+			},
+		},
+		{
+			method:          host_api.MethodCharacterUpdate,
+			riskLevel:       host_api.RiskMedium,
+			sideEffectLevel: host_api.SideEffectWrite,
+			timeout:         10 * time.Second,
+			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
+				var p struct {
+					SpaceID     string `json:"spaceId"`
+					CharacterID string `json:"characterId"`
+					ID          string `json:"id"`
+					CharacterUpdateRequest
+				}
+				if err := json.Unmarshal(req.Input, &p); err != nil {
+					return hostRouteInputInvalid(err.Error()), nil
+				}
+				characterID := strings.TrimSpace(p.CharacterID)
+				if characterID == "" {
+					characterID = strings.TrimSpace(p.ID)
+				}
+				if characterID == "" {
+					return hostRouteInputInvalid("characterId is required"), nil
+				}
+				ctx, scope, rejected, ok := resolveSpaceHostScope(ctx, deps, req, strings.TrimSpace(p.SpaceID))
+				if !ok {
+					return rejected, nil
+				}
+				if scope.CharacterID != "" && scope.CharacterID != characterID {
+					return hostRouteScopeDenied("characterId does not match current scope"), nil
+				}
+				if deps.CharacterManager == nil {
+					return hostRouteUnavailable("character manager not configured"), nil
+				}
+				output, err := deps.CharacterManager.UpdateCharacter(ctx, scope.SpaceID, characterID, p.CharacterUpdateRequest)
+				if err != nil {
+					return hostRouteInternal(err), nil
+				}
+				return hostRouteOutput(output, `{}`), nil
+			},
+		},
+		{
+			method:          host_api.MethodCharacterDelete,
+			riskLevel:       host_api.RiskHigh,
+			sideEffectLevel: host_api.SideEffectWrite,
+			timeout:         10 * time.Second,
+			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
+				var p struct {
+					SpaceID     string `json:"spaceId"`
+					CharacterID string `json:"characterId"`
+					ID          string `json:"id"`
+				}
+				if err := json.Unmarshal(req.Input, &p); err != nil {
+					return hostRouteInputInvalid(err.Error()), nil
+				}
+				characterID := strings.TrimSpace(p.CharacterID)
+				if characterID == "" {
+					characterID = strings.TrimSpace(p.ID)
+				}
+				if characterID == "" {
+					return hostRouteInputInvalid("characterId is required"), nil
+				}
+				ctx, scope, rejected, ok := resolveSpaceHostScope(ctx, deps, req, strings.TrimSpace(p.SpaceID))
+				if !ok {
+					return rejected, nil
+				}
+				if scope.CharacterID != "" && scope.CharacterID != characterID {
+					return hostRouteScopeDenied("characterId does not match current scope"), nil
+				}
+				if deps.CharacterManager == nil {
+					return hostRouteUnavailable("character manager not configured"), nil
+				}
+				if err := deps.CharacterManager.DeleteCharacter(ctx, scope.SpaceID, characterID); err != nil {
+					return hostRouteInternal(err), nil
+				}
+				output, _ := json.Marshal(map[string]any{"deleted": true, "characterId": characterID})
+				return host_api.CallResult{Status: host_api.StatusSuccess, Output: output}, nil
+			},
+		},
+		{
+			method:          host_api.MethodCharacterSetActive,
+			riskLevel:       host_api.RiskMedium,
+			sideEffectLevel: host_api.SideEffectWrite,
+			timeout:         10 * time.Second,
+			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
+				var p struct {
+					SpaceID     string `json:"spaceId"`
+					CharacterID string `json:"characterId"`
+					ID          string `json:"id"`
+				}
+				if err := json.Unmarshal(req.Input, &p); err != nil {
+					return hostRouteInputInvalid(err.Error()), nil
+				}
+				characterID := strings.TrimSpace(p.CharacterID)
+				if characterID == "" {
+					characterID = strings.TrimSpace(p.ID)
+				}
+				if characterID == "" {
+					return hostRouteInputInvalid("characterId is required"), nil
+				}
+				ctx, scope, rejected, ok := resolveSpaceHostScope(ctx, deps, req, strings.TrimSpace(p.SpaceID))
+				if !ok {
+					return rejected, nil
+				}
+				if scope.CharacterID != "" && scope.CharacterID != characterID {
+					return hostRouteScopeDenied("characterId does not match current scope"), nil
+				}
+				if deps.CharacterManager == nil {
+					return hostRouteUnavailable("character manager not configured"), nil
+				}
+				output, err := deps.CharacterManager.SetActiveCharacter(ctx, scope.SpaceID, characterID)
+				if err != nil {
+					return hostRouteInternal(err), nil
+				}
+				return hostRouteOutput(output, `{}`), nil
 			},
 		},
 		{
@@ -5460,6 +5777,19 @@ func setupDefaultHostAPIRoutes(gateway *host_api.DefaultGateway, deps HostAPIRou
 				return host_api.CallResult{Status: host_api.StatusSuccess, Output: snapshot}, nil
 			},
 		},
+		overlayHostRoute(host_api.MethodOverlayOpen, "open", host_api.RiskMedium, host_api.SideEffectWrite, deps),
+		overlayHostRoute(host_api.MethodOverlayUpdate, "update", host_api.RiskMedium, host_api.SideEffectWrite, deps),
+		overlayHostRoute(host_api.MethodOverlayClose, "close", host_api.RiskLow, host_api.SideEffectWrite, deps),
+		overlayHostRoute(host_api.MethodOverlayList, "list", host_api.RiskLow, host_api.SideEffectReadOnly, deps),
+		deviceListHostRoute(deps),
+		devicePluginInvokeHostRoute(deps),
+		deviceStateGetHostRoute(deps),
+		deviceStateSetHostRoute(deps),
+		deviceStateListHostRoute(deps),
+		agentWakeHostRoute(deps),
+		leaseAcquireHostRoute(deps),
+		leaseReleaseHostRoute(deps),
+		leaseStatusHostRoute(deps),
 	}
 
 	for _, rd := range routes {
@@ -5494,61 +5824,6 @@ func registerHostAPIRoute(gateway *host_api.DefaultGateway, rd routeDef) error {
 	}
 	if err := gateway.RegisterRoute(route); err != nil {
 		return fmt.Errorf("host_api: register route %s v%d: %w", route.Method, route.Version, err)
-	}
-	return nil
-}
-
-// registerGameHostResourcePolicyRoutes exposes GameHost
-// ResourcePolicyViewer.BuildView as a minimal read-only Host API. The viewer is
-// constructed inside ComposeGameHost, so this route is mounted after GameHost
-// composition instead of setupDefaultHostAPIRoutes, mirroring the late route
-// registration used for plugin broker and GameHost network routes.
-func registerGameHostResourcePolicyRoutes(gateway *host_api.DefaultGateway, viewer *resource.ResourcePolicyViewer) error {
-	if gateway == nil || viewer == nil {
-		return fmt.Errorf("gamehost resource policy routing is not configured")
-	}
-	routes := []routeDef{
-		{
-			method:          host_api.MethodRuntimeResourcePolicy,
-			riskLevel:       host_api.RiskLow,
-			sideEffectLevel: host_api.SideEffectReadOnly,
-			timeout:         5 * time.Second,
-			handler: func(ctx context.Context, req host_api.CallRequest) (host_api.CallResult, error) {
-				var p struct {
-					ServiceID string `json:"serviceId"`
-				}
-				if len(req.Input) > 0 {
-					if err := json.Unmarshal(req.Input, &p); err != nil {
-						return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeInputInvalid, Message: err.Error()}}, nil
-					}
-				}
-				if strings.TrimSpace(p.ServiceID) == "" {
-					return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeInputInvalid, Message: "serviceId is required"}}, nil
-				}
-				view, err := viewer.BuildView(ctx, req.RuntimeIdentity.InstanceID, p.ServiceID)
-				if err != nil {
-					code := host_api.ErrorCodeInternal
-					status := host_api.StatusFailed
-					switch {
-					case errors.Is(err, context.Canceled):
-						code, status = host_api.ErrorCodeCancelled, host_api.StatusCancelled
-					case errors.Is(err, context.DeadlineExceeded):
-						code, status = host_api.ErrorCodeTimeout, host_api.StatusTimeout
-					}
-					return host_api.CallResult{Status: status, Error: &host_api.Error{Code: code, Message: err.Error()}}, nil
-				}
-				output, err := json.Marshal(view)
-				if err != nil {
-					return host_api.CallResult{Status: host_api.StatusFailed, Error: &host_api.Error{Code: host_api.ErrorCodeInternal, Message: err.Error()}}, nil
-				}
-				return host_api.CallResult{Status: host_api.StatusSuccess, Output: output}, nil
-			},
-		},
-	}
-	for _, rd := range routes {
-		if err := registerHostAPIRoute(gateway, rd); err != nil {
-			return err
-		}
 	}
 	return nil
 }

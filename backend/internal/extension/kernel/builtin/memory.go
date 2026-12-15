@@ -116,30 +116,6 @@ func BuildEpisodicExtension(version string) Definition {
 	return finalizeDef(def)
 }
 
-func BuildWorldBookExtension(version string) Definition {
-	def := domain.ExtensionDefinition{
-		ID:              domain.ExtensionID("com.amitia.builtin.worldbook"),
-		Name:            domain.LocalizedText{Default: "World Book"},
-		Description:     domain.LocalizedText{Default: "Static world-building knowledge store"},
-		Version:         parseBuiltinVersion(version),
-		ManifestVersion: 1,
-		Domain:          domain.ExtensionDomain("worldbook"),
-	}
-	def.Modules = []domain.ModuleDefinition{
-		{
-			ID:   domain.ModuleID("worldbook-storage"),
-			Name: domain.LocalizedText{Default: "WorldBook Storage"},
-			Type: domain.ModuleTypeBuiltin,
-			Runtime: &domain.RuntimeDefinition{
-				Type:       domain.RuntimeTypeBuiltin,
-				EntryPoint: "worldbook://builtin",
-			},
-			ProvidedCapabilities: parseProvidedCaps([]string{"worldbook.read", "worldbook.write", "worldbook.search", "worldbook.edit"}),
-		},
-	}
-	return finalizeDef(def)
-}
-
 func BuildCompanionExtension(version string) Definition {
 	def := domain.ExtensionDefinition{
 		ID:              domain.ExtensionID("com.amitia.builtin.companion"),
@@ -181,12 +157,6 @@ type EpisodicProvider interface {
 	Summarize(ctx context.Context, sessionID string) ([]byte, error)
 }
 
-type WorldBookProvider interface {
-	Get(ctx context.Context, key string) ([]byte, error)
-	Set(ctx context.Context, key string, data []byte) error
-	Search(ctx context.Context, query string) ([]byte, error)
-}
-
 type CompanionProvider interface {
 	Load(ctx context.Context, companionID string) ([]byte, error)
 	Activate(ctx context.Context, companionID string) error
@@ -197,7 +167,6 @@ type MemoryProviderFactory interface {
 	NewMemoryProvider(config map[string]any) (MemoryProvider, error)
 	NewProfileProvider(config map[string]any) (ProfileProvider, error)
 	NewEpisodicProvider(config map[string]any) (EpisodicProvider, error)
-	NewWorldBookProvider(config map[string]any) (WorldBookProvider, error)
 	NewCompanionProvider(config map[string]any) (CompanionProvider, error)
 }
 

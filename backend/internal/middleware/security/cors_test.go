@@ -61,11 +61,11 @@ func TestCorsMiddleware_AllowsPackagedAppOrigin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.Use(CorsMiddleware(CorsConfig{}))
-	router.GET("/api/desktop-pets/installations", func(c *gin.Context) {
+	router.GET("/api/extensions/packages", func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 
-	request := httptest.NewRequest(http.MethodGet, "/api/desktop-pets/installations", nil)
+	request := httptest.NewRequest(http.MethodGet, "/api/extensions/packages", nil)
 	request.Header.Set("Origin", "app://amitia")
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)

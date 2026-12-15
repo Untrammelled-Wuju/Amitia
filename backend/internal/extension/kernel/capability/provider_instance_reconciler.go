@@ -72,18 +72,9 @@ func (r *providerInstanceReconciler) ActivateExtension(def domain.ExtensionDefin
 
 		health := HealthReady
 		availability := ProviderAvailabilityAvailable
-		if hasResult {
+	if hasResult {
 			if result.Health == "degraded" {
 				health = HealthDegraded
-			}
-			if d.Runtime.RuntimeType == RuntimeTypeGameHost && r.adapters != nil {
-				adapter, ok := r.adapters.Resolve(d.Runtime)
-				if ok && adapter != nil && adapter.Supports(d.Runtime) {
-					health = adapter.Health(context.Background(), d.Runtime)
-					if health != HealthReady && health != HealthDegraded {
-						availability = ProviderAvailabilityUnknown
-					}
-				}
 			}
 		} else if (d.Kind == ProviderKindBuiltin || usesInProcessAdapter(d.Runtime.RuntimeType)) && r.adapters != nil {
 			adapter, ok := r.adapters.Resolve(d.Runtime)
@@ -153,7 +144,7 @@ func (r *providerInstanceReconciler) ActivateExtension(def domain.ExtensionDefin
 
 func usesInProcessAdapter(runtimeType RuntimeType) bool {
 	switch runtimeType {
-	case RuntimeTypeBuiltin, RuntimeTypeWorkspace, RuntimeTypeInternal, RuntimeTypeJavaScript, RuntimeTypePluginJS, RuntimeTypeGameHost:
+	case RuntimeTypeBuiltin, RuntimeTypeWorkspace, RuntimeTypeInternal, RuntimeTypeJavaScript, RuntimeTypePluginJS:
 		return true
 	default:
 		return false

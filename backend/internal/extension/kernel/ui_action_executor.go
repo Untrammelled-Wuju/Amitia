@@ -167,7 +167,7 @@ func (e *UIActionExecutor) resolveToolID(ctx context.Context, extensionID, toolI
 	if _, ok := e.toolRegistry.Get(ctx, toolID); ok {
 		return toolID
 	}
-	candidate := canonicalGameHostToolID(extensionID, toolID)
+	candidate := string(capability.CanonicalExtensionCapabilityID(extensionID, toolID))
 	definition, ok := e.toolRegistry.Get(ctx, candidate)
 	if !ok || definition.ExtensionID != extensionID {
 		return toolID

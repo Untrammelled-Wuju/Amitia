@@ -12,11 +12,9 @@ const coreOnlyExtensionIds = [
   "com.amitia/user-space-hub",
   "com.amitia/chat-logs",
   "com.amitia/channels-hub",
-  "com.amitia/game-center-hub",
   "com.amitia/runtime-insights",
   "com.amitia/workspace",
   "com.amitia/storage",
-  "com.amitia/creative-workshop-hub",
 ];
 
 const coreOnlyPaths = [
@@ -27,13 +25,11 @@ const coreOnlyPaths = [
   "/my-space",
   "/logs",
   "/channel-center",
-  "/game-center",
   "/runtime-debug",
   "/decision-viz",
   "/long-running",
   "/workspaces",
   "/storage",
-  "/creative-workshop",
   "/kernel",
 ];
 
@@ -112,9 +108,7 @@ describe("core module boundaries", () => {
   it("keeps extension injection points on retained core surfaces", () => {
     const surfaces = [
       ["front/src/views/tasks/ActiveTasksView.vue", "ExtensionSlot"],
-      ["front/src/views/character-config/CharacterConfigView.vue", "ExtensionSlot"],
       ["front/src/views/user-settings/UserSpaceHost.vue", "ExtensionSlot"],
-      ["front/src/views/game-center/GamePluginView.vue", "ExtensionSlot"],
       ["front/src/views/channels/ChannelHostMessagesPanel.vue", "UIProviderHost"],
     ];
     for (const [path, marker] of surfaces) {

@@ -23,7 +23,6 @@ type Config struct {
 	Chat              ChatConfig              `mapstructure:"chat"`
 	Embedding         EmbeddingConfig         `mapstructure:"embedding"`
 	Prompt            PromptFeatureFlags      `mapstructure:"prompt"`
-	DesktopPetRuntime DesktopPetRuntimeConfig `mapstructure:"desktopPetRuntime"`
 	Runtime           RuntimeConfig           `mapstructure:"runtime"`
 	Providers         ProvidersConfig         `mapstructure:"providers"`
 	Components        ComponentsConfig        `mapstructure:"components"`
@@ -197,22 +196,6 @@ func (c IOSSandboxRuntimeConfig) Validate() error {
 		}
 	}
 	return nil
-}
-
-type DesktopPetRuntimeConfig struct {
-	Enabled               bool `mapstructure:"enabled"`
-	LoopbackOnly          bool `mapstructure:"loopbackOnly"`
-	AllowRemote           bool `mapstructure:"allowRemote"`
-	HeartbeatIntervalMs   int  `mapstructure:"heartbeatIntervalMs"`
-	HeartbeatTimeoutMs    int  `mapstructure:"heartbeatTimeoutMs"`
-	MaxMessageBytes       int  `mapstructure:"maxMessageBytes"`
-	RegisterTimeoutSec    int  `mapstructure:"registerTimeoutSec"`
-	SendQueueSize         int  `mapstructure:"sendQueueSize"`
-	CommandTimeoutSec     int  `mapstructure:"commandTimeoutSec"`
-	MaxRetryAttempts      int  `mapstructure:"maxRetryAttempts"`
-	RetryBaseDelayMs      int  `mapstructure:"retryBaseDelayMs"`
-	RetryMaxDelayMs       int  `mapstructure:"retryMaxDelayMs"`
-	CommandRetentionHours int  `mapstructure:"commandRetentionHours"`
 }
 
 type SecurityRuntimeConfig struct {
@@ -414,19 +397,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("security.localToken", "")
 	v.SetDefault("security.localTokenFile", "security/local-token")
 	v.SetDefault("security.allowedOrigins", []string{"app://amitia", "http://127.0.0.1", "http://localhost"})
-	v.SetDefault("desktopPetRuntime.enabled", true)
-	v.SetDefault("desktopPetRuntime.loopbackOnly", true)
-	v.SetDefault("desktopPetRuntime.allowRemote", false)
-	v.SetDefault("desktopPetRuntime.heartbeatIntervalMs", 10000)
-	v.SetDefault("desktopPetRuntime.heartbeatTimeoutMs", 30000)
-	v.SetDefault("desktopPetRuntime.maxMessageBytes", 1048576)
-	v.SetDefault("desktopPetRuntime.registerTimeoutSec", 10)
-	v.SetDefault("desktopPetRuntime.sendQueueSize", 64)
-	v.SetDefault("desktopPetRuntime.commandTimeoutSec", 30)
-	v.SetDefault("desktopPetRuntime.maxRetryAttempts", 5)
-	v.SetDefault("desktopPetRuntime.retryBaseDelayMs", 500)
-	v.SetDefault("desktopPetRuntime.retryMaxDelayMs", 30000)
-	v.SetDefault("desktopPetRuntime.commandRetentionHours", 24)
 	v.SetDefault("runtime.mode", "desktop")
 	v.SetDefault("providers.scriptRuntime.enabled", true)
 	v.SetDefault("providers.scriptRuntime.required", false)
@@ -553,7 +523,6 @@ var runtimeEnvEntries = []runtimeEnvEntry{
 	{key: "components.taskHost.enabled", environments: []string{"AMITIA_TASK_HOST_ENABLED"}},
 	{key: "components.taskHost.entryUri", environments: []string{"AMITIA_TASK_HOST_URI"}},
 	{key: "components.taskHost.workUri", environments: []string{"AMITIA_TASK_HOST_WORK_URI"}},
-	{key: "desktopPetRuntime.enabled", environments: []string{"AMITIA_DESKTOP_PET_RUNTIME_ENABLED"}},
 }
 
 func normalizeConfig(cfg *Config) {

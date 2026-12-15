@@ -133,7 +133,6 @@ export async function previewExtensionPackage(
   scopeId: string,
   extensionId = "",
   onProgress?: (percent: number) => void,
-  managementTarget?: "game-center" | "pet-center",
 ) {
   const data = new FormData();
   data.append("file", file);
@@ -141,7 +140,6 @@ export async function previewExtensionPackage(
   data.append("scopeId", scopeId);
   if (extensionId) data.append("expectedExtensionId", extensionId);
   const response = await apiClient.post("/api/extensions/packages/artifacts", data, {
-    headers: managementTarget ? { "X-Amitia-Management-Target": managementTarget } : undefined,
     onUploadProgress: (event) =>
       onProgress?.(
         event.total ? Math.round((event.loaded * 100) / event.total) : 0,
@@ -161,7 +159,6 @@ export async function installExtensionPackage(
     configMigration: boolean;
   },
   upgradeId = "",
-  managementTarget?: "game-center" | "pet-center",
 ) {
   const targetExtensionId = upgradeId || (preview.currentVersion ? preview.id : "");
   const operationType = targetExtensionId ? "update" : "install";
@@ -188,7 +185,6 @@ export async function installExtensionPackage(
       scopeId: preview.scopeId,
       confirmations: confirmationMap,
     },
-    managementTarget ? { headers: { "X-Amitia-Management-Target": managementTarget } } : undefined,
   );
   const response = await apiClient.post(
     targetExtensionId
@@ -205,7 +201,6 @@ export async function installExtensionPackage(
     {
       timeout: 300000,
       headers: {
-        ...(managementTarget ? { "X-Amitia-Management-Target": managementTarget } : {}),
         "Idempotency-Key": idempotencyKey,
       },
     },
@@ -275,13 +270,6 @@ export async function previewExtensionUpdate(
     preview: PackageImportPreview;
     update: ExtensionUpdateMetadata;
   };
-}
-export async function setGameCenterExtensionEnabled(extensionId: string, enabled: boolean) {
-  const response = await apiClient.post(
-    `/api/game-center/extensions/${enabled ? "enable" : "disable"}`,
-    { extensionId },
-  );
-  return response.data;
 }
 export async function fetchPackageVersions(
   id: string,

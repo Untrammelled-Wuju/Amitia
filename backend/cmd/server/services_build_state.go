@@ -12,22 +12,6 @@ import (
 	"github.com/u-ai/backend/internal/chat"
 	"github.com/u-ai/backend/internal/decision"
 	"github.com/u-ai/backend/internal/delivery"
-	"github.com/u-ai/backend/internal/desktoppet/behavior"
-	"github.com/u-ai/backend/internal/desktoppet/behavior/adapters"
-	"github.com/u-ai/backend/internal/desktoppet/installation"
-	"github.com/u-ai/backend/internal/desktoppet/installation/coordinator"
-	installationprojection "github.com/u-ai/backend/internal/desktoppet/installation/projection"
-	installationrecovery "github.com/u-ai/backend/internal/desktoppet/installation/recovery"
-	"github.com/u-ai/backend/internal/desktoppet/readiness"
-	"github.com/u-ai/backend/internal/desktoppet/release"
-	"github.com/u-ai/backend/internal/desktoppet/release/importer"
-	releaserepo "github.com/u-ai/backend/internal/desktoppet/release/repository"
-	releasestorage "github.com/u-ai/backend/internal/desktoppet/release/storage"
-	releaseworker "github.com/u-ai/backend/internal/desktoppet/release/worker"
-	"github.com/u-ai/backend/internal/desktoppet/runtime"
-	runtimev1 "github.com/u-ai/backend/internal/desktoppet/runtime/protocol/v1"
-	desktoppetsecurity "github.com/u-ai/backend/internal/desktoppet/security"
-	"github.com/u-ai/backend/internal/devicemesh/gamemode"
 	devicemeshserver "github.com/u-ai/backend/internal/devicemesh/server"
 	"github.com/u-ai/backend/internal/extension"
 	"github.com/u-ai/backend/internal/extension/kernel"
@@ -72,10 +56,8 @@ type appServicesBuilder struct {
 	policy         runtimeprofile.Policy
 
 	agentRunService           *agentrun.Service
-	gameModeService           *gamemode.Service
 	temporalSvc               *temporal.Service
 	memoryConsumers           *ownedMemoryConsumers
-	relTimeCoordinator        *temporal.RelationshipTimeCoordinator
 	knowledgeSvc              knowledge.Service
 	visionSvc                 vision.Service
 	syncApplier               syncpkg.EntityMutationApplier
@@ -160,35 +142,8 @@ type appServicesBuilder struct {
 	nativeMultiAgent          *chatMultiAgentRuntime
 	codingReviewer            *codingWorktreeReviewerService
 	voiceEntry                *interaction.VoiceEntry
-	kernelRecoveryErr         error
-	desktopPetDataDir         string
-
-	installationRepo             installation.Repository
-	installationRepoV2           installation.RepositoryV2
-	installationCoordinator      coordinator.InstallationCoordinator
-	runtimeV1Facade              *runtimev1.RuntimeFacade
-	releaseRepo                  *releaserepo.SQLiteRepository
-	releaseStoragePort           *releasestorage.FileSystemStorage
-	releaseEventPublisher        *release.ReleaseEventPublisher
-	releaseEventOutboxDispatcher *releaseworker.EventOutboxDispatcher
-	newReleaseService            release.ReleaseService
-	pathRegistry                 *desktoppetsecurity.PathRootRegistry
-	importStagingRepo            desktoppetsecurity.ImportStagingRepository
-	desiredOutboxWorker          *installation.DesiredStateOutboxWorker
-	projectionBridge             *installationprojection.ProjectionBridge
-	petPackageImporter           *importer.PackageImporter
-	installationRecoveryWorker   *installationrecovery.RecoveryWorker
-	desktopInstanceStore         *security.DesktopInstanceStore
-	ownershipGuard               desktoppetsecurity.OwnershipGuard
-	bootstrapTicketRepo          *runtime.BootstrapTicketRepository
-	behaviorSvc                  *behavior.BehaviorService
-	adapterManager               *adapters.AdapterManager
-	behaviorMeshPublisher        *desktopPetBehaviorMeshPublisher
-	runtimeDomainEventConsumer   *runtimev1.OutboxConsumer
-	safeModeCtrl                 *readiness.SafeModeController
-	readinessSvc                 *readiness.ReadinessService
-	releaseRecoveryWorker        *release.ReleaseRecoveryWorker
-	desktopPetOwnerMapper        *desktopPetOwnerMapper
-	notificationRuntime          *notificationruntime.Runtime
-	agentPlatformService         *agentplatform.Service
+	kernelRecoveryErr    error
+	desktopInstanceStore *security.DesktopInstanceStore
+	notificationRuntime  *notificationruntime.Runtime
+	agentPlatformService *agentplatform.Service
 }

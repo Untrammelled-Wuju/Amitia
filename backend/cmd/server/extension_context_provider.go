@@ -9,11 +9,17 @@ import (
 
 	"github.com/u-ai/backend/internal/extension/kernel"
 	"github.com/u-ai/backend/internal/extension/kernel/capability"
+	"github.com/u-ai/backend/internal/extension/kernel/enablement"
 	"github.com/u-ai/backend/internal/extensioncontext"
 )
 
+type extensionContextActivator interface {
+	EnsureActivated(ctx context.Context, pluginID string, trigger enablement.TriggerKind) (enablement.RuntimeHandle, error)
+}
+
 type kernelExtensionContextProvider struct {
-	facade extensionContextFacade
+	facade    extensionContextFacade
+	activator extensionContextActivator
 }
 
 type extensionContextFacade interface {
@@ -21,8 +27,15 @@ type extensionContextFacade interface {
 	ExecuteTool(ctx context.Context, toolID capability.CapabilityID, input json.RawMessage, scope kernel.InvocationScope, externalCallID string, idempotencyKey string) (kernel.ToolDispatchResult, bool)
 }
 
-func newKernelExtensionContextProvider(facade extensionContextFacade) *kernelExtensionContextProvider {
-	return &kernelExtensionContextProvider{facade: facade}
+func newKernelExtensionContextProvider(facade extensionContextFacade, activators ...extensionContextActivator) *kernelExtensionContextProvider {
+	var activator extensionContextActivator
+	for _, candidate := range activators {
+		if candidate != nil {
+			activator = candidate
+			break
+		}
+	}
+	return &kernelExtensionContextProvider{facade: facade, activator: activator}
 }
 
 func (p *kernelExtensionContextProvider) Resolve(ctx context.Context, slot string, request extensioncontext.Request) (json.RawMessage, error) {
@@ -33,12 +46,46 @@ func (p *kernelExtensionContextProvider) Resolve(ctx context.Context, slot strin
 	if slot == "" {
 		return nil, fmt.Errorf("extension context slot is required")
 	}
-	input, err := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"spaceId":        request.SpaceID,
 		"characterId":    request.CharacterID,
 		"conversationId": request.ConversationID,
 		"at":             request.At.Format(time.RFC3339Nano),
-	})
+	}
+	if request.RequestID != "" {
+		payload["requestId"] = request.RequestID
+	}
+	if request.TurnID != "" {
+		payload["turnId"] = request.TurnID
+	}
+	if request.Channel != "" {
+		payload["channel"] = request.Channel
+	}
+	if request.Source != "" {
+		payload["source"] = request.Source
+	}
+	if request.Message != "" {
+		payload["message"] = request.Message
+	}
+	if request.IsInternal {
+		payload["isInternal"] = true
+	}
+	if request.Phase != "" {
+		payload["phase"] = request.Phase
+	}
+	if request.MessageID != "" {
+		payload["messageId"] = request.MessageID
+	}
+	if request.UserMessage != "" {
+		payload["userMessage"] = request.UserMessage
+	}
+	if request.AssistantInitiated {
+		payload["assistantInitiated"] = true
+	}
+	if request.Abort {
+		payload["abort"] = true
+	}
+	input, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +102,17 @@ func (p *kernelExtensionContextProvider) Resolve(ctx context.Context, slot strin
 			ToolID:      provider.ID,
 			Priority:    kernel.ContextProviderPriority(provider),
 		}
+		if p.activator != nil && provider.ExtensionID != "" {
+			if _, actErr := p.activator.EnsureActivated(ctx, provider.ExtensionID, enablement.TriggerExplicit); actErr != nil {
+				contribution.Error = actErr.Error()
+				snapshot.Contributions = append(snapshot.Contributions, contribution)
+				continue
+			}
+		}
+		idempotencyKey := fmt.Sprintf("extension-context:%s:%s:%s:%d", slot, provider.ID, request.CharacterID, request.At.UnixNano())
+		if request.RequestID != "" {
+			idempotencyKey = fmt.Sprintf("extension-context:%s:%s:%s:%s:%s", slot, provider.ID, request.CharacterID, request.RequestID, request.Phase)
+		}
 		result, found := p.facade.ExecuteTool(
 			ctx,
 			capability.CapabilityID(provider.ID),
@@ -66,7 +124,7 @@ func (p *kernelExtensionContextProvider) Resolve(ctx context.Context, slot strin
 				Trigger:        "extension_context",
 			},
 			"",
-			fmt.Sprintf("extension-context:%s:%s:%s:%d", slot, provider.ID, request.CharacterID, request.At.UnixNano()),
+			idempotencyKey,
 		)
 		switch {
 		case !found:

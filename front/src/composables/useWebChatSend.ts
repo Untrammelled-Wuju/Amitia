@@ -3,7 +3,7 @@
 import { type Ref, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { createRequestEnvelope } from "../utils/requestEnvelope";
-import { notifyDesktopPetChatState } from "@/runtime/desktop-pet-chat-state";
+import { emitConversationRuntimeEvent } from "@/runtime/conversation-runtime-events";
 import { useConversationWorkspace } from "./useConversationWorkspace";
 import { useChatAppearancePreference } from "./useChatAppearancePreference";
 import { useDeviceOwnedConversation } from "./useDeviceOwnedConversation";
@@ -252,7 +252,11 @@ export function useWebChatSend(
     scrollToBottom(true);
     sending.value = true;
     modelError.value = "";
-    notifyDesktopPetChatState("assistant_thinking", requestEnvelope.requestId);
+    emitConversationRuntimeEvent("thinking", {
+      conversationId: convId.value,
+      characterId: originalRole,
+      turnId: requestEnvelope.requestId,
+    });
 
     try {
       if (await owned.refresh()) {
@@ -372,7 +376,11 @@ export function useWebChatSend(
           });
           if (convId.value !== activeConversation || characterId.value !== originalRole || sendGeneration !== draftGeneration) {
             activeSendConversations.set(requestEnvelope.requestId, response.conversationId);
-            notifyDesktopPetChatState("assistant_finished", requestEnvelope.requestId);
+            emitConversationRuntimeEvent("completed", {
+              conversationId: response.conversationId,
+              characterId: originalRole,
+              turnId: requestEnvelope.requestId,
+            });
             return;
           }
           const userIndex = messages.value.findIndex((message) => message.id === userMsgLocalId || message.id === `${requestEnvelope.requestId}/user`);
@@ -409,7 +417,11 @@ export function useWebChatSend(
           activeSendConversations.set(requestEnvelope.requestId, response.conversationId);
           syncSendState();
           if (response.status === "completed_with_errors") modelError.value = "部分群成员回复失败，可在成员面板查看后重新点名";
-          notifyDesktopPetChatState("assistant_finished", requestEnvelope.requestId);
+          emitConversationRuntimeEvent("completed", {
+            conversationId: response.conversationId,
+            characterId: originalRole,
+            turnId: requestEnvelope.requestId,
+          });
           if (replyTarget) replyTarget.value = null;
           void Promise.resolve().then(() => onConversationCreated?.(response.conversationId)).catch((error) => {
   console.error("[original-error]", error);
@@ -453,7 +465,11 @@ if (convId.value === response.conversationId && characterId.value === originalRo
         });
         if (convId.value !== activeConversation || characterId.value !== originalRole || sendGeneration !== draftGeneration) {
           activeSendConversations.set(requestEnvelope.requestId, response.conversationId);
-          notifyDesktopPetChatState("assistant_finished", requestEnvelope.requestId);
+          emitConversationRuntimeEvent("completed", {
+            conversationId: response.conversationId,
+            characterId: originalRole,
+            turnId: requestEnvelope.requestId,
+          });
           return;
         }
         const index = messages.value.findIndex((message) => message.id === assistantId);
@@ -468,7 +484,11 @@ if (convId.value === response.conversationId && characterId.value === originalRo
         convId.value = response.conversationId;
         activeSendConversations.set(requestEnvelope.requestId, response.conversationId);
         syncSendState();
-        notifyDesktopPetChatState("assistant_finished", requestEnvelope.requestId);
+        emitConversationRuntimeEvent("completed", {
+          conversationId: response.conversationId,
+          characterId: originalRole,
+          turnId: requestEnvelope.requestId,
+        });
         if (replyTarget) replyTarget.value = null;
         try {
           await onConversationCreated?.(response.conversationId);
@@ -489,7 +509,12 @@ if (convId.value === response.conversationId && characterId.value === originalRo
         const assistantIndex = messages.value.findIndex((message) => message.id === `${requestEnvelope.requestId}/assistant`);
         if (assistantIndex >= 0) messages.value[assistantIndex] = { ...messages.value[assistantIndex], status: "failed", error: errMsg };
       }
-      notifyDesktopPetChatState("assistant_error", requestEnvelope.requestId, errMsg);
+      emitConversationRuntimeEvent("failed", {
+        conversationId: convId.value,
+        characterId: originalRole,
+        turnId: requestEnvelope.requestId,
+        error: errMsg,
+      });
     } finally {
       if (groupSending && sendGeneration === draftGeneration && convId.value === activeConversation) groupSending.value = false;
       activeSendConversations.delete(requestEnvelope.requestId);

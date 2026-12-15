@@ -196,38 +196,18 @@ export const request: AxiosInstance = axios.create({
   timeout: 30000,
 });
 
-function isGameCenterApiPath(path: string): boolean {
-  const normalized = String(path || "").split("?", 1)[0];
-  return normalized === "/api/game-center" || normalized.startsWith("/api/game-center/");
-}
-
 request.interceptors.request.use(async (config) => {
   const runtime = await getRuntimeConnection();
-  const deployment = await getDeploymentConfig();
   config.withCredentials = !window.amitiaDesktop;
   const requestPath = String(config.url ?? "");
   config.headers = config.headers ?? {};
 
-  const managementTarget = String(
-    (config.headers as any)?.["X-Amitia-Management-Target"] ??
-      (config.headers as any)?.get?.("X-Amitia-Management-Target") ??
-      "",
-  ).toLowerCase();
-  const gamePackageLocal =
-    Boolean(window.amitiaDesktop) &&
-    managementTarget === "game-center" &&
-    (requestPath === "/api/extensions/packages" ||
-      requestPath.startsWith("/api/extensions/packages/") ||
-      requestPath === "/api/extensions/kernel/extensions/uninstall" ||
-      requestPath.startsWith("/api/extensions/kernel/extensions/uninstall/"));
   const deviceLocal =
     Boolean(window.amitiaDesktop) &&
-    (isDeviceLocalApiPath(requestPath) || gamePackageLocal);
+    isDeviceLocalApiPath(requestPath);
 
   config.baseURL = deviceLocal ? LOCAL_DEVICE_RUNTIME_BASE_URL : runtime.apiBaseURL;
   config.timeout = operationRequestTimeout(config.baseURL || "");
-  delete (config.headers as any)["X-Amitia-Management-Target"];
-  (config.headers as any)?.delete?.("X-Amitia-Management-Target");
   (config as any).__amitiaDeviceLocal = deviceLocal;
 
   const publicPath = requestPath.split("?", 1)[0].startsWith("/api/public/");
@@ -242,9 +222,6 @@ request.interceptors.request.use(async (config) => {
   const deviceId = await resolveUIHostDeviceId();
   if (deviceId) {
     (config.headers as any)["X-Amitia-Device-ID"] = deviceId;
-    if (deployment.mode === "cloud" && isGameCenterApiPath(requestPath)) {
-      (config.headers as any)["X-Amitia-Target-Device-ID"] = deviceId;
-    }
   }
 
 

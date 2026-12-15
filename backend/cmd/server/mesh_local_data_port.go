@@ -309,7 +309,7 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 		snapshot.GroupRoles[snapshot.Group.ConversationID] = snapshot.Group.ConversationRoleID
 	}
 	usableMemories := make(map[string]bool)
-	for _, kind := range []string{"memory", "conversation", "message", "summary", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "checkpoint", "project", "tool-result", "worldbook", "group-round", "group-delivery", "group-invitation", coordination.RuntimeStateKindRelationship, coordination.RuntimeStateKindNeeds} {
+	for _, kind := range []string{"memory", "conversation", "message", "summary", "working", "profile", "episodic", "fact", "vector", "graph", "continuity", "checkpoint", "project", "tool-result", "group-round", "group-delivery", "group-invitation", coordination.RuntimeStateKindRelationship, coordination.RuntimeStateKindNeeds} {
 		if deviceOnly && coordination.CoreOwnedKind(kind) {
 			continue
 		}
@@ -346,13 +346,7 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 					resourceQuery.ResourceID = lease.ContinuityID
 				}
 			}
-			var listed []coordination.Resource
-			var nextCursor string
-			if kind == "worldbook" {
-				listed, err = p.listAllWorldbookResources(ctx, currentPartition, resourceQuery)
-			} else {
-				listed, nextCursor, err = p.store.ListPage(ctx, kind, currentPartition, resourceQuery)
-			}
+			listed, nextCursor, err := p.store.ListPage(ctx, kind, currentPartition, resourceQuery)
 			if err != nil {
 				return snapshot, fmt.Errorf("读取本机 %s/%s 资源失败: %w", kind, currentPartition, err)
 			}
@@ -470,13 +464,6 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 			snapshot.Resources = append(snapshot.Resources, resource)
 		}
 	}
-	if (query.ResourceKind == "" || query.ResourceKind == "worldbook") && scope.WorldbookRoleID != coordination.GlobalWorldbookRole {
-		resources, err := p.listAllWorldbookResources(ctx, coordination.GlobalWorldbookRole, coordination.DataQuery{ResourceKind: "worldbook"})
-		if err != nil {
-			return snapshot, fmt.Errorf("读取本机世界书失败: %w", err)
-		}
-		snapshot.Resources = append(snapshot.Resources, resources...)
-	}
 	conversationIndexes := make([]int, 0)
 	conversationBodies := make([]json.RawMessage, 0)
 	for index := range snapshot.Resources {
@@ -580,31 +567,6 @@ func (p *meshLocalDataPort) snapshotWithRole(ctx context.Context, scope coordina
 		return snapshot, fmt.Errorf("校验本机数据快照失败: %w", err)
 	}
 	return snapshot, nil
-}
-
-func (p *meshLocalDataPort) listAllWorldbookResources(ctx context.Context, partition string, query coordination.DataQuery) ([]coordination.Resource, error) {
-	result := make([]coordination.Resource, 0, 128)
-	cursor := ""
-	for {
-		pageQuery := query
-		pageQuery.Cursor = cursor
-		pageQuery.Limit = 128
-		page, next, err := p.store.ListPage(ctx, "worldbook", partition, pageQuery)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, page...)
-		if len(result) > 4096 {
-			return nil, coordination.ErrPendingLimit
-		}
-		if next == "" {
-			return result, nil
-		}
-		if next == cursor {
-			return nil, coordination.ErrWrongOwner
-		}
-		cursor = next
-	}
 }
 
 func (p *meshLocalDataPort) HistoricalSnapshot(ctx context.Context, scope coordination.ExecutionScope, query coordination.DataQuery) (*coordination.DataSnapshot, error) {

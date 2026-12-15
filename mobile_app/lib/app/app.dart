@@ -37,7 +37,6 @@ import '../core/settings/ui_style_command_service.dart';
 import '../core/settings/chat_permission_preferences.dart';
 import '../core/services/providers.dart'
     show deviceNameReporterProvider, extensionServiceProvider;
-import '../features/desktop_pet/runtime/desktop_pet_mobile_runtime.dart';
 import '../features/extensions/presentation/widgets/mcp_interaction_guard.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_motion.dart';
@@ -505,7 +504,6 @@ class AmitiaApp extends ConsumerWidget {
     ref.watch(deviceTimezoneBootstrapProvider);
     ref.watch(nativeBridgeRelayBootstrapProvider);
     ref.watch(notificationCoordinatorProvider);
-    ref.watch(desktopPetMobileRuntimeBootstrapProvider);
     ref.watch(mobileUIHostEventClientProvider);
     final appearance = ref.watch(appearancePreferencesProvider);
     final stylePatch = ref.watch(uiStylePatchProvider).patch;

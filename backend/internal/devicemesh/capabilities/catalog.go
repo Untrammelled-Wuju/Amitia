@@ -22,8 +22,6 @@ var definitions = []Definition{
 	{ID: "workflow.execute", Label: "工作流", Description: "允许统筹中心调用设备工作流"},
 	{ID: "extension.invoke", Label: "扩展能力", Description: "允许统筹中心调用设备扩展包能力"},
 	{ID: "browser.invoke", Label: "浏览器", Description: "允许统筹中心读取和操作设备浏览器"},
-	{ID: "desktop.pet", Label: "桌宠", Description: "允许统筹中心调用设备桌宠运行时"},
-	{ID: "game.execute", Label: "游戏模式", Description: "允许统筹中心调用设备游戏运行时"},
 }
 
 var definitionsByID = func() map[string]Definition {
@@ -89,16 +87,12 @@ func ForHandler(runtimeType, handler string) string {
 	switch {
 	case strings.HasPrefix(handler, "workflow."):
 		return "workflow.execute"
-	case strings.HasPrefix(handler, "desktop_pet."):
-		return "desktop.pet"
-	case strings.HasPrefix(handler, "gamehost."):
-		return "game.execute"
+	case handler == "extension.plugin.invoke":
+		return "extension.invoke"
 	case handler == "workbench.browser.observe":
 		return "browser.invoke"
 	case handler == "task.host.source-event":
 		return "task.execute"
-	case runtimeType == "game_host":
-		return "game.execute"
 	case runtimeType == "task":
 		return "task.execute"
 	case runtimeType == "workflow":

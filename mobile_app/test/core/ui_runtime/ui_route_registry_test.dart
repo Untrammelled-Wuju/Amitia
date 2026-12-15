@@ -73,10 +73,6 @@ void main() {
       isProtectedProviderRoutePath('${AppRoutes.memoryHub}/plugin'),
       isTrue,
     );
-    expect(
-      isProtectedProviderRoutePath('${AppRoutes.gameCenter}/plugin'),
-      isTrue,
-    );
   });
 
   test(

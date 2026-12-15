@@ -8,17 +8,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/u-ai/backend/internal/agentplatform"
 	"github.com/u-ai/backend/internal/auth"
+	"github.com/u-ai/backend/internal/character"
 	"github.com/u-ai/backend/internal/chat"
 	_ "github.com/u-ai/backend/internal/chat/localmodel/mnn"
 	"github.com/u-ai/backend/internal/conversationstream"
-	"github.com/u-ai/backend/internal/desktoppet/readiness"
 	"github.com/u-ai/backend/internal/devicemesh/business"
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
 	"github.com/u-ai/backend/internal/extension/kernel"
 	"github.com/u-ai/backend/internal/interaction"
+	"github.com/u-ai/backend/internal/sync"
 	"github.com/u-ai/backend/internal/system"
 	"github.com/u-ai/backend/internal/workspace"
+	"github.com/u-ai/backend/pkg/app"
+	"gorm.io/gorm"
 	"os"
 	"path/filepath"
 	"sort"
@@ -34,9 +38,12 @@ const (
 )
 
 type kernelCharacterReader struct {
-	engine  *business.Engine
-	catalog coordination.RoleCatalogPort
-	coreID  string
+	engine         *business.Engine
+	catalog        coordination.RoleCatalogPort
+	coreID         string
+	db             *gorm.DB
+	changeRecorder sync.ChangeRecorder
+	agentPlatform  *agentplatform.Service
 }
 
 func newKernelCharacterReader() *kernelCharacterReader { return &kernelCharacterReader{} }
@@ -113,36 +120,224 @@ func (r *kernelCharacterReader) ListCharacters(ctx context.Context, spaceID stri
 func characterCatalogItems(roles []coordination.Role) ([]json.RawMessage, error) {
 	items := make([]json.RawMessage, 0, len(roles))
 	for _, role := range roles {
-		initiative := 0.5
-		if len(role.Profile) > 0 {
-			var profile struct {
-				PersonalityConfig map[string]any `json:"personalityConfig"`
-			}
-			if json.Unmarshal(role.Profile, &profile) == nil {
-				switch value := profile.PersonalityConfig["initiative"].(type) {
-				case float64:
-					initiative = value
-				case int:
-					initiative = float64(value)
-				}
-			}
-		}
-		if initiative > 1 && initiative <= 100 {
-			initiative = initiative / 100
-		}
-		if initiative < 0 {
-			initiative = 0
-		}
-		if initiative > 1 {
-			initiative = 1
-		}
-		raw, err := json.Marshal(map[string]any{"id": role.ID, "displayName": role.Name, "avatarRef": role.Avatar, "enabled": !role.Disabled, "isDefault": role.IsDefault, "initiative": initiative})
+		raw, err := json.Marshal(map[string]any{"id": role.ID, "displayName": role.Name, "avatarRef": role.Avatar, "enabled": !role.Disabled, "isDefault": role.IsDefault, "initiative": 0.5})
 		if err != nil {
 			return nil, err
 		}
 		items = append(items, raw)
 	}
 	return items, nil
+}
+func (r *kernelCharacterReader) resolveOwnedSpace(ctx context.Context, spaceID string) (string, error) {
+	host := kernel.GetHostAPIScope(ctx)
+	targetSpaceID := strings.TrimSpace(spaceID)
+	if targetSpaceID == "" {
+		targetSpaceID = strings.TrimSpace(host.SpaceID)
+	}
+	if targetSpaceID == "" || (host.SpaceID != "" && targetSpaceID != host.SpaceID) {
+		return "", coordination.ErrWrongOwner
+	}
+	if actor, err := auth.RequireActor(ctx); err == nil {
+		if actor.SpaceID.String() != "" && actor.SpaceID.String() != targetSpaceID {
+			return "", coordination.ErrWrongOwner
+		}
+	}
+	return targetSpaceID, nil
+}
+func (r *kernelCharacterReader) characterWriteService() (character.Service, error) {
+	if r.db == nil {
+		return nil, fmt.Errorf("character service database unavailable")
+	}
+	appCtx := app.NewAppContext(r.db, nil)
+	svc := character.NewService(character.NewRepository(appCtx), appCtx, r.changeRecorder)
+	if r.agentPlatform != nil {
+		if setter, ok := svc.(interface{ SetAgentLifecycle(character.AgentRoleLifecycle) }); ok {
+			setter.SetAgentLifecycle(characterAgentLifecycle{platform: r.agentPlatform})
+		}
+	}
+	return svc, nil
+}
+func serializeCharacterProfileItem(c character.Character) (json.RawMessage, error) {
+	return json.Marshal(map[string]any{
+		"id":                c.ID,
+		"displayName":       c.Name,
+		"name":              c.Name,
+		"avatarRef":         c.Avatar,
+		"avatar":            c.Avatar,
+		"description":       c.Description,
+		"identity":          c.Identity,
+		"personality":       c.Personality,
+		"speakingStyle":     c.SpeakingStyle,
+		"relationshipStyle": c.RelationshipStyle,
+		"characterBase":     c.CharacterBase,
+		"boundaryRules":     c.BoundaryRules,
+		"basePrompt":        c.BasePrompt,
+		"lifeIdentity":      c.LifeIdentity,
+		"enabled":           c.Status == "enabled",
+		"status":            c.Status,
+		"isDefault":         c.IsDefault == 1,
+		"isActive":          c.IsActive == 1,
+		"revision":          c.Revision,
+		"createdAt":         c.CreatedAt,
+		"updatedAt":         c.UpdatedAt,
+	})
+}
+func (r *kernelCharacterReader) ListCharacterProfiles(ctx context.Context, spaceID string, includeDisabled bool) ([]json.RawMessage, error) {
+	if _, err := r.ListCharacters(ctx, spaceID, includeDisabled); err != nil {
+		return nil, err
+	}
+	targetSpaceID, err := r.resolveOwnedSpace(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := r.characterWriteService()
+	if err != nil {
+		return nil, err
+	}
+	var chars []character.Character
+	if scoped, ok := svc.(interface {
+		ListForSpace(bool, string) ([]character.Character, error)
+	}); ok {
+		chars, err = scoped.ListForSpace(includeDisabled, targetSpaceID)
+	} else {
+		chars, err = svc.List(includeDisabled)
+	}
+	if err != nil {
+		return nil, err
+	}
+	items := make([]json.RawMessage, 0, len(chars))
+	for _, item := range chars {
+		raw, marshalErr := serializeCharacterProfileItem(item)
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		items = append(items, raw)
+	}
+	return items, nil
+}
+func (r *kernelCharacterReader) CreateCharacter(ctx context.Context, spaceID string, request kernel.CharacterCreateRequest) (json.RawMessage, error) {
+	targetSpaceID, err := r.resolveOwnedSpace(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := r.characterWriteService()
+	if err != nil {
+		return nil, err
+	}
+	createReq := &character.CreateCharacterRequest{
+		IsDefault:         request.IsDefault,
+		Name:              request.Name,
+		Identity:          request.Identity,
+		Personality:       request.Personality,
+		SpeakingStyle:     request.SpeakingStyle,
+		RelationshipStyle: request.RelationshipStyle,
+		CharacterBase:     request.CharacterBase,
+		BoundaryRules:     request.BoundaryRules,
+		Description:       request.Description,
+		BasePrompt:        request.BasePrompt,
+		LifeIdentity:      request.LifeIdentity,
+		Avatar:            request.Avatar,
+	}
+	var created *character.Character
+	if scoped, ok := svc.(interface {
+		CreateForSpace(*character.CreateCharacterRequest, string) (*character.Character, error)
+	}); ok {
+		created, err = scoped.CreateForSpace(createReq, targetSpaceID)
+	} else {
+		created, err = svc.Create(createReq)
+	}
+	if err != nil {
+		return nil, err
+	}
+	rawProfile, err := serializeCharacterProfileItem(*created)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{"character": json.RawMessage(rawProfile), "id": created.ID})
+}
+func (r *kernelCharacterReader) UpdateCharacter(ctx context.Context, spaceID string, characterID string, request kernel.CharacterUpdateRequest) (json.RawMessage, error) {
+	targetSpaceID, err := r.resolveOwnedSpace(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := r.characterWriteService()
+	if err != nil {
+		return nil, err
+	}
+	updateReq := &character.UpdateCharacterRequest{
+		IsDefault:         request.IsDefault,
+		Name:              request.Name,
+		Identity:          request.Identity,
+		Personality:       request.Personality,
+		SpeakingStyle:     request.SpeakingStyle,
+		RelationshipStyle: request.RelationshipStyle,
+		CharacterBase:     request.CharacterBase,
+		BoundaryRules:     request.BoundaryRules,
+		Description:       request.Description,
+		BasePrompt:        request.BasePrompt,
+		LifeIdentity:      request.LifeIdentity,
+		Avatar:            request.Avatar,
+		Status:            request.Status,
+		IsActive:          request.IsActive,
+	}
+	var updated *character.Character
+	if scoped, ok := svc.(interface {
+		UpdateForSpace(string, *character.UpdateCharacterRequest, string) (*character.Character, error)
+	}); ok {
+		updated, err = scoped.UpdateForSpace(characterID, updateReq, targetSpaceID)
+	} else {
+		updated, err = svc.Update(characterID, updateReq)
+	}
+	if err != nil {
+		return nil, err
+	}
+	rawProfile, err := serializeCharacterProfileItem(*updated)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{"character": json.RawMessage(rawProfile), "id": updated.ID})
+}
+func (r *kernelCharacterReader) DeleteCharacter(ctx context.Context, spaceID string, characterID string) error {
+	targetSpaceID, err := r.resolveOwnedSpace(ctx, spaceID)
+	if err != nil {
+		return err
+	}
+	svc, err := r.characterWriteService()
+	if err != nil {
+		return err
+	}
+	if scoped, ok := svc.(interface {
+		DeleteForSpace(string, string) error
+	}); ok {
+		return scoped.DeleteForSpace(characterID, targetSpaceID)
+	}
+	return svc.Delete(characterID)
+}
+func (r *kernelCharacterReader) SetActiveCharacter(ctx context.Context, spaceID string, characterID string) (json.RawMessage, error) {
+	targetSpaceID, err := r.resolveOwnedSpace(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := r.characterWriteService()
+	if err != nil {
+		return nil, err
+	}
+	var updated *character.Character
+	if scoped, ok := svc.(interface {
+		SetActiveForSpace(string, string) (*character.Character, error)
+	}); ok {
+		updated, err = scoped.SetActiveForSpace(characterID, targetSpaceID)
+	} else {
+		updated, err = svc.SetActive(characterID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	rawProfile, err := serializeCharacterProfileItem(*updated)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{"character": json.RawMessage(rawProfile), "id": updated.ID})
 }
 
 type kernelConversationReader struct {
@@ -1921,13 +2116,4 @@ func (a *conversationCreatorAdapter) countConversationMessages(ctx context.Conte
 		return 0, err
 	}
 	return batch.Total, nil
-}
-
-func registerKernelRecoveryReadiness(svc *readiness.ReadinessService, recoveryErr error) error {
-	return svc.Register(readiness.NewComponentChecker("kernel_recovery", false, func() (readiness.SystemStatus, string) {
-		if recoveryErr != nil {
-			return readiness.StatusDegraded, recoveryErr.Error()
-		}
-		return readiness.StatusReady, "kernel recovery completed"
-	}))
 }

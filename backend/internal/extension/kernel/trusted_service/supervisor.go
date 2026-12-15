@@ -38,7 +38,7 @@ type StdioProtocolHandler interface {
 	) (io.Closer, error)
 }
 
-type GameHostNotifier interface {
+type ServiceNotifier interface {
 	Notify(ctx context.Context, extensionID, instanceID, serviceID, method string, params json.RawMessage)
 }
 
@@ -84,7 +84,7 @@ type ProcessSupervisor struct {
 	quarantine         *QuarantineManager
 	rootDir            string
 	procMgr            *process.DefaultProcessManager
-	gameHostNotifier   GameHostNotifier
+	serviceNotifier    ServiceNotifier
 	protocolHandlers   map[string]StdioProtocolHandler
 	exitObservers      []ProcessExitObserver
 	ownerStore         *ProcessOwnerStore
@@ -159,10 +159,10 @@ func (s *ProcessSupervisor) SetCoreURL(coreURL string) {
 	s.mu.Unlock()
 }
 
-func (s *ProcessSupervisor) SetGameHostNotifier(n GameHostNotifier) {
+func (s *ProcessSupervisor) SetServiceNotifier(n ServiceNotifier) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.gameHostNotifier = n
+	s.serviceNotifier = n
 }
 
 func (s *ProcessSupervisor) SetHostIdentityProvider(h HostIdentityProvider) {
@@ -733,7 +733,7 @@ func (s *ProcessSupervisor) startRPCService(processCtx context.Context, instance
 		OnNotification: func(method string, params json.RawMessage) {
 			s.log("debug", fmt.Sprintf("rpc notification: %s", method), map[string]any{"service": instance.ServiceID})
 			s.mu.Lock()
-			notifier := s.gameHostNotifier
+			notifier := s.serviceNotifier
 			s.mu.Unlock()
 			if notifier != nil {
 				notifier.Notify(context.Background(), def.ExtensionID, instance.InstanceID, instance.ServiceID, method, params)

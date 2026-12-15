@@ -52,7 +52,6 @@ type DataQuery struct {
 	SkipHistoricalConversationList bool                     `json:"-"`
 	GroupState                     *GroupState              `json:"-"`
 	Role                           *Role                    `json:"role,omitempty"`
-	SkipRelationshipTime           bool                     `json:"-"`
 }
 
 type RoleCatalogPort interface {
@@ -232,10 +231,9 @@ func ValidateSnapshot(scope ExecutionScope, snapshot DataSnapshot) error {
 	seen := make(map[string]bool)
 	for _, resource := range snapshot.Resources {
 		key := resource.Kind + "/" + resource.ID
-		validWorldbookRole := resource.Kind == "worldbook" && (resource.RoleID == scope.RoleID || resource.RoleID == GlobalWorldbookRole)
 		validGlobalMemoryRole := !scope.MemoryViewAll && scope.MemoryRoleID != GlobalMemoryRole && resource.RoleID == GlobalMemoryRole && MemoryKind(resource.Kind)
 		validGroupRole := snapshot.GroupRoles != nil && GroupConversationKind(resource.Kind) && snapshot.GroupRoles[GroupResourceConversationID(resource)] == resource.RoleID
-		if resource.OwnerID != DataOwnerID(scope, resource.Kind) || resource.RoleID == "" || resource.RoleID != StorageRole(scope, resource.Kind) && !validWorldbookRole && !validGroupRole && !validGlobalMemoryRole && !(scope.MemoryViewAll && MemoryKind(resource.Kind)) || resource.Deleted || !validKind(resource.Kind) || resource.ID == "" || resource.Revision < 1 || !json.Valid(resource.Body) || seen[key] {
+		if resource.OwnerID != DataOwnerID(scope, resource.Kind) || resource.RoleID == "" || resource.RoleID != StorageRole(scope, resource.Kind) && !validGroupRole && !validGlobalMemoryRole && !(scope.MemoryViewAll && MemoryKind(resource.Kind)) || resource.Deleted || !validKind(resource.Kind) || resource.ID == "" || resource.Revision < 1 || !json.Valid(resource.Body) || seen[key] {
 			return fmt.Errorf("%w: 无效上下文记录", ErrWrongOwner)
 		}
 		seen[key] = true

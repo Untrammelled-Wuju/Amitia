@@ -20,8 +20,6 @@ type Repository interface {
 	Update(id string, updates map[string]interface{}) error
 	Delete(id string) error
 	SetActive(id string) error
-	ListTemplates() ([]CharacterTemplate, error)
-	FindTemplateByID(id string) (*CharacterTemplate, error)
 	GetActive() (*Character, error)
 	GetRuntimeProfile(id string) (*RoleRuntimeProfile, error)
 }
@@ -92,21 +90,6 @@ func (r *repository) SetActive(id string) error {
 	})
 }
 
-func (r *repository) FindTemplateByID(id string) (*CharacterTemplate, error) {
-	var t CharacterTemplate
-	err := r.db.Where("id = ?", id).First(&t).Error
-	return &t, err
-}
-
-func (r *repository) ListTemplates() ([]CharacterTemplate, error) {
-	var templates []CharacterTemplate
-	err := r.db.Find(&templates).Error
-	if templates == nil {
-		templates = []CharacterTemplate{}
-	}
-	return templates, err
-}
-
 func (r *repository) GetActive() (*Character, error) {
 	var c Character
 	err := r.db.Where("is_active = 1 AND deleted_at IS NULL").First(&c).Error
@@ -160,22 +143,15 @@ func (r *repository) GetRuntimeProfile(id string) (*RoleRuntimeProfile, error) {
 		Personality:         c.Personality,
 		SpeakingStyle:       c.SpeakingStyle,
 		RelationshipStyle:   c.RelationshipStyle,
-		CharacterBase:       c.CharacterBase,
-		BoundaryRules:       c.BoundaryRules,
-		PersonalitySliders:  c.PersonalitySliders,
-		BasePrompt:          c.BasePrompt,
-		GeneratedPrompt:     c.GeneratedPrompt,
-		PersonalityConfig:   personalityConfig,
-		ChatStyleConfig:     chatStyleConfig,
-		SceneRules:          sceneRules,
-		Gender:              c.Gender,
-		GenderLabel:         c.GenderLabel,
-		Pronoun:             c.Pronoun,
-		SelfReference:       c.SelfReference,
-		UserAddressingStyle: c.UserAddressingStyle,
-		GenderExpression:    c.GenderExpression,
-		LifeIdentity:        c.LifeIdentity,
-		ModelConfigID:       c.ModelConfigID,
+		CharacterBase:     c.CharacterBase,
+		BoundaryRules:     c.BoundaryRules,
+		BasePrompt:        c.BasePrompt,
+		GeneratedPrompt:   c.GeneratedPrompt,
+		PersonalityConfig: personalityConfig,
+		ChatStyleConfig:   chatStyleConfig,
+		SceneRules:        sceneRules,
+		LifeIdentity:      c.LifeIdentity,
+		ModelConfigID:     c.ModelConfigID,
 		ReasoningEffort:     c.ReasoningEffort,
 		ReasoningEnabled:    c.ReasoningEnabled,
 		Diagnostics:         diagnostics,
@@ -213,10 +189,9 @@ func runtimeProfileFromCharacter(c Character) *RoleRuntimeProfile {
 	return &RoleRuntimeProfile{
 		CharacterID: c.ID, Name: c.Name, Identity: c.Identity, Personality: c.Personality,
 		SpeakingStyle: c.SpeakingStyle, RelationshipStyle: c.RelationshipStyle, CharacterBase: c.CharacterBase,
-		BoundaryRules: c.BoundaryRules, PersonalitySliders: c.PersonalitySliders, BasePrompt: c.BasePrompt,
+		BoundaryRules: c.BoundaryRules, BasePrompt: c.BasePrompt,
 		GeneratedPrompt: c.GeneratedPrompt, PersonalityConfig: personalityConfig, ChatStyleConfig: chatStyleConfig,
-		SceneRules: sceneRules, Gender: c.Gender, GenderLabel: c.GenderLabel, Pronoun: c.Pronoun,
-		SelfReference: c.SelfReference, UserAddressingStyle: c.UserAddressingStyle, GenderExpression: c.GenderExpression,
+		SceneRules:   sceneRules,
 		LifeIdentity: c.LifeIdentity, ModelConfigID: c.ModelConfigID, ReasoningEffort: c.ReasoningEffort,
 		ReasoningEnabled: c.ReasoningEnabled, Diagnostics: diagnostics,
 	}

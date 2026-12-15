@@ -82,12 +82,6 @@ function runArchiveSelfGates(archiveRoot) {
     ["scripts/build-freeze-scope.mjs", "--verify"],
     ["desktop/scripts/release-integrity.mjs", "--pre-build"],
     ["scripts/audit/verify-source-hygiene.mjs"],
-    ["scripts/audit/verify-desktop-pet-runtime-singletrack.mjs"],
-    ["desktop/scripts/verify-pet-player-singleton.mjs"],
-    ["desktop/scripts/verify-desktop-pet-runtime-lifecycle-semantics.mjs"],
-    ["desktop/scripts/verify-desktop-pet-finalization.mjs"],
-    ["desktop/scripts/verify-cloud-device-execution-finalization.mjs"],
-    ["desktop/scripts/verify-desktop-pet-device-agent-freeze-gate.mjs"],
   ];
   for (const args of commands) {
     run(node, args, { cwd: archiveRoot, env: { ...process.env, DESKTOP_PET_ARCHIVE_ROOT: "", AMITIA_ARCHIVE_SELF_VERIFY: "1" } });

@@ -683,11 +683,13 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
         return _pagedList(
           controller: _conversationScroll,
           loading: conversationsAsync.isLoading,
-          child: ListView.builder(
+          child: Scrollbar(
             controller: _conversationScroll,
-            padding: EdgeInsets.only(bottom: AppSpacing.lg),
-            itemCount: filtered.length,
-            itemBuilder: (context, index) {
+            child: ListView.builder(
+              controller: _conversationScroll,
+              padding: EdgeInsets.only(bottom: AppSpacing.lg),
+              itemCount: filtered.length,
+              itemBuilder: (context, index) {
               final conversation = filtered[index];
               return ConversationSwipeTile(
                 key: ValueKey('conversation-${conversation.id}'),
@@ -713,6 +715,7 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
                 ),
               );
             },
+          ),
           ),
         );
       },
@@ -831,12 +834,14 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
             subtitle: '新建项目后，可以把对话和群聊集中到同一个工作区。',
           );
         }
-        return ListView.builder(
+        return Scrollbar(
           controller: _projectScroll,
-          key: const ValueKey('project-conversation-list'),
-          padding: EdgeInsets.only(bottom: AppSpacing.lg),
-          itemCount: projects.length,
-          itemBuilder: (context, index) {
+          child: ListView.builder(
+            controller: _projectScroll,
+            key: const ValueKey('project-conversation-list'),
+            padding: EdgeInsets.only(bottom: AppSpacing.lg),
+            itemCount: projects.length,
+            itemBuilder: (context, index) {
             final project = projects[index];
             final expanded = _expandedProjects.contains(project.id);
             final pageState = _projectPages[project.id];
@@ -879,6 +884,7 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
               onAction: _handleProjectAction,
             );
           },
+        ),
         );
       },
     );

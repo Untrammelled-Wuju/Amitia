@@ -12,11 +12,6 @@ const STATIC_SOURCES = [
     recursive: true,
   },
   {
-    from: "src/renderer/pet.html",
-    to: "dist/renderer/pet.html",
-    recursive: false,
-  },
-  {
     from: "src/renderer/splash.html",
     to: "dist/renderer/splash.html",
     recursive: false,

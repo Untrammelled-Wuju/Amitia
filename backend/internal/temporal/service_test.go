@@ -30,7 +30,7 @@ func temporalTestService(t *testing.T, now time.Time) (*Service, *SQLiteReposito
 		t.Fatal(err)
 	}
 	repo := NewRepository(db)
-	service := NewServiceWithFlags(repo, NewFakeClock(now), FeatureFlags{TemporalCoreEnabled: true, RelationshipTimeEnabled: true})
+	service := NewServiceWithFlags(repo, NewFakeClock(now), FeatureFlags{TemporalCoreEnabled: true})
 	if err := service.InitSchema(); err != nil {
 		t.Fatal(err)
 	}
@@ -237,5 +237,16 @@ func TestTemporalProfileRejectsInvalidPersistedValues(t *testing.T) {
 	}
 	if profile.WeekStart != 1 || profile.Hemisphere != "unknown" {
 		t.Fatalf("invalid profile leaked into storage: %#v", profile)
+	}
+}
+
+func TestDefaultProfileHasQuietHoursDisabled(t *testing.T) {
+	service, _ := temporalTestService(t, time.Date(2026, 7, 18, 23, 30, 0, 0, time.UTC))
+	snapshot, err := service.ResolveSnapshot(context.Background(), SnapshotInput{SpaceID: "space-default-quiet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Signals.QuietHours {
+		t.Fatal("默认 profile 不应默认启用免打扰")
 	}
 }

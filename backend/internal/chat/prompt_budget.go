@@ -59,7 +59,6 @@ var gwSectionTypeToSectionType = map[promptir.GwSectionType]promptir.SectionType
 	promptir.GwSectionProfileContext:           promptir.SectionTypeBaseIdentity,
 	promptir.GwSectionTemporalContext:          promptir.SectionTypeTemporalContext,
 	promptir.GwSectionContinuityContext:        promptir.SectionTypeContinuityContext,
-	promptir.GwSectionRelationshipTime:         promptir.SectionTypeRelationshipTime,
 	promptir.GwSectionWorldbookContext:         promptir.SectionTypeWorldbook,
 	promptir.GwSectionPluginContext:            promptir.SectionTypeContinuityContext,
 	promptir.GwSectionAgentSkillInstructions:   promptir.SectionTypeBehaviorPlan,

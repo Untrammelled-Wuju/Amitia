@@ -1331,6 +1331,32 @@ var schemaStatements = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_ext_kv_state_ext_id ON extension_kv_state(extension_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_ext_kv_state_ext_mod ON extension_kv_state(extension_id, module_id)`,
+	`CREATE TABLE IF NOT EXISTS extension_device_states (
+		space_id TEXT NOT NULL,
+		extension_id TEXT NOT NULL,
+		device_id TEXT NOT NULL,
+		state_key TEXT NOT NULL,
+		value_json TEXT NOT NULL,
+		revision INTEGER NOT NULL DEFAULT 1,
+		updated_at DATETIME NOT NULL,
+		PRIMARY KEY (space_id, extension_id, device_id, state_key)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_ext_device_states_scope ON extension_device_states(space_id, extension_id, device_id)`,
+
+	`CREATE TABLE IF NOT EXISTS extension_device_leases (
+		space_id TEXT NOT NULL,
+		extension_id TEXT NOT NULL,
+		lease_key TEXT NOT NULL,
+		owner_device_id TEXT NOT NULL,
+		owner_session_id TEXT NOT NULL DEFAULT '',
+		state TEXT NOT NULL DEFAULT 'active',
+		metadata_json TEXT NOT NULL DEFAULT '{}',
+		revision INTEGER NOT NULL DEFAULT 1,
+		expires_at DATETIME,
+		updated_at DATETIME NOT NULL,
+		PRIMARY KEY (space_id, extension_id, lease_key)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_ext_device_leases_owner ON extension_device_leases(space_id, owner_device_id, state)`,
 
 	`CREATE TABLE IF NOT EXISTS extension_workflow_definitions (
 		workflow_id TEXT PRIMARY KEY,

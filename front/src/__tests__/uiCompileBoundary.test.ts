@@ -17,13 +17,13 @@ import {
 describe("Web 编译边界盘点", () => {
   it("原生路由声明与命名路由数量固定", () => {
     const matrix = boundaryMatrix();
-    expect(matrix.nativeDeclarations).toBe(92);
-    expect(matrix.nativeRoutes).toBe(76);
-    expect(matrix.nativeRedirects).toBe(13);
+    expect(matrix.nativeDeclarations).toBe(83);
+    expect(matrix.nativeRoutes).toBe(70);
+    expect(matrix.nativeRedirects).toBe(10);
   });
 
   it("coreSurface 路由全部可见", () => {
-    expect(boundaryMatrix().coreSurfaceRoutes).toBe(27);
+    expect(boundaryMatrix().coreSurfaceRoutes).toBe(21);
   });
 
   it("只有扩展中心允许 Provider 子路由", () => {
@@ -62,7 +62,7 @@ describe("Web 编译边界盘点", () => {
 
   it("原生路径包含子路由与重定向", () => {
     expect(isNativeBuiltinPath("/settings/model/llm")).toBe(true);
-    expect(isNativeBuiltinPath("/workshop")).toBe(true);
+    expect(isNativeBuiltinPath("/workshop")).toBe(false);
     expect(isNativeBuiltinPath("/unknown-surface")).toBe(false);
   });
 

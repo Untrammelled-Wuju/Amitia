@@ -4,10 +4,6 @@ const registry = new Map<string, Component>();
 
 export const HOST_RUNTIME_CHARACTER_DETAIL = "host.character.detail";
 export const HOST_RUNTIME_CHARACTER_TEAMS = "host.character.teams";
-export const HOST_RUNTIME_CHARACTER_WORLDBOOK = "host.character.worldbook";
-export const HOST_RUNTIME_CREATIVE_CARDS = "host.creative.character-cards";
-export const HOST_RUNTIME_CREATIVE_PET_INSTALLATIONS = "host.creative.pet-installations";
-export const HOST_RUNTIME_GAME_PLUGIN = "host.game.plugin";
 export const HOST_RUNTIME_CHANNELS_HUB = "host.channels.hub";
 export const HOST_RUNTIME_USER_SPACE = "host.user-space";
 export const HOST_RUNTIME_CONTINUITY_THREADS = "host.tasks.continuity";
@@ -51,22 +47,6 @@ registerHostRuntimeComponent(
 registerHostRuntimeComponent(
   HOST_RUNTIME_CHARACTER_TEAMS,
   defineAsyncComponent(() => import("@/views/character/CharacterTeamsView.vue")),
-);
-registerHostRuntimeComponent(
-  HOST_RUNTIME_CHARACTER_WORLDBOOK,
-  defineAsyncComponent(() => import("@/views/world-book/WorldBookView.vue")),
-);
-registerHostRuntimeComponent(
-  HOST_RUNTIME_CREATIVE_CARDS,
-  defineAsyncComponent(() => import("@/views/character-config/CharacterConfigView.vue")),
-);
-registerHostRuntimeComponent(
-  HOST_RUNTIME_CREATIVE_PET_INSTALLATIONS,
-  defineAsyncComponent(() => import("@/views/creative-workshop/PetInstallationsView.vue")),
-);
-registerHostRuntimeComponent(
-  HOST_RUNTIME_GAME_PLUGIN,
-  defineAsyncComponent(() => import("@/views/game-center/GamePluginView.vue")),
 );
 registerHostRuntimeComponent(
   HOST_RUNTIME_CHANNELS_HUB,

@@ -30,11 +30,7 @@ func TestSharedCoreRulesExposePlatformContracts(t *testing.T) {
 }
 
 func TestBuildPersonalityRawSectionDoesNotInjectRelationshipIdentity(t *testing.T) {
-	section := BuildPersonalityRawSection(
-		"测试角色",
-		"UNSPECIFIED",
-		"测试人格模板",
-	)
+	section := BuildPersonalityRawSection("测试人格模板")
 	if strings.Contains(section, "用户的女朋友") || strings.Contains(section, "用户的男朋友") {
 		t.Fatalf("personality raw section must not inject a relationship identity: %q", section)
 	}

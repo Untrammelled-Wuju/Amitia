@@ -10,6 +10,7 @@ import {
 import {
   collectEffectiveProviderRoutes,
   collectExtensionSectionEntries,
+  resolveExtensionSectionForRoute,
   shadowsProtectedRoute,
   syncProviderRoutes,
 } from "@/ui-runtime/providerRoutes";
@@ -143,12 +144,11 @@ describe("extension navigation registry", () => {
     expect(items.find((item) => item.route === "/tasks")?.label).toBe("任务");
   });
 
-  it("keeps workshop and game hubs in core routes", () => {
+  it("excludes creative workshop hub from core routes", () => {
     const paths = builtinBusinessRoutes.map((item) => String(item.path ?? ""));
-    expect(paths).toContain("/creative-workshop");
-    expect(paths).toContain("/game-center");
-    expect(shadowsProtectedRoute("/creative-workshop")).toBe(true);
-    expect(shadowsProtectedRoute("/game-center")).toBe(true);
+    expect(paths).not.toContain("/creative-workshop");
+    expect(paths).not.toContain("/workshop");
+    expect(shadowsProtectedRoute("/creative-workshop")).toBe(false);
   });
 
   it("keeps channel center out of built-in navigation and lists plugins separately", () => {
@@ -244,10 +244,9 @@ describe("extension navigation registry", () => {
 
   it("protects every built-in top-level route namespace", () => {
     expect(shadowsProtectedRoute("/chat/plugin-page")).toBe(true);
-    expect(shadowsProtectedRoute("/game-center/plugin-page")).toBe(true);
     expect(shadowsProtectedRoute("/characters")).toBe(true);
     expect(shadowsProtectedRoute("/characters/plugin-page")).toBe(true);
-    expect(shadowsProtectedRoute("/creative-workshop/plugin-page")).toBe(true);
+    expect(shadowsProtectedRoute("/creative-workshop/plugin-page")).toBe(false);
     expect(shadowsProtectedRoute("/extensions/market")).toBe(false);
     expect(shadowsProtectedRoute("/extensions")).toBe(true);
     expect(shadowsProtectedRoute("/extensions/another-provider")).toBe(false);
@@ -335,6 +334,9 @@ describe("extension navigation registry", () => {
         placement: "primary",
       }),
     ]);
+    expect(resolveExtensionSectionForRoute(store(providers), "/extensions/market")).toBe("extensions");
+    expect(resolveExtensionSectionForRoute(store(providers), "/extensions/unknown")).toBeNull();
+    expect(resolveExtensionSectionForRoute(store([]), "/extensions/market")).toBeNull();
   });
 
   it("keeps extension pages in the existing character navigation group", () => {

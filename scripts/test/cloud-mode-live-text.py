@@ -34,8 +34,6 @@ TLS_CASES = [
     "TestMeshSummaryHTTPRequiresActorCurrentPageAndOwnerAcknowledgement",
     "TestMeshConversationSearchOwnerRoleAndCursorIsolation",
     "TestDeviceManagementRealTLSRequiresOriginalAuthorityAcrossPolicyABA",
-    "TestCloudApplicationRegistrationWithDefaultDesktopPet",
-    "TestDeviceDesktopPetRegistrationHonorsConfiguration",
 ]
 
 

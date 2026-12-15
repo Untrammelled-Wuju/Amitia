@@ -6,10 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/u-ai/backend/internal/devicemesh/coordination"
-	"github.com/u-ai/backend/internal/temporal"
-	"strings"
+	"github.com/u-ai/backend/internal/extensioncontext"
 )
 
 type chatEffectsSourceCallKey struct{}
@@ -42,11 +43,29 @@ func (p *meshLocalDataPort) CommitOwnedChatEffects(ctx context.Context, scope co
 	return nil
 }
 
+func (p *meshLocalDataPort) dispatchTurnCommit(ctx context.Context, request extensioncontext.Request) error {
+	if p.services == nil || p.services.KernelContainer.ToolFacade == nil {
+		return nil
+	}
+	provider := newKernelExtensionContextProvider(p.services.KernelContainer.ToolFacade, p.services.KernelContainer.PluginActivation)
+	raw, err := provider.Resolve(ctx, "chat.turn.commit", request)
+	if err != nil {
+		return err
+	}
+	snapshot, err := extensioncontext.Decode(raw)
+	if err != nil {
+		return err
+	}
+	for _, contribution := range snapshot.Contributions {
+		if contribution.Error != "" {
+			return fmt.Errorf("%s: %s", contribution.Source, contribution.Error)
+		}
+	}
+	return nil
+}
+
 func (p *meshLocalDataPort) commitOwnedChatEffectsLocked(ctx context.Context, scope coordination.ExecutionScope, request coordination.OwnedChatEffectsRequest) error {
 	if request.Abort {
-		if p.services.RelTimeCoordinator == nil {
-			return nil
-		}
 		message, err := p.store.Get(ctx, "message", request.RequestID+"/assistant")
 		if err != nil {
 			return err
@@ -63,7 +82,18 @@ func (p *meshLocalDataPort) commitOwnedChatEffectsLocked(ctx context.Context, sc
 				return nil
 			}
 		}
-		return p.services.RelTimeCoordinator.ForOwner(p.ownerID).FinishRequest(ctx, temporal.RelationshipOwnerSpace(p.ownerID, p.ownerID), scope.RoleID, request.RequestID, "", true, false)
+		return p.dispatchTurnCommit(ctx, extensioncontext.Request{
+			SpaceID:        p.ownerID,
+			CharacterID:    scope.RoleID,
+			ConversationID: request.ConversationID,
+			RequestID:      request.RequestID,
+			TurnID:         scope.TurnID,
+			Source:         request.Source,
+			IsInternal:     request.IsInternal,
+			Phase:          "abort",
+			Abort:          true,
+			At:             time.Now().UTC(),
+		})
 	}
 	requestBody, err := json.Marshal(request)
 	if err != nil {
@@ -127,9 +157,22 @@ func (p *meshLocalDataPort) commitOwnedChatEffectsLocked(ctx context.Context, sc
 	if (request.GroupRoundID == "" && current.RequestID != request.RequestID) || current.ConversationID != request.ConversationID || current.Role != "user" {
 		return fmt.Errorf("user identity: %w", coordination.ErrWrongOwner)
 	}
-	if !request.IsInternal && p.services.RelTimeCoordinator != nil {
+	if !request.IsInternal {
 		proactive := strings.Contains(strings.ToLower(request.Source), "proactive") || strings.Contains(strings.ToLower(request.Source), "active_message")
-		if err := p.services.RelTimeCoordinator.ForOwner(p.ownerID).FinishRequest(ctx, temporal.RelationshipOwnerSpace(p.ownerID, p.ownerID), scope.RoleID, request.RequestID, current.Content, false, proactive); err != nil {
+		if err := p.dispatchTurnCommit(ctx, extensioncontext.Request{
+			SpaceID:            p.ownerID,
+			CharacterID:        scope.RoleID,
+			ConversationID:     request.ConversationID,
+			RequestID:          request.RequestID,
+			TurnID:             scope.TurnID,
+			Source:             request.Source,
+			IsInternal:         request.IsInternal,
+			Phase:              "commit",
+			MessageID:          request.MessageID,
+			UserMessage:        current.Content,
+			AssistantInitiated: proactive,
+			At:                 time.Now().UTC(),
+		}); err != nil {
 			return err
 		}
 	}

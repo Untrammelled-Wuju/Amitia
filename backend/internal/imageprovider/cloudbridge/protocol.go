@@ -4,7 +4,7 @@ import "github.com/u-ai/backend/internal/imageprovider"
 
 const (
 	ProviderName = "cloud_core"
-	EndpointPath = "/api/device-mesh/v1/desktop-pet/image-generation"
+	EndpointPath = "/api/device-mesh/v1/image-generation"
 )
 
 type Operation string

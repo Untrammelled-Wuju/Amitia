@@ -50,11 +50,6 @@ function notifyWebAccessExpired(error: any): boolean {
   return true;
 }
 
-function isGameCenterApiPath(path: string): boolean {
-  const normalized = String(path || "").split("?", 1)[0];
-  return normalized === "/api/game-center" || normalized.startsWith("/api/game-center/");
-}
-
 function isPublicApiPath(path: string): boolean {
   const normalized = String(path || "").split("?", 1)[0];
   return normalized.startsWith("/api/public/") || normalized === "/livez" || normalized === "/readyz";
@@ -83,20 +78,8 @@ apiClient.interceptors.request.use(async (config) => {
   config.withCredentials = !window.amitiaDesktop;
   const requestPath = String(config.url ?? "");
   config.headers = config.headers ?? {};
-  const managementTarget = String(
-    (config.headers as any)?.["X-Amitia-Management-Target"] ??
-      (config.headers as any)?.get?.("X-Amitia-Management-Target") ??
-      "",
-  ).toLowerCase();
-  const gamePackageLocal =
-    Boolean(window.amitiaDesktop) &&
-    managementTarget === "game-center" &&
-    (requestPath === "/api/extensions/packages" ||
-      requestPath.startsWith("/api/extensions/packages/") ||
-      requestPath === "/api/extensions/kernel/extensions/uninstall" ||
-      requestPath.startsWith("/api/extensions/kernel/extensions/uninstall/"));
   let deviceLocal =
-    Boolean(window.amitiaDesktop) && (isDeviceLocalApiPath(requestPath) || gamePackageLocal);
+    Boolean(window.amitiaDesktop) && isDeviceLocalApiPath(requestPath);
 	if (window.amitiaDesktop && !deviceLocal) deviceLocal = await getApiBaseURLForPath(requestPath) === LOCAL_DEVICE_RUNTIME_BASE_URL && deployment.mode === "cloud";
   const roleTarget = String(
     (config.headers as any)?.[ROLE_MANAGEMENT_TARGET_HEADER] ??
@@ -135,8 +118,6 @@ apiClient.interceptors.request.use(async (config) => {
   (config.headers as any)?.delete?.(ROLE_MANAGEMENT_TARGET_HEADER);
   config.baseURL = deviceLocal ? LOCAL_DEVICE_RUNTIME_BASE_URL : runtime.apiBaseURL;
   config.timeout = operationRequestTimeout(config.baseURL || "");
-  delete (config.headers as any)["X-Amitia-Management-Target"];
-  (config.headers as any)?.delete?.("X-Amitia-Management-Target");
 
   if (isPublicApiPath(requestPath)) {
     delete config.headers.Authorization;
@@ -163,13 +144,6 @@ apiClient.interceptors.request.use(async (config) => {
   const deviceId = await resolveUIHostDeviceId();
   if (deviceId) {
     config.headers["X-Amitia-Device-ID"] = deviceId;
-  }
-
-  if (deviceId && deployment.mode === "cloud" && isGameCenterApiPath(requestPath)) {
-    // Cloud Core is the control plane; the GameHost remains on this concrete
-    // device. Sending an explicit target prevents the cloud from guessing
-    // among multiple online devices.
-    config.headers["X-Amitia-Target-Device-ID"] = deviceId;
   }
 
 

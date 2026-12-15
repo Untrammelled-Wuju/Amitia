@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
   <div class="character-page">
     <ExtensionPageHeader
       title="角色管理"
-      description="创建、编辑、导入与导出角色，维护角色的基础设定。"
+      description="创建、编辑与管理角色，维护角色的基础设定。"
       parent-title="角色"
       parent-path="/characters"
       breadcrumb-label="角色页面层级"
@@ -16,8 +16,6 @@ SPDX-License-Identifier: AGPL-3.0-only
     <div class="char-sidebar">
       <div class="sidebar-header">
         <div class="sidebar-actions">
-          <el-button size="small" @click="openTemplates">模板</el-button>
-          <el-button size="small" @click="showImportDialog = true">导入</el-button>
           <el-button size="small" type="primary" @click="openCreate">+</el-button>
         </div>
         <el-radio-group
@@ -71,7 +69,6 @@ SPDX-License-Identifier: AGPL-3.0-only
           <el-button size="small" @click="editCurrent">编辑</el-button>
           <el-button size="small" @click="copyCurrentCharacter">复制</el-button>
           <el-button size="small" @click="goToChatLogs">聊天记录</el-button>
-          <el-button size="small" :loading="exportingPack" @click="exportCurrentCharacter">导出角色卡</el-button>
           <el-button size="small" type="danger" @click="deleteCurrent"
             >删除</el-button
           >
@@ -88,10 +85,12 @@ SPDX-License-Identifier: AGPL-3.0-only
           @tab-change="onTabChange"
           type="border-card"
         >
-          <el-tab-pane label="生活规则" name="life-rules">
-            <AiCharacterSettingsView
-              v-if="activeTab === 'life-rules'"
-              :key="`life-${selectedId}`"
+          <el-tab-pane label="基础设定" name="basic">
+            <CharacterBasicSettings
+              v-if="activeTab === 'basic'"
+              :key="`basic-${selectedId}`"
+              :character="selectedChar"
+              @updated="loadCharacters"
             />
           </el-tab-pane>
           <el-tab-pane label="拟态语音" name="voice">
@@ -349,27 +348,6 @@ SPDX-License-Identifier: AGPL-3.0-only
         >
       </template>
     </el-dialog>
-
-    <TemplatePickerDialog
-      v-model="showTemplateDialog"
-      :templates="templates"
-      :loading="templateLoading"
-      @select="createFromTemplate"
-    />
-
-    <ImportPackDialog
-      v-model="showImportDialog"
-      v-model:pack-name="importPackName"
-      v-model:confirm-text="importConfirmText"
-      :preview="importPreview"
-      :previewing="importPreviewing"
-      :importing="importing"
-      :history="packHistory"
-      @preview="previewImport"
-      @cancel-preview="cancelImportPreview"
-      @confirm="confirmImportAndReload"
-      @file-selected="setSelectedFile"
-    />
     </div>
   </div>
 </template>
@@ -381,15 +359,12 @@ import { useRouter, useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { apiClient } from "@/composables/useApi";
 import {
-  AiCharacterSettingsView,
   CharacterVoiceView,
 } from "../../ui-index";
-import ImportPackDialog from "@/views/character-config/components/ImportPackDialog.vue";
-import TemplatePickerDialog from "@/views/character-config/components/TemplatePickerDialog.vue";
+import CharacterBasicSettings from "./components/CharacterBasicSettings.vue";
 import ExtensionSlot from "@/components/extension/ExtensionSlot.vue";
 import ExtensionContributionRenderer from "@/components/extension/ExtensionContributionRenderer.vue";
 import ExtensionPageHeader from "@/views/extensions/components/ExtensionPageHeader.vue";
-import type { TemplateItem } from "@/views/character-config/composables/types";
 import { normalizeVoicePitchRatio } from "@/utils/voicePitch";
 import { roleAuthorityConfig } from "@/runtime/role-authority";
 import { getDeploymentConfig } from "@/runtime/runtime-adapter";
@@ -399,29 +374,12 @@ import {
   type RoleManagementTarget,
 } from "@/runtime/role-management-target";
 import { useOwnedSpeech } from "@/composables/useOwnedSpeech";
-import { useCharacterImportExport } from "@/views/character-config/composables/useCharacterImportExport";
 import { useCharacterExtensionTabs } from "./composables/useCharacterExtensionTabs";
 
 const router = useRouter();
 const route = useRoute();
 const selectedId = ref<string | null>(null);
 const selectedChar = ref<any>(null);
-const {
-  exportingPack,
-  showImportDialog,
-  importPackName,
-  importPreview,
-  importPreviewing,
-  importConfirmText,
-  importing,
-  packHistory,
-  exportPack,
-  previewImport,
-  confirmImport,
-  loadPackHistory,
-  cancelImportPreview,
-  setSelectedFile,
-} = useCharacterImportExport();
 
 const currentCharacterId = computed(() => selectedId.value);
 provide("currentCharacterId", currentCharacterId);
@@ -431,31 +389,10 @@ function goToChatLogs() {
   router.push({ path: "/logs", query: { characterId: selectedId.value } });
 }
 
-async function exportCurrentCharacter() {
-  if (!selectedId.value) return;
-  await exportPack(selectedId.value, selectedChar.value?.name || "character");
-}
-
-async function confirmImportAndReload() {
-  const result = await confirmImport();
-  if (!result) return;
-  await loadCharacters();
-  const importedId = String(
-    result?.characterId || result?.id || result?.character?.id || "",
-  );
-  const imported = importedId
-    ? characters.value.find((item: any) => String(item.id) === importedId)
-    : characters.value.at(-1);
-  if (imported) selectChar(imported);
-}
-
 const characters = ref<any[]>([]);
 const createTarget = ref<RoleManagementTarget>("local");
 const roleScope = ref<RoleManagementTarget>("center");
 const roleScopeVisible = ref(false);
-const templates = ref<TemplateItem[]>([]);
-const showTemplateDialog = ref(false);
-const templateLoading = ref(false);
 const showDialog = ref(false);
 const editingId = ref<string | null>(null);
 const editorAuthority = ref("");
@@ -534,7 +471,7 @@ const activeTab = computed(() => {
   const p = route.path;
   if (p.endsWith("/voice")) return "voice";
   if (route.name === "characterExtensionTab") return String(route.params.extensionTab);
-  return "life-rules";
+  return "basic";
 });
 
 const characterExtensionContext = computed(() => ({
@@ -568,10 +505,6 @@ onMounted(async () => {
     console.error("[original-error]", error);
   }
   roleScope.value = roleManagementTarget.value || (roleScopeVisible.value ? "center" : "local");
-  const settled = await Promise.allSettled([loadPackHistory(), loadTemplates()]);
-  for (const result of settled) {
-    if (result.status === "rejected") console.error("[original-error]", result.reason);
-  }
   await loadVoices();
   await loadCharacters();
   const id = route.params.id as string;
@@ -585,48 +518,13 @@ onMounted(async () => {
 watch(
   () => characters.value,
   () => {
-    const id = route.params.id as string;
+    const id = (route.params.id as string) || selectedId.value || "";
     if (id) {
       const c = characters.value.find((x: any) => String(x.id) === id);
       if (c) selectedChar.value = c;
     }
   },
 );
-
-
-async function loadTemplates() {
-  templateLoading.value = true;
-  try {
-    const r = await apiClient.get("/api/character-templates");
-    const data = r.data?.data || r.data || [];
-    templates.value = Array.isArray(data) ? data : [];
-  } catch (error) {
-  console.error("[original-error]", error);
-templates.value = [];
-  } finally {
-    templateLoading.value = false;
-  }
-}
-
-async function openTemplates() {
-  if (!templates.value.length) await loadTemplates();
-  showTemplateDialog.value = true;
-}
-
-async function createFromTemplate(tpl: TemplateItem) {
-  try {
-    const r = await apiClient.post(`/api/character-templates/${tpl.id}/create-character`, { name: tpl.name }, roleAuthorityConfig((tpl as any).roleAuthority));
-    const created = r.data?.data || r.data;
-    showTemplateDialog.value = false;
-    await loadCharacters();
-    const id = String(created?.id || created?.characterId || "");
-    const target = characters.value.find((c: any) => String(c.id) === id) || created;
-    if (target?.id) selectChar(target);
-    ElMessage.success("已从模板创建角色");
-  } catch (err: any) {
-    ElMessage.error(err?.message || "从模板创建失败");
-  }
-}
 
 async function loadVoices() {
   const [presetsResult, configsResult, clonesResult] = await Promise.allSettled([
@@ -676,12 +574,12 @@ collectionAuthority.value = "";
 function selectChar(c: any) {
   selectedId.value = String(c.id);
   selectedChar.value = c;
-  router.push(`/character/${c.id}/life-rules`);
+  router.push(`/character/${c.id}/basic`);
 }
 
 function onTabChange(tab: string) {
   if (!selectedId.value) return;
-  if (tab === "voice" || tab === "life-rules") {
+  if (tab === "voice" || tab === "basic") {
     router.push({ name: "characterTab", params: { id: selectedId.value, tab } });
     return;
   }
@@ -918,7 +816,7 @@ async function saveCharacter() {
       if (created) {
         selectedId.value = String(created.id);
         selectedChar.value = created;
-        router.push(`/character/${created.id}/life-rules`);
+        router.push(`/character/${created.id}/basic`);
       }
     }
     ElMessage.success("已保存");

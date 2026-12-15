@@ -84,22 +84,15 @@ type RuntimeProfile struct {
 	Personality         string                 `json:"personality,omitempty"`
 	SpeakingStyle       string                 `json:"speakingStyle,omitempty"`
 	RelationshipStyle   string                 `json:"relationshipStyle,omitempty"`
-	CharacterBase       string                 `json:"characterBase,omitempty"`
-	BoundaryRules       string                 `json:"boundaryRules,omitempty"`
-	PersonalitySliders  string                 `json:"personalitySliders,omitempty"`
-	BasePrompt          string                 `json:"basePrompt,omitempty"`
-	GeneratedPrompt     string                 `json:"generatedPrompt,omitempty"`
-	PersonalityConfig   map[string]interface{} `json:"personalityConfig,omitempty"`
-	ChatStyleConfig     map[string]interface{} `json:"chatStyleConfig,omitempty"`
-	SceneRules          map[string]interface{} `json:"sceneRules,omitempty"`
-	Gender              string                 `json:"gender,omitempty"`
-	GenderLabel         *string                `json:"genderLabel,omitempty"`
-	Pronoun             string                 `json:"pronoun,omitempty"`
-	SelfReference       string                 `json:"selfReference,omitempty"`
-	UserAddressingStyle *string                `json:"userAddressingStyle,omitempty"`
-	GenderExpression    int                    `json:"genderExpression,omitempty"`
-	LifeIdentity        string                 `json:"lifeIdentity,omitempty"`
-	Diagnostics         []string               `json:"diagnostics,omitempty"`
+	CharacterBase     string                 `json:"characterBase,omitempty"`
+	BoundaryRules     string                 `json:"boundaryRules,omitempty"`
+	BasePrompt        string                 `json:"basePrompt,omitempty"`
+	GeneratedPrompt   string                 `json:"generatedPrompt,omitempty"`
+	PersonalityConfig map[string]interface{} `json:"personalityConfig,omitempty"`
+	ChatStyleConfig   map[string]interface{} `json:"chatStyleConfig,omitempty"`
+	SceneRules        map[string]interface{} `json:"sceneRules,omitempty"`
+	LifeIdentity      string                 `json:"lifeIdentity,omitempty"`
+	Diagnostics       []string               `json:"diagnostics,omitempty"`
 }
 
 type TokenBudget struct {

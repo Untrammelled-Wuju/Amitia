@@ -28,11 +28,9 @@ func workerResourceKinds(role string) map[string]struct{} {
 	}
 	switch strings.TrimSpace(role) {
 	case "research_worker":
-		for _, kind := range []string{"memory", "fact", "vector", "graph", "worldbook"} {
+		for _, kind := range []string{"memory", "fact", "vector", "graph"} {
 			allowed[kind] = struct{}{}
 		}
-	case "operator_worker":
-		allowed["worldbook"] = struct{}{}
 	}
 	return allowed
 }

@@ -90,13 +90,13 @@ def main():
             process = start(log)
             try:
                 ready(process)
-                call("GET", "/api/extensions/pet/plugins", code=401, authenticate=False)
-                for route, key in (("/api/extensions/pet/plugins", "plugins"), ("/api/extensions/desktop-pet/plugins", "plugins"), ("/api/extensions/kernel/agent-skills", "items")):
+                call("GET", "/api/extensions/kernel/agent-skills", code=401, authenticate=False)
+                for route, key in (("/api/extensions/kernel/agent-skills", "items"),):
                     for page in (2**63 - 1, 2**62 + 1):
                         path = f"{route}?page={page}&pageSize=2"
-                        data = call("GET", path, code=200) if key == "plugins" else call("GET", path)
+                        data = call("GET", path)
                         assert data["page"] == page and data[key] == [], (path, data)
-                print("PASS authorization and large pages across three real HTTP routes")
+                print("PASS authorization and large pages on HTTP routes")
 
                 call("POST", "/api/characters", {"name": "reject"}, expected=409,
                      headers={"X-Amitia-Role-Authority": "a" * 64})

@@ -1,14 +1,20 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import settingsSource from "../views/ai-character-settings/AiCharacterSettingsView.vue?raw";
+import { validateDocument, type SchemaUIDocument } from "@/components/extension/schema-ui-utils";
+import basicSettingsSource from "../views/character/components/CharacterBasicSettings.vue?raw";
 import characterViewSource from "../views/character/CharacterView.vue?raw";
 import teamsViewSource from "../views/character/CharacterTeamsView.vue?raw";
 
 describe("角色信息设置回归", () => {
-  it("使用现行角色接口完成保存、默认切换和重置", () => {
-    expect(settingsSource).not.toContain("/api/ai/character");
-    expect(settingsSource).toContain("/api/characters/${charId.value}");
-    expect(settingsSource).toContain("{ isDefault: val }");
-    expect(settingsSource).toContain("normalizePersonalityConfig");
+  it("使用现行角色基础设定接口完成保存与默认切换", () => {
+    expect(basicSettingsSource).not.toContain("/api/ai/character");
+    expect(basicSettingsSource).not.toContain("/api/companion/role-profile");
+    expect(basicSettingsSource).toContain("/api/characters/${charId.value}");
+    expect(basicSettingsSource).toContain("{ isDefault: nextDefault }");
+    expect(basicSettingsSource).not.toContain("RoleGenderSection");
+    expect(basicSettingsSource).not.toContain("PersonalitySlidersSection");
+    expect(basicSettingsSource).not.toContain("RelationshipTimeSection");
   });
 
   it("按解包后的接口响应读取音色与配置列表", () => {
@@ -21,12 +27,10 @@ describe("角色信息设置回归", () => {
     expect(characterViewSource).not.toContain("selectDefaultChar(characters.value[0])");
   });
 
-  it("生活设置不再散落在角色设置页并改由扩展标签承载", () => {
-    expect(settingsSource).not.toContain("LifestyleTendencySection");
-    expect(settingsSource).not.toContain("SleepSettingSection");
-    expect(settingsSource).not.toContain("FixedEventsSection");
-    expect(settingsSource).not.toContain("SpecialEventsSection");
-    expect(settingsSource).not.toContain("WorkProfileSection");
+  it("生活设置、人设性格与关系时间不再硬编码在宿主角色详情中并改由扩展标签承载", () => {
+    expect(characterViewSource).not.toContain("AiCharacterSettingsView");
+    expect(characterViewSource).not.toContain('name="life-rules"');
+    expect(characterViewSource).toContain('name="basic"');
     expect(characterViewSource).toContain('slot-id="character.detail.tab"');
   });
 
@@ -43,5 +47,19 @@ describe("角色信息设置回归", () => {
     expect(characterViewSource).not.toContain('endsWith("/runtime")');
     expect(teamsViewSource).not.toContain("团队预算");
     expect(teamsViewSource).not.toContain("新增预算");
+  });
+
+  it("人设与性格、关系时间扩展包的桌面与移动端 Schema UI 通过校验", () => {
+    const schemaPaths = [
+      "../../../plugins-code/character-persona/ui/schema/desktop.json",
+      "../../../plugins-code/character-persona/ui/schema/mobile.json",
+      "../../../plugins-code/relationship-time/ui/schema/desktop.json",
+      "../../../plugins-code/relationship-time/ui/schema/mobile.json",
+    ];
+    for (const relPath of schemaPaths) {
+      const doc = JSON.parse(readFileSync(resolve(__dirname, relPath), "utf8")) as SchemaUIDocument;
+      const result = validateDocument(doc);
+      expect(result, `${relPath}: ${result.errors.join("; ")}`).toMatchObject({ valid: true, errors: [] });
+    }
   });
 });

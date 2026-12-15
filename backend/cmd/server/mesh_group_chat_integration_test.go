@@ -193,7 +193,7 @@ func TestGroupChatInvitesMemberPersistsOneInputAndRunsEachRole(t *testing.T) {
 	if err := fixture.services.DB.Where("id=?", "one").First(&existing).Error; err != nil {
 		t.Fatal(err)
 	}
-	second := &character.Character{ID: "two", SpaceID: existing.SpaceID, Name: "第二角色", Status: "enabled", Revision: 1, PersonalityConfig: "{}", ChatStyleConfig: "{}", SceneRules: "{}", CardDataJSON: "{}"}
+	second := &character.Character{ID: "two", SpaceID: existing.SpaceID, Name: "第二角色", Status: "enabled", Revision: 1, PersonalityConfig: "{}", ChatStyleConfig: "{}", SceneRules: "{}"}
 	var storedSecond character.Character
 	if err := fixture.services.DB.Where("id=?", "two").First(&storedSecond).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 		if err := fixture.services.DB.Create(second).Error; err != nil {
@@ -1132,7 +1132,7 @@ func ensureGroupCharacter(t *testing.T, fixture *threeCoreFixture, id, name, sta
 	if err := fixture.services.DB.Where("id=?", "one").First(&base).Error; err != nil {
 		t.Fatal(err)
 	}
-	created := &character.Character{ID: id, SpaceID: base.SpaceID, Name: name, Status: status, Revision: 1, PersonalityConfig: "{}", ChatStyleConfig: "{}", SceneRules: "{}", CardDataJSON: "{}"}
+	created := &character.Character{ID: id, SpaceID: base.SpaceID, Name: name, Status: status, Revision: 1, PersonalityConfig: "{}", ChatStyleConfig: "{}", SceneRules: "{}"}
 	if err := fixture.services.DB.Create(created).Error; err != nil {
 		t.Fatal(err)
 	}

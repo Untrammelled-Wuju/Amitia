@@ -376,6 +376,24 @@ class _SchemaUIRendererState extends State<SchemaUIRenderer> {
       if (data['clientExecute'] == true && data['text'] is String) {
         await Clipboard.setData(ClipboardData(text: data['text'] as String));
       }
+      final download = data['download'];
+      if (download is Map) {
+        final contentBase64 = download['contentBase64'];
+        final contentText = download['content'];
+        final bytes = contentBase64 is String && contentBase64.isNotEmpty
+            ? base64Decode(contentBase64)
+            : (contentText is String && contentText.isNotEmpty
+                ? Uint8List.fromList(utf8.encode(contentText))
+                : null);
+        if (bytes != null) {
+          final filename = (download['filename'] ?? 'amitia-export').toString();
+          await FilePicker.platform.saveFile(
+            dialogTitle: '保存文件',
+            fileName: filename,
+            bytes: bytes,
+          );
+        }
+      }
       if (!mounted) return;
       setState(() {
         if (formState is Map) {

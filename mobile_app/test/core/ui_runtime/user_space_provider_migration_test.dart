@@ -50,9 +50,6 @@ void main() {
       'lib/features/settings/presentation/pages/maintenance_page.dart': [
         'MobileExtensionSlot',
       ],
-      'lib/features/game_center/presentation/pages/plugin_detail_page.dart': [
-        'MobileExtensionSlot',
-      ],
       'lib/features/chat/presentation/pages/chat_page.dart': [
         'MobileExtensionSlot',
         'UIProviderHost',

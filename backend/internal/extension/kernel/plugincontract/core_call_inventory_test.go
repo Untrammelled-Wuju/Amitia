@@ -325,7 +325,6 @@ func TestSplitInternalHandlerForms(t *testing.T) {
 		{"github.com/u-ai/backend/internal/system.(*Handler).About-fm", "internal/system", "Handler.About", true},
 		{"github.com/u-ai/backend/internal/devicemesh/server.RegisterCloudRoutes.func12", "internal/devicemesh/server", "RegisterCloudRoutes.func12", true},
 		{"github.com/u-ai/backend/pkg/sse.SSEHandler", "pkg/sse", "SSEHandler", true},
-		{"github.com/u-ai/backend/internal/desktoppet/runtime/protocol/v1.RegisterUserRoutes.func1", "internal/desktoppet/runtime/protocol/v1", "RegisterUserRoutes.func1", true},
 		{"main.setupRouter.func3", "", "", false},
 		{"example.com/other.(*Handler).List-fm", "", "", false},
 		{"github.com/u-ai/backend/internal/broken", "", "", false},

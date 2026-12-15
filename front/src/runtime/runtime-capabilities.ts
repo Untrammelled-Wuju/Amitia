@@ -4,13 +4,11 @@ import { readonly, ref } from "vue";
 import { getRuntimeConnection } from "./runtime-adapter";
 
 export type RuntimeCapabilityName =
-  | "gameMode"
   | "devicePluginRuntime"
   | "deviceExecutionPlane"
   | "localUIEndpoints";
 
 export interface RuntimeCapabilityFlags {
-  gameMode: boolean;
   devicePluginRuntime: boolean;
   deviceExecutionPlane: boolean;
   localUIEndpoints: boolean;
@@ -25,7 +23,6 @@ export interface RuntimeCapabilitiesSnapshot {
 const failClosedSnapshot = (): RuntimeCapabilitiesSnapshot => ({
   runtimeProfile: "unknown",
   capabilities: {
-    gameMode: false,
     devicePluginRuntime: false,
     deviceExecutionPlane: false,
     localUIEndpoints: false,
@@ -59,7 +56,6 @@ export function parseRuntimeCapabilitiesPayload(payload: unknown): RuntimeCapabi
   return {
     runtimeProfile,
     capabilities: {
-      gameMode: profileKnown && asBoolean(rawCapabilities.gameMode),
       devicePluginRuntime: profileKnown && asBoolean(rawCapabilities.devicePluginRuntime),
       deviceExecutionPlane: profileKnown && asBoolean(rawCapabilities.deviceExecutionPlane),
       localUIEndpoints: profileKnown && asBoolean(rawCapabilities.localUIEndpoints),
@@ -138,10 +134,7 @@ export function isRuntimeCapabilityAvailable(capability: RuntimeCapabilityName):
 
 /** Runtime-owned route namespaces are denied unless the backend advertises them. */
 export function isRuntimeRouteAvailable(path: string): boolean {
-  const normalized = String(path || "").split("?", 1)[0].split("#", 1)[0];
-  if (normalized === "/game-center" || normalized.startsWith("/game-center/")) {
-    return isRuntimeCapabilityAvailable("gameMode");
-  }
+  void path;
   return true;
 }
 

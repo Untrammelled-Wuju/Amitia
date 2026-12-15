@@ -14,8 +14,6 @@ func TestBuiltinAdapterRegistryContainsKernelAdapters(t *testing.T) {
 		{adapter: "tool", kind: "tool"},
 		{adapter: "ui_provider", kind: "ui_provider"},
 		{adapter: "ui_slot", kind: "ui_slot"},
-		{adapter: "game", kind: "gamex"},
-		{adapter: "desktop_pet", kind: "petx"},
 	}
 	for _, test := range tests {
 		descriptor, ok := registry.Get(test.adapter, 1)

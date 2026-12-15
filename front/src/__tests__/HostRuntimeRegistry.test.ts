@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   HOST_RUNTIME_CHARACTER_DETAIL,
   HOST_RUNTIME_CHARACTER_TEAMS,
-  HOST_RUNTIME_CHARACTER_WORLDBOOK,
-  HOST_RUNTIME_CREATIVE_CARDS,
-  HOST_RUNTIME_CREATIVE_PET_INSTALLATIONS,
-  HOST_RUNTIME_GAME_PLUGIN,
   HOST_RUNTIME_CHANNELS_HUB,
   HOST_RUNTIME_USER_SPACE,
   HOST_RUNTIME_EXTENSION_PACKAGES,
@@ -35,10 +31,6 @@ describe("host runtime registry", () => {
   it("resolves registered host runtimes without binding an extension id", () => {
     expect(resolveHostRuntimeComponent(HOST_RUNTIME_CHARACTER_DETAIL)).not.toBeNull();
     expect(resolveHostRuntimeComponent(HOST_RUNTIME_CHARACTER_TEAMS)).not.toBeNull();
-    expect(resolveHostRuntimeComponent(HOST_RUNTIME_CHARACTER_WORLDBOOK)).not.toBeNull();
-    expect(resolveHostRuntimeComponent(HOST_RUNTIME_CREATIVE_CARDS)).not.toBeNull();
-    expect(resolveHostRuntimeComponent(HOST_RUNTIME_CREATIVE_PET_INSTALLATIONS)).not.toBeNull();
-    expect(resolveHostRuntimeComponent(HOST_RUNTIME_GAME_PLUGIN)).not.toBeNull();
     expect(resolveHostRuntimeComponent(HOST_RUNTIME_CHANNELS_HUB)).not.toBeNull();
     expect(resolveHostRuntimeComponent(HOST_RUNTIME_USER_SPACE)).not.toBeNull();
     for (const runtimeId of [

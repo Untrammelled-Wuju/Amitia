@@ -33,6 +33,7 @@ import {
   createPairingOffer as cloudCreatePairingOffer,
 } from "./device-mesh/remote-bootstrap-client";
 import { clearDesktopClientErrors, getDesktopClientErrors } from "./client-diagnostics";
+import type { OverlayHostManager, OverlaySpec } from "./desktop-host/overlay-host";
 import { getSystemDeviceName } from "./system-name";
 
 const EXTENSION_PACKAGE_MAX_BYTES = 512 * 1024 * 1024;
@@ -52,6 +53,7 @@ export function registerIpcHandlers(
   runtimeManager: DesktopRuntimeManager,
   onDeploymentConfigSaved?: (config: DeploymentModeConfig) => void | Promise<void>,
   getMainWindow?: () => BrowserWindow | null,
+  getOverlayHost?: () => OverlayHostManager | null,
 ): void {
   ipcMain.handle(IPC_CHANNELS.getWindowState, (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -325,7 +327,7 @@ export function registerIpcHandlers(
     const window = BrowserWindow.fromWebContents(event.sender);
     const options = {
       properties: ["openFile"] as Array<"openFile">,
-      filters: [{ name: "Amitia 扩展包", extensions: ["amitiax", "gamex", "petx", "zip"] }],
+      filters: [{ name: "Amitia 扩展包", extensions: ["amitiax", "zip"] }],
     };
     const result = window
       ? await dialog.showOpenDialog(window, options)
@@ -359,7 +361,7 @@ export function registerIpcHandlers(
       const suggestedName = path
         .basename(request.suggestedName)
         .replace(/[^A-Za-z0-9._-]/g, "-");
-      if (!suggestedName || !/\.(amitiax|gamex|petx|zip)$/i.test(suggestedName))
+      if (!suggestedName || !/\.(amitiax|zip)$/i.test(suggestedName))
         throw new Error("导出文件名无效");
       const content = Buffer.from(request.base64, "base64");
       if (!content.length || content.length > EXTENSION_PACKAGE_MAX_BYTES)
@@ -367,7 +369,7 @@ export function registerIpcHandlers(
       const window = BrowserWindow.fromWebContents(event.sender);
       const options = {
         defaultPath: suggestedName,
-        filters: [{ name: "Amitia 扩展包", extensions: ["amitiax", "gamex", "petx", "zip"] }],
+        filters: [{ name: "Amitia 扩展包", extensions: ["amitiax", "zip"] }],
       };
       const result = window
         ? await dialog.showSaveDialog(window, options)
@@ -679,4 +681,47 @@ export function registerIpcHandlers(
     return cloudProbeRuntime(cloudBaseUrl, deviceId, runtimeId);
   });
 
+  ipcMain.handle(IPC_CHANNELS.overlayOpen, async (_event, spec: OverlaySpec) => {
+    const overlayHost = getOverlayHost?.();
+    if (!overlayHost) {
+      throw new Error("overlay host unavailable");
+    }
+    return overlayHost.open(spec);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayUpdate, async (_event, patch: Partial<OverlaySpec> & { overlayId: string }) => {
+    const overlayHost = getOverlayHost?.();
+    if (!overlayHost) {
+      throw new Error("overlay host unavailable");
+    }
+    return overlayHost.update(patch);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayClose, (_event, request: { overlayId: string; extensionId?: string }) => {
+    const overlayHost = getOverlayHost?.();
+    if (!overlayHost) {
+      throw new Error("overlay host unavailable");
+    }
+    return overlayHost.close(request?.overlayId ?? "", request?.extensionId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayList, () => {
+    const overlayHost = getOverlayHost?.();
+    if (!overlayHost) {
+      throw new Error("overlay host unavailable");
+    }
+    return { overlays: overlayHost.list() };
+  });
+
+  ipcMain.on(IPC_CHANNELS.conversationRuntimeEvent, (_event, payload) => {
+    const overlayHost = getOverlayHost?.();
+    if (overlayHost) {
+      overlayHost.broadcastConversationEvent(payload);
+    } else {
+      const win = getMainWindow?.();
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.conversationRuntimeEvent, payload);
+      }
+    }
+  });
 }

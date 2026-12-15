@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,15 +25,6 @@ import (
 	"github.com/u-ai/backend/internal/character"
 	"github.com/u-ai/backend/internal/chat"
 	"github.com/u-ai/backend/internal/delivery"
-	"github.com/u-ai/backend/internal/desktoppet/behavior"
-	"github.com/u-ai/backend/internal/desktoppet/doctor"
-	"github.com/u-ai/backend/internal/desktoppet/installation"
-	"github.com/u-ai/backend/internal/desktoppet/readiness"
-	"github.com/u-ai/backend/internal/desktoppet/release"
-	"github.com/u-ai/backend/internal/desktoppet/release/importer"
-	"github.com/u-ai/backend/internal/desktoppet/runtime"
-	runtimev1 "github.com/u-ai/backend/internal/desktoppet/runtime/protocol/v1"
-	desktoppetsecurity "github.com/u-ai/backend/internal/desktoppet/security"
 	devicemeshagent "github.com/u-ai/backend/internal/devicemesh/agent"
 	devicemeshlan "github.com/u-ai/backend/internal/devicemesh/lan"
 	devicemeshpairing "github.com/u-ai/backend/internal/devicemesh/pairing"
@@ -47,9 +37,6 @@ import (
 	"github.com/u-ai/backend/internal/extension/kernel/host_registry"
 	"github.com/u-ai/backend/internal/extension/kernel/wasm_runtime"
 	"github.com/u-ai/backend/internal/extension/mcpruntime/api"
-	"github.com/u-ai/backend/internal/gamehost/control"
-	"github.com/u-ai/backend/internal/gamehost/domain"
-	"github.com/u-ai/backend/internal/gamehost/management"
 	"github.com/u-ai/backend/internal/imagegen"
 	"github.com/u-ai/backend/internal/imageintelligence"
 	iosnativebackground "github.com/u-ai/backend/internal/iosnative/background"
@@ -87,7 +74,6 @@ func publicRuntimeCapabilities(services *AppServices) gin.H {
 		return gin.H{
 			"runtimeProfile": "unknown",
 			"capabilities": gin.H{
-				"gameMode":             false,
 				"devicePluginRuntime":  false,
 				"deviceExecutionPlane": false,
 				"localUIEndpoints":     false,
@@ -101,7 +87,6 @@ func publicRuntimeCapabilities(services *AppServices) gin.H {
 		return gin.H{
 			"runtimeProfile": "unknown",
 			"capabilities": gin.H{
-				"gameMode":             false,
 				"devicePluginRuntime":  false,
 				"deviceExecutionPlane": false,
 				"localUIEndpoints":     false,
@@ -109,16 +94,9 @@ func publicRuntimeCapabilities(services *AppServices) gin.H {
 		}
 	}
 
-	gameHostAvailable := services.KernelContainer != nil && services.KernelContainer.GameHost != nil
-	localGameModeAvailable := services.RuntimeProfile == runtimeprofile.ProfileLocal &&
-		policy.FullHTTPAPI && policy.LocalUIEndpoints && policy.DevicePluginRuntime && gameHostAvailable
-	remoteGameModeAvailable := services.RuntimeProfile == runtimeprofile.ProfileCloudCore &&
-		policy.FullHTTPAPI && services.DeviceMesh != nil && services.DeviceMesh.Hub != nil && services.DeviceMesh.PendingInvocations != nil
-	gameModeAvailable := localGameModeAvailable || remoteGameModeAvailable
 	return gin.H{
 		"runtimeProfile": services.RuntimeProfile.String(),
 		"capabilities": gin.H{
-			"gameMode":             gameModeAvailable,
 			"devicePluginRuntime":  policy.DevicePluginRuntime,
 			"deviceExecutionPlane": policy.DeviceExecutionPlane,
 			"localUIEndpoints":     policy.LocalUIEndpoints,
@@ -131,6 +109,10 @@ type runtimeReadinessSource interface {
 }
 
 func writeRuntimeReadiness(c *gin.Context, orchestrator runtimeReadinessSource) {
+	writeRuntimeReadinessWithOptionalError(c, orchestrator, nil)
+}
+
+func writeRuntimeReadinessWithOptionalError(c *gin.Context, orchestrator runtimeReadinessSource, kernelRecoveryErr error) {
 	if orchestrator == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"code": http.StatusServiceUnavailable,
@@ -163,6 +145,16 @@ func writeRuntimeReadiness(c *gin.Context, orchestrator runtimeReadinessSource) 
 			"error":    component.LastError,
 		})
 	}
+	if kernelRecoveryErr != nil {
+		overallStatus = "degraded"
+		snapshot.DegradedCount++
+		failingComponents = append(failingComponents, gin.H{
+			"id":       "extension.kernel_recovery",
+			"state":    runtimeorchestrator.StateDegraded,
+			"required": false,
+			"error":    kernelRecoveryErr.Error(),
+		})
+	}
 	result := gin.H{
 		"status":        overallStatus,
 		"state":         snapshot.State,
@@ -192,8 +184,6 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 		AllowedOrigins: config.AppCfg.Security.AllowedOrigins,
 	}))
 
-	bootstrapTicketRepo := runtime.NewBootstrapTicketRepository(ctx.DB)
-
 	tokenPath := configuredLocalCredentialPath(config.AppCfg.Storage.DataDir)
 	localCredentialStore, err := security.NewLocalCredentialStore(tokenPath)
 	if err != nil {
@@ -205,7 +195,11 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 	})
 
 	r.GET("/readyz", func(c *gin.Context) {
-		writeRuntimeReadiness(c, services.RuntimeOrchestrator)
+		var recoveryErr error
+		if services != nil {
+			recoveryErr = services.KernelRecoveryError
+		}
+		writeRuntimeReadinessWithOptionalError(c, services.RuntimeOrchestrator, recoveryErr)
 	})
 
 	systemSvc := system.NewService(ctx, services.RuntimeProfile)
@@ -451,68 +445,6 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 				}
 				c.JSON(200, gin.H{"code": 200, "msg": "ok"})
 			})
-			localDesktop.POST("/devices/:deviceId/runtime-bootstrap-tickets", func(c *gin.Context) {
-				actor := security.GetActor(c)
-				if actor == nil || actor.SpaceID == "" {
-					c.JSON(401, gin.H{"code": 401, "msg": "unauthorized"})
-					return
-				}
-				deviceID := c.Param("deviceId")
-				if deviceID == "" {
-					c.JSON(400, gin.H{"code": 400, "msg": "deviceId is required"})
-					return
-				}
-				var request struct {
-					RuntimeID string `json:"runtimeId"`
-				}
-				if err := c.ShouldBindJSON(&request); err != nil || strings.TrimSpace(request.RuntimeID) == "" {
-					c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": util.OriginalErrorMessage(err, "runtimeId is required")})
-					return
-				}
-				runtimeID := strings.TrimSpace(request.RuntimeID)
-				if err := services.KernelContainer.DeviceRegistry.RequireTrustedDevice(c.Request.Context(), actor.SpaceID, runtimeidentity.ParseDeviceID(deviceID)); err != nil {
-					c.JSON(http.StatusNotFound, gin.H{"code": 404, "msg": err.Error()})
-					return
-				}
-				rawTicket, ticket, err := bootstrapTicketRepo.Create(c.Request.Context(), string(actor.SpaceID), deviceID, runtimeID, 10*time.Minute)
-				if err != nil {
-					log.Error("failed to create bootstrap ticket", "error", err)
-					c.JSON(500, gin.H{"code": 500, "msg": err.Error()})
-					return
-				}
-				c.JSON(200, gin.H{
-					"code": 200,
-					"msg":  "ok",
-					"data": gin.H{
-						"ticketId":   ticket.ID,
-						"ticket":     rawTicket,
-						"spaceId":    ticket.SpaceID,
-						"deviceId":   ticket.DeviceID,
-						"runtimeId":  ticket.RuntimeID,
-						"expiresAt":  ticket.ExpiresAt,
-						"ttlSeconds": 600,
-					},
-				})
-			})
-			localDesktop.DELETE("/devices/:deviceId/runtime-bootstrap-tickets", func(c *gin.Context) {
-				actor := security.GetActor(c)
-				if actor == nil || actor.SpaceID == "" {
-					c.JSON(401, gin.H{"code": 401, "msg": "unauthorized"})
-					return
-				}
-				deviceID := c.Param("deviceId")
-				if deviceID == "" {
-					c.JSON(400, gin.H{"code": 400, "msg": "deviceId is required"})
-					return
-				}
-				affected, err := bootstrapTicketRepo.RevokeDeviceTickets(c.Request.Context(), string(actor.SpaceID), deviceID)
-				if err != nil {
-					log.Error("failed to revoke device bootstrap tickets", "error", err)
-					c.JSON(500, gin.H{"code": 500, "msg": err.Error()})
-					return
-				}
-				c.JSON(200, gin.H{"code": 200, "msg": "ok", "data": gin.H{"revoked": affected}})
-			})
 		}
 	}
 
@@ -739,8 +671,6 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 		embedding_config.RegisterEmbeddingConfigRouter(apiGroup, ctx)
 		imagegen.RegisterImageGenRouter(apiGroup, services.ImageGen)
 		imageintelligence.RegisterRouter(apiGroup, services.ImageIntelligence)
-		doctor.RegisterRouter(apiGroup, ctx.DB, services.Extension)
-		readiness.RegisterRouter(apiGroup, services.Readiness)
 		if services.DeviceMesh != nil {
 			safety.RegisterSafetyRouter(apiGroup, ctx.DB, services.DeviceMesh.Coordination)
 		} else {
@@ -787,119 +717,8 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 			wasmHandler.Register(wasmMux)
 			apiGroup.Any("/wasm/*wasmPath", gin.WrapH(wasmMux))
 		}
-		registerCloudGameCenterGateway(apiGroup, services)
 		registerCloudWorkbenchBrowserGateway(apiGroup, services)
 		registerCloudImageGenerationGateway(apiGroup, services)
-		registerGameModeRoutes(apiGroup, services)
-		if services.KernelContainer != nil && services.KernelContainer.GameHost != nil {
-			log.Info("[GameCenter] GameHost detected, registering game-center routes")
-			kernelReader := management.NewKernelReaderWithContributions(services.KernelContainer.DefinitionRepository, services.KernelContainer.InstallationRepository, services.KernelContainer.ContributionRepository)
-			gameCenterSvc := management.NewProductionService(services.KernelContainer.GameHost, kernelReader)
-			management.RegisterGameCenterRouter(apiGroup, gameCenterSvc)
-			if services.KernelContainer.GameHost.ArtifactManager != nil {
-				management.RegisterGameCenterArtifactRouter(apiGroup, management.NewArtifactHandler(services.KernelContainer.GameHost.ArtifactManager))
-			}
-
-			if services.Extension != nil {
-				kernelMutation := management.NewKernelMutationFromFuncs(management.KernelMutationOptions{
-					EnableFn: func(ctx context.Context, extensionID string) error {
-						return services.Extension.Kernel.Enable(ctx, extensionID)
-					},
-					DisableFn: func(ctx context.Context, extensionID string) error {
-						return services.Extension.Kernel.Disable(ctx, extensionID)
-					},
-				})
-				var upgradeCoordinator management.PackageUpgradeCoordinator = nil
-				if services.KernelContainer.GameHost != nil && services.KernelContainer.GameHost.UpgradeCoordinator != nil {
-					upgradeCoordinator = &management.GameHostUpgradeCoordinatorAdapter{UC: services.KernelContainer.GameHost.UpgradeCoordinator}
-				}
-				packageSvc := management.NewProductionPackageMutationServiceFromKernelReader(kernelReader, management.NewGameHostPluginRegistryFromContainer(services.KernelContainer.GameHost), kernelMutation, upgradeCoordinator)
-				runtimeSvc := management.NewProductionRuntimeMutationService(services.KernelContainer.GameHost)
-				gameCenterMutationHandler := management.NewMutationHandler(packageSvc, runtimeSvc)
-				management.RegisterGameCenterMutationRouter(apiGroup, gameCenterMutationHandler)
-
-				if services.KernelContainer.GameHost != nil && services.KernelContainer.GameHost.TakeoverService != nil {
-					controlHandler := management.NewControlHandlerFromFuncs(management.ControlServiceOptions{
-						SupportsControlFn: func(ctx context.Context, runtimeID string) (bool, error) {
-							runtimeRef, err := services.KernelContainer.GameHost.RuntimeManager.GetRuntime(domain.RuntimeInstanceID(runtimeID))
-							if err != nil {
-								return false, err
-							}
-							plugin, err := services.KernelContainer.GameHost.PluginRegistry.Get(ctx, runtimeRef.PluginID)
-							if err != nil {
-								return false, err
-							}
-							for _, feature := range plugin.Capabilities {
-								if feature == domain.HostFeatureRealtimeControl {
-									return true, nil
-								}
-							}
-							return false, nil
-						},
-						TakeoverFn: func(ctx context.Context, runtimeID string) (management.TakeoverResult, error) {
-							_, err := services.KernelContainer.GameHost.TakeoverService.Takeover(ctx, control.TakeoverRequest{
-								RuntimeID: domain.RuntimeInstanceID(runtimeID),
-								Actor:     "game_center_user",
-							})
-							if err != nil {
-								return management.TakeoverResult{}, err
-							}
-							return management.TakeoverResult{Success: true}, nil
-						},
-						ReleaseFn: func(ctx context.Context, runtimeID string, targetMode string, expectedEpoch uint64) (management.ReleaseResult, error) {
-							_, err := services.KernelContainer.GameHost.TakeoverService.Release(ctx, control.ReleaseRequest{
-								RuntimeID:     domain.RuntimeInstanceID(runtimeID),
-								TargetMode:    domain.ControlMode(targetMode),
-								Actor:         "game_center_user",
-								ExpectedEpoch: expectedEpoch,
-								UseExpected:   expectedEpoch > 0,
-							})
-							if err != nil {
-								return management.ReleaseResult{}, err
-							}
-							return management.ReleaseResult{Success: true}, nil
-						},
-						EmergencyStopFn: func(ctx context.Context, runtimeID string) (control.EmergencyStopResult, error) {
-							return services.KernelContainer.GameHost.EmergencyStopService.Execute(ctx, domain.RuntimeInstanceID(runtimeID))
-						},
-						RearmFn: func(ctx context.Context, runtimeID string) error {
-							return services.KernelContainer.GameHost.EmergencyStopService.ClearEmergencyLatch(ctx, domain.RuntimeInstanceID(runtimeID), "game_center_user")
-						},
-					})
-					management.RegisterGameCenterControlRouter(apiGroup, controlHandler)
-				}
-
-				if services.KernelContainer.GameHost != nil && services.KernelContainer.GameHost.ControlPlane != nil {
-					rpcInvoker := management.NewControlPlaneRPCInvoker(
-						services.KernelContainer.GameHost.ControlPlane,
-						management.NewGameHostTopologyStore(services.KernelContainer.GameHost.RuntimeTopologyStore),
-						management.NewGameHostPluginRegistry(services.KernelContainer.GameHost.PluginRegistry),
-						services.KernelContainer.GameHost.RuntimeManager,
-					)
-					rpcHandler := management.NewRPCHandler(rpcInvoker)
-					management.RegisterRPCRouter(apiGroup, rpcHandler)
-					behaviorService := management.NewGameBehaviorService(
-						management.NewGameHostPluginRegistry(services.KernelContainer.GameHost.PluginRegistry),
-						management.NewGameHostRuntimeManagerAdapter(services.KernelContainer.GameHost.RuntimeManager),
-						rpcInvoker,
-						gameHostBehaviorAuthorizer(services),
-					)
-					management.RegisterGameBehaviorRouter(apiGroup, behaviorService)
-
-					debugHandler := management.NewDebugHandler(services.KernelContainer.GameHost, func(ctx context.Context, toolID string, input json.RawMessage, scope management.DebugToolScope) (any, bool) {
-						if services.KernelContainer.ToolFacade == nil {
-							return nil, false
-						}
-						result, ok := services.KernelContainer.ToolFacade.ExecuteTool(ctx, capability.CapabilityID(toolID), input, extensionkernel.InvocationScope{
-							SpaceID: scope.SpaceID, CharacterID: scope.CharacterID, ConversationID: scope.ConversationID, Channel: scope.Channel, SessionID: scope.SessionID,
-							RequestID: scope.RequestID, ToolCallID: scope.ToolCallID,
-						}, scope.ToolCallID, scope.RequestID)
-						return result, ok
-					})
-					management.RegisterDebugRouter(apiGroup, debugHandler)
-				}
-			}
-		}
 		temporal.RegisterRouter(apiGroup, services.Temporal)
 		if services.Sync != nil {
 			if services.KernelContainer == nil || services.KernelContainer.DeviceRegistry == nil {
@@ -1119,9 +938,6 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 					if services.DeviceMesh.PendingTasks != nil {
 						services.DeviceMesh.PendingTasks.CancelAll(sessionID, "device connection closed")
 					}
-					if err := markGameModeUnknownAfterDisconnect(context.Background(), services, sessionID); err != nil {
-						log.Warn("game mode presence update failed", "sessionId", sessionID, "generation", generation, "error", err)
-					}
 				}),
 			}); err != nil {
 				return nil, fmt.Errorf("register device mesh routes: %w", err)
@@ -1148,33 +964,6 @@ func setupRouter(ctx *app.AppContext, services *AppServices, bootstrap *runtimeB
 				services.NativeBridgeRelay.Handler().SetEventSink("ios", evtSink)
 			}
 		}
-	}
-
-	// Desktop-pet entity mutations and Runtime v1 are device-local authority.
-	// CloudCore exposes catalog/control-plane reads and mesh gateways only; the
-	// desktop routes these writes to the loopback Device Agent.
-	if services.RuntimePolicy.DesktopPet {
-		desktopPetWriteGroup := r.Group("/api")
-		desktopPetWriteGroup.Use(security.AuthenticationMiddleware(newAuthConfig(config.AppCfg.Security.Mode)))
-		desktopPetWriteGroup.Use(readiness.RejectWritesWhenSafeMode(services.SafeMode))
-		installation.RegisterRoutes(desktopPetWriteGroup, services.InstallationCoordinator, services.InstallationRepo, services.OwnershipGuard)
-		release.RegisterRoutes(desktopPetWriteGroup, services.NewReleaseService, services.OwnershipGuard)
-		registerImportStagingRoutes(desktopPetWriteGroup, services.PathRegistry, services.ImportStagingRepo, services.OwnershipGuard, services.PackageImporter)
-		behavior.RegisterRoutes(desktopPetWriteGroup, services.BehaviorService)
-
-		runtimev1.RegisterInternalRoutes(
-			r,
-			services.DesktopPetRuntimeV1,
-			services.SafeMode,
-			func(ctx context.Context, rawTicket string, runtimeID runtimeidentity.RuntimeID, deviceID runtimeidentity.DeviceID) (runtimeidentity.SpaceID, error) {
-				ticket, err := bootstrapTicketRepo.ConsumeWithValidation(ctx, rawTicket, string(runtimeID), string(deviceID))
-				if err != nil {
-					return "", err
-				}
-				return runtimeidentity.SpaceID(ticket.SpaceID), nil
-			},
-		)
-		runtimev1.RegisterUserRoutes(apiGroup, services.DesktopPetRuntimeV1)
 	}
 
 	return r, nil
@@ -1205,41 +994,6 @@ func requestCredentialRedaction() gin.HandlerFunc {
 			}
 		}
 		c.Next()
-	}
-}
-
-type packageImportAdapter struct {
-	imp *importer.PackageImporter
-}
-
-func (a *packageImportAdapter) ImportPackage(ctx context.Context, req map[string]string) (string, string, string, error) {
-	expectedRevision := int64(0)
-	if revStr := req["expectedStagingRevision"]; revStr != "" {
-		fmt.Sscanf(revStr, "%d", &expectedRevision)
-	}
-	result, err := a.imp.ImportPackage(ctx, &importer.ImportPackageRequest{
-		SpaceID:                 req["spaceId"],
-		ImportStagingID:         req["importStagingId"],
-		SourceFilePath:          req["sourceFilePath"],
-		IdempotencyKey:          req["idempotencyKey"],
-		ExpectedStagingRevision: expectedRevision,
-	})
-	if err != nil {
-		return "", "", "", err
-	}
-	return result.PetID, result.ReleaseID, result.OperationID, nil
-}
-
-func registerImportStagingRoutes(r *gin.RouterGroup, reg *desktoppetsecurity.PathRootRegistry, repo desktoppetsecurity.ImportStagingRepository, guard desktoppetsecurity.OwnershipGuard, packageImporter *importer.PackageImporter) {
-	inspector := importer.NewImportInspector(reg, repo)
-	handler := release.NewImportStagingHandler(reg, repo, guard, inspector, &packageImportAdapter{imp: packageImporter})
-	g := r.Group("/import-stagings")
-	{
-		g.POST("/upload", handler.Upload)
-		g.GET("/", handler.List)
-		g.GET("/:stagingId", handler.Inspect)
-		g.POST("/consume", handler.Consume)
-		g.POST("/:stagingId/reject", handler.Reject)
 	}
 }
 

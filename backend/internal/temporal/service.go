@@ -74,7 +74,7 @@ func defaultProfile(ownerID string, now time.Time) *Profile {
 	return &Profile{
 		ID: uuid.NewString(), OwnerType: OwnerSpace, OwnerID: ownerID, Locale: "zh-CN",
 		CalendarSystem: "gregorian", WeekStart: 1, Hemisphere: "unknown",
-		DaypartConfigJSON: "{}", QuietHoursJSON: `{"enabled":true,"start":"23:00","end":"07:00"}`,
+		DaypartConfigJSON: "{}", QuietHoursJSON: `{"enabled":false}`,
 		Enabled: true, HolidayAwareness: true, DaypartAwareness: true,
 		MemoryResonance: true, AllowSharedDateMention: true, Version: 1,
 		CreatedAtUTC: utc(now), UpdatedAtUTC: utc(now),

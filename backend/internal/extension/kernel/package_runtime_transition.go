@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/u-ai/backend/internal/extension/kernel/domain"
 	"github.com/u-ai/backend/internal/extension/kernel/runtime_supervisor"
@@ -23,16 +22,9 @@ func (r *Runtime) stopExtensionRuntimeInstances(ctx context.Context, extID domai
 	if err != nil {
 		return fmt.Errorf("kernel: list modules for runtime shutdown: %w", err)
 	}
-	gameHostOwned, err := r.gameHostOwnedRuntimeModules(ctx, extID)
-	if err != nil {
-		return fmt.Errorf("kernel: resolve game runtime ownership: %w", err)
-	}
 	extensionID := string(extID)
 	var failures []error
 	for _, mod := range modules {
-		if isGameHostOwnedRuntimeModule(gameHostOwned, mod.ID) {
-			continue
-		}
 		if mod.Runtime == nil || mod.Runtime.Type == "" || mod.Runtime.Type == domain.RuntimeTypeBuiltin {
 			continue
 		}
@@ -97,22 +89,6 @@ func (r *Runtime) quiesceExtensionForPackageSwap(ctx context.Context, extID doma
 func (r *Runtime) restoreExtensionAfterPackageSwap(ctx context.Context, extID domain.ExtensionID, wasEnabled bool) error {
 	if r.container == nil {
 		return nil
-	}
-	if r.container.DesktopPetPluginBoundary != nil && r.container.InstallationRepository != nil {
-		inst, err := r.container.InstallationRepository.GetInstallation(ctx, extID)
-		if err != nil {
-			return fmt.Errorf("kernel: read %s during petx refresh: %w", extID, err)
-		}
-		operationID := fmt.Sprintf("package-swap-%s-%d", extID, time.Now().UnixNano())
-		if err := r.container.DesktopPetPluginBoundary.HandleExtensionUpdated(
-			ctx,
-			extID,
-			"",
-			inst.InstalledVersion.String(),
-			operationID,
-		); err != nil {
-			return fmt.Errorf("kernel: refresh desktop pet contributions for %s: %w", extID, err)
-		}
 	}
 	if !wasEnabled {
 		return nil

@@ -16,8 +16,8 @@ import {
 } from "./core-manager";
 import { BusinessCoreClient } from "./business-core-client";
 import { DesktopHostManager, DesktopSnapshotSync } from "./desktop-host";
+import type { OverlayHostManager } from "./desktop-host/overlay-host";
 import { UIHostSSE } from "./ui-host-sse";
-import { DesktopPetManager } from "./pet/manager";
 import { getMeshCoordinator } from "./device-mesh/coordinator";
 
 const MAX_LOCAL_RECOVERY_ATTEMPTS = 5;
@@ -29,7 +29,6 @@ export interface DesktopDeploymentLifecycleDeps {
   runtimeManager: DesktopRuntimeManager;
   getMainWindow: () => BrowserWindow | null;
   setExtensionTrayItems: (items: MenuItemConstructorOptions[]) => Promise<void>;
-  desktopPetManager: DesktopPetManager;
 }
 
 export class DesktopDeploymentLifecycle {
@@ -37,7 +36,6 @@ export class DesktopDeploymentLifecycle {
   private readonly runtimeManager: DesktopRuntimeManager;
   private readonly getMainWindow: () => BrowserWindow | null;
   private readonly setExtensionTrayItems: (items: MenuItemConstructorOptions[]) => Promise<void>;
-  private readonly desktopPetManager: DesktopPetManager;
 
   private topology: DesktopBackendTopology;
   private businessCoreClient: BusinessCoreClient;
@@ -57,7 +55,6 @@ export class DesktopDeploymentLifecycle {
     this.runtimeManager = deps.runtimeManager;
     this.getMainWindow = deps.getMainWindow;
     this.setExtensionTrayItems = deps.setExtensionTrayItems;
-    this.desktopPetManager = deps.desktopPetManager;
     this.currentConfig = { ...initialConfig };
     this.topology = resolveBackendTopology(initialConfig, getCoreBaseURL());
     this.businessCoreClient = new BusinessCoreClient(
@@ -154,7 +151,6 @@ export class DesktopDeploymentLifecycle {
   }
 
   private async reconcileLocalMode(): Promise<void> {
-    await this.stopLocalPetIntegrations();
     if (this.shuttingDown) return;
     this.stopBusinessIntegrations();
     getMeshCoordinator(this.getMainWindow).stop();
@@ -174,12 +170,9 @@ export class DesktopDeploymentLifecycle {
     await this.probeBusinessCore(this.topology.businessCore);
 
     await this.rebuildBusinessIntegrations(this.topology);
-
-    await this.startLocalPetIntegrations();
   }
 
   private async reconcileCloudMode(): Promise<void> {
-    await this.stopLocalPetIntegrations();
     if (this.shuttingDown) return;
     this.stopBusinessIntegrations();
 
@@ -187,7 +180,6 @@ export class DesktopDeploymentLifecycle {
       ensureCoreProfile("device-agent"),
       this.probeBusinessCore(this.topology.businessCore),
     ]);
-    const localRuntimeAvailable = coreResult.status === "fulfilled";
 
     if (coreResult.status === "rejected") {
       console.error("[DeploymentLifecycle] device-agent启动失败:", coreResult.reason);
@@ -206,13 +198,6 @@ export class DesktopDeploymentLifecycle {
 
     const coordinator = getMeshCoordinator(this.getMainWindow);
     coordinator.start();
-
-    // Cloud mode still owns a local desktop-pet body. Packages, renderer and
-    // Runtime v1 remain on the device. Never construct the pet manager on top
-    // of a failed device-agent profile.
-    if (localRuntimeAvailable) {
-      await this.startLocalPetIntegrations();
-    }
   }
 
   private async probeLocalRuntime(): Promise<void> {
@@ -306,6 +291,7 @@ export class DesktopDeploymentLifecycle {
     this.uiHostSSE = new UIHostSSE({
       businessCore: this.businessCoreClient,
       mainWindow: this.getMainWindow,
+      overlayHost: () => this.desktopHostManager?.getOverlayHost() ?? null,
       onExtensionChange: () => {
         void this.desktopSnapshotSync?.syncNow();
       },
@@ -335,27 +321,8 @@ export class DesktopDeploymentLifecycle {
     }
   }
 
-  private async startLocalPetIntegrations(): Promise<void> {
-    if (this.shuttingDown) {
-      return;
-    }
-
-    const mainWindow = this.getMainWindow();
-    if (!mainWindow) return;
-
-    try {
-      await this.desktopPetManager.initialize({ restoreActiveInstallation: true });
-    } catch (err) {
-      console.warn("[DeploymentLifecycle] DesktopPetManager 初始化失败:", err);
-    }
-  }
-
-  private async stopLocalPetIntegrations(): Promise<void> {
-    try {
-      await this.desktopPetManager.shutdown();
-    } catch (err) {
-      console.warn("[DeploymentLifecycle] DesktopPetManager shutdown 失败:", err);
-    }
+  getOverlayHost(): OverlayHostManager | null {
+    return this.desktopHostManager?.getOverlayHost() ?? null;
   }
 
   getTopology(): DesktopBackendTopology {
@@ -376,7 +343,6 @@ export class DesktopDeploymentLifecycle {
         await this.reconcileChain;
 
         this.stopBusinessIntegrations();
-        await this.stopLocalPetIntegrations();
         getMeshCoordinator(this.getMainWindow).stop();
         await stopCore(strict);
       })();

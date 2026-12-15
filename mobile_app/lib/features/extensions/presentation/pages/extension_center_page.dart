@@ -126,7 +126,7 @@ class ExtensionCenterPage extends ConsumerWidget {
               _CenterEntry(
                 label: '工作流',
                 icon: Icons.account_tree_outlined,
-                onTap: () => context.push(AppRoutes.workshopWorkflows),
+                onTap: () => context.push(AppRoutes.extensionsWorkflows),
                 showDivider: true,
               ),
               _CenterEntry(

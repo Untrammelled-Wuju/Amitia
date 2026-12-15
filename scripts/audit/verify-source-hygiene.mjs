@@ -99,8 +99,6 @@ const PROTECTED_PATHS = [
   "backend/internal/desktoppet/release/storage",
   "backend/internal/extension/kernel/storage",
   "backend/internal/extension/kernel/package_security/snapshots",
-  "backend/internal/gamehost/storage",
-  "backend/internal/gamehost/snapshots",
   "backend/qdrant",
   "backend/surrealdb",
 ];

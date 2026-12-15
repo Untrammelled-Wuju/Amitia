@@ -10,10 +10,10 @@ describe("character core module", () => {
       "/characters/teams",
       "/character",
       "/character/:id",
-      "/character/:id/:tab(life-rules|voice)",
-      "/world-book",
+      "/character/:id/:tab(basic|voice)",
     ]));
     expect(shadowsProtectedRoute("/characters")).toBe(true);
     expect(shadowsProtectedRoute("/character/example/voice")).toBe(true);
+    expect(shadowsProtectedRoute("/world-book")).toBe(false);
   });
 });

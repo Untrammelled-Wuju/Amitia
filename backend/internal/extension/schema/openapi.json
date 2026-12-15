@@ -1995,6 +1995,152 @@
         "summary": "List installed extension packages"
       }
     },
+    "/extensions/packages/{extensionId}/device-state": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extensionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device-scoped plugin state list"
+          }
+        },
+        "summary": "List device-scoped plugin state"
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extensionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated device-scoped plugin state"
+          }
+        },
+        "summary": "Set device-scoped plugin state"
+      }
+    },
+    "/extensions/packages/{extensionId}/lease": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extensionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Extension device lease status"
+          }
+        },
+        "summary": "Get or list extension device leases"
+      }
+    },
+    "/extensions/packages/{extensionId}/lease/acquire": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extensionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Acquired or renewed extension device lease"
+          }
+        },
+        "summary": "Acquire exclusive extension device lease"
+      }
+    },
+    "/extensions/packages/{extensionId}/lease/release": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extensionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Released extension device lease"
+          }
+        },
+        "summary": "Release extension device lease"
+      }
+    },
+    "/extensions/packages/{extensionId}/devices": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extensionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mesh devices available to the extension"
+          }
+        },
+        "summary": "List mesh devices"
+      }
+    },
+    "/extensions/packages/{extensionId}/devices/{deviceId}/invoke": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extensionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deviceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Remote plugin invocation output"
+          }
+        },
+        "summary": "Invoke a plugin tool on a target mesh device"
+      }
+    },
     "/extensions/packages/artifacts": {
       "post": {
         "requestBody": {

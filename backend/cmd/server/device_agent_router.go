@@ -7,12 +7,6 @@ import (
 	"github.com/u-ai/backend/config"
 	"github.com/u-ai/backend/internal/character"
 	_ "github.com/u-ai/backend/internal/chat/localmodel/mnn"
-	"github.com/u-ai/backend/internal/desktoppet/behavior"
-	"github.com/u-ai/backend/internal/desktoppet/installation"
-	"github.com/u-ai/backend/internal/desktoppet/readiness"
-	"github.com/u-ai/backend/internal/desktoppet/release"
-	desktoppetruntime "github.com/u-ai/backend/internal/desktoppet/runtime"
-	runtimev1 "github.com/u-ai/backend/internal/desktoppet/runtime/protocol/v1"
 	agent "github.com/u-ai/backend/internal/devicemesh/agent"
 	"github.com/u-ai/backend/internal/extension"
 	"github.com/u-ai/backend/internal/extension/kernel/host_registry"
@@ -30,7 +24,6 @@ import (
 	"github.com/u-ai/backend/internal/workspace"
 	"github.com/u-ai/backend/pkg/app"
 	"github.com/u-ai/backend/pkg/sse"
-	"github.com/u-ai/backend/pkg/util"
 	"net/http"
 	"strings"
 	"time"
@@ -65,12 +58,6 @@ func setupDeviceAgentRouter(ctx *app.AppContext, services *AppServices) (*gin.En
 			c.JSON(503, gin.H{"code": 503, "msg": "not_ready", "data": gin.H{"status": "not_ready", "reason": "task worker not set"}})
 			return
 		}
-		if config.AppCfg.DesktopPetRuntime.Enabled {
-			if err := deviceAgentDesktopPetReady(services); err != nil {
-				c.JSON(503, gin.H{"code": 503, "msg": err.Error(), "data": gin.H{"status": "not_ready", "reason": err.Error()}})
-				return
-			}
-		}
 		c.JSON(200, gin.H{
 			"code": 200,
 			"msg":  "ready",
@@ -93,18 +80,14 @@ func setupDeviceAgentRouter(ctx *app.AppContext, services *AppServices) (*gin.En
 		setupNativeBridgeRelayRoutes(services.NativeBridgeRelay, localNativeBridge)
 		setupNativeBridgeBackendActionRoutes(services, localNativeBridge)
 	}
-	if err := registerDeviceAgentDesktopPetRoutes(r, ctx, services, localStore); err != nil {
+	if err := registerDeviceAgentRoutes(r, ctx, services, localStore); err != nil {
 		return nil, err
 	}
 
 	return r, nil
 }
 
-// registerDeviceAgentDesktopPetRoutes exposes only the local desktop-pet body
-// and the credentials required by that body. It deliberately does not enable
-// FullHTTPAPI: cloud business/chat/memory traffic stays on CloudCore while pet
-// packages, installation state, renderer commands and Runtime v1 stay local.
-func registerDeviceAgentDesktopPetRoutes(
+func registerDeviceAgentRoutes(
 	r *gin.Engine,
 	ctx *app.AppContext,
 	services *AppServices,
@@ -178,11 +161,6 @@ func registerDeviceAgentDesktopPetRoutes(
 		services.Artifact.Handler.RegisterPublicMedia(r)
 	}
 
-	bootstrapTicketRepo := desktoppetruntime.NewBootstrapTicketRepository(ctx.DB)
-
-	// Runtime v1 bootstrap requires a device ownership record. Electron uses a
-	// short-lived Desktop Session; the trusted Android/iOS embedded host uses the
-	// root loopback local token. Both credentials are device-local authorities.
 	localDesktop := r.Group("/api/local")
 	localDesktop.Use(security.AuthenticationMiddleware(authConfig))
 	localDesktop.Use(security.RequireAuthMethod(
@@ -258,57 +236,7 @@ func registerDeviceAgentDesktopPetRoutes(
 		}
 		c.JSON(http.StatusOK, gin.H{"code": 200, "msg": "ok"})
 	})
-	localDesktop.POST("/devices/:deviceId/runtime-bootstrap-tickets", func(c *gin.Context) {
-		actor := security.GetActor(c)
-		if actor == nil || actor.SpaceID == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "unauthorized"})
-			return
-		}
-		deviceID := strings.TrimSpace(c.Param("deviceId"))
-		if deviceID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "deviceId is required"})
-			return
-		}
-		var request struct {
-			RuntimeID string `json:"runtimeId"`
-		}
-		if err := c.ShouldBindJSON(&request); err != nil || strings.TrimSpace(request.RuntimeID) == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": util.OriginalErrorMessage(err, "runtimeId is required")})
-			return
-		}
-		if err := services.KernelContainer.DeviceRegistry.RequireTrustedDevice(c.Request.Context(), actor.SpaceID, runtimeidentity.ParseDeviceID(deviceID)); err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"code": 404, "msg": err.Error()})
-			return
-		}
-		rawTicket, ticket, err := bootstrapTicketRepo.Create(
-			c.Request.Context(),
-			string(actor.SpaceID),
-			deviceID,
-			strings.TrimSpace(request.RuntimeID),
-			10*time.Minute,
-		)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": err.Error()})
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"code": 200,
-			"msg":  "ok",
-			"data": gin.H{
-				"ticketId":   ticket.ID,
-				"ticket":     rawTicket,
-				"spaceId":    ticket.SpaceID,
-				"deviceId":   ticket.DeviceID,
-				"runtimeId":  ticket.RuntimeID,
-				"expiresAt":  ticket.ExpiresAt,
-				"ttlSeconds": 600,
-			},
-		})
-	})
 
-	// CoreManager uses this local-admin endpoint for orderly process shutdown in
-	// both local and device-agent profiles. Keeping it here avoids force-killing
-	// the device-agent while desktop-pet journals/runtime state are being flushed.
 	localAdmin := r.Group("/api/local/admin")
 	localAdmin.Use(security.LocalAdminAuthenticationMiddleware(security.AuthConfig{
 		Mode:                     config.AppCfg.Security.Mode,
@@ -338,8 +266,7 @@ func registerDeviceAgentDesktopPetRoutes(
 		}()
 	})
 
-	// The device-agent HTTP surface is intentionally limited to the desktop-pet
-	// namespace. Renderer traffic uses a short-lived Desktop Session; trusted
+	// Device-agent renderer traffic uses a short-lived Desktop Session; trusted
 	// native mobile hosts may use the root local token returned by the runtime bridge.
 	// Game packages are device execution artifacts. In cloud mode the desktop
 	// uploads them directly to the loopback Device Agent using its Desktop
@@ -380,7 +307,6 @@ func registerDeviceAgentDesktopPetRoutes(
 		security.AuthMethodDesktopSession,
 		security.AuthMethodLocalToken,
 	))
-	deviceExtensions.Use(readiness.RejectWritesWhenSafeMode(services.SafeMode))
 	extension.RegisterDeviceExecutionPackageRoutes(deviceExtensions, services.Extension)
 	extension.RegisterDeviceAgentSkillRoutes(deviceExtensions, services.Extension)
 	deviceUIParent := r.Group("/api")
@@ -397,39 +323,7 @@ func registerDeviceAgentDesktopPetRoutes(
 		security.AuthMethodDesktopSession,
 		security.AuthMethodLocalToken,
 	))
-	localWorkflows.Use(readiness.RejectWritesWhenSafeMode(services.SafeMode))
 	extension.RegisterDeviceExecutionWorkflowRoutes(localWorkflows, services.Extension)
-
-	petAPI := r.Group("/api")
-	petAPI.Use(security.AuthenticationMiddleware(authConfig))
-	petAPI.Use(security.RequireAuthMethod(
-		security.AuthMethodDesktopSession,
-		security.AuthMethodLocalToken,
-	))
-	petAPI.Use(readiness.RejectWritesWhenSafeMode(services.SafeMode))
-	{
-		extension.NewPetPluginAPI(services.Extension).RegisterRoutes(petAPI.Group("/extensions"))
-		installation.RegisterRoutes(petAPI, services.InstallationCoordinator, services.InstallationRepo, services.OwnershipGuard)
-		release.RegisterRoutes(petAPI, services.NewReleaseService, services.OwnershipGuard)
-		registerImportStagingRoutes(petAPI, services.PathRegistry, services.ImportStagingRepo, services.OwnershipGuard, services.PackageImporter)
-		behavior.RegisterRoutes(petAPI, services.BehaviorService)
-		runtimev1.RegisterUserRoutes(petAPI, services.DesktopPetRuntimeV1)
-	}
-
-	// Runtime v1 WebSocket is local and ticket-authenticated. It is not exposed
-	// on the cloud core and does not accept cloud bearer credentials.
-	runtimev1.RegisterInternalRoutes(
-		r,
-		services.DesktopPetRuntimeV1,
-		services.SafeMode,
-		func(ctx context.Context, rawTicket string, runtimeID runtimeidentity.RuntimeID, deviceID runtimeidentity.DeviceID) (runtimeidentity.SpaceID, error) {
-			ticket, err := bootstrapTicketRepo.ConsumeWithValidation(ctx, rawTicket, string(runtimeID), string(deviceID))
-			if err != nil {
-				return "", err
-			}
-			return runtimeidentity.SpaceID(ticket.SpaceID), nil
-		},
-	)
 
 	return nil
 }
@@ -439,37 +333,6 @@ func deviceAgentLocalMeshMiddlewares(
 	localControl gin.HandlerFunc,
 ) []gin.HandlerFunc {
 	return []gin.HandlerFunc{authenticate, localControl}
-}
-
-func deviceAgentDesktopPetReady(services *AppServices) error {
-	if services == nil {
-		return fmt.Errorf("desktop pet services not initialized")
-	}
-	if services.InstallationProjectionBridge == nil || !services.InstallationProjectionBridge.IsRunning() {
-		return fmt.Errorf("desktop pet installation projection bridge not running")
-	}
-	if services.InstallationDesiredOutbox == nil || !services.InstallationDesiredOutbox.IsRunning() {
-		return fmt.Errorf("desktop pet installation desired outbox worker not running")
-	}
-	if services.InstallationRecoveryWorker == nil || !services.InstallationRecoveryWorker.IsRunning() {
-		return fmt.Errorf("desktop pet installation recovery worker not running")
-	}
-	if services.ReleaseRecoveryWorker == nil || !services.ReleaseRecoveryWorker.IsRunning() {
-		return fmt.Errorf("desktop pet release recovery worker not running")
-	}
-	if services.ReleaseEventOutboxDispatcher == nil || !services.ReleaseEventOutboxDispatcher.IsRunning() {
-		return fmt.Errorf("desktop pet release event outbox dispatcher not running")
-	}
-	if services.BehaviorService == nil || !services.BehaviorService.IsRunning() {
-		return fmt.Errorf("desktop pet behavior service not running")
-	}
-	if services.DesktopPetRuntimeV1 == nil || !services.DesktopPetRuntimeV1.IsStarted() {
-		return fmt.Errorf("desktop pet runtime v1 not running")
-	}
-	if services.RuntimeDomainEventConsumer == nil || !services.RuntimeDomainEventConsumer.IsRunning() {
-		return fmt.Errorf("desktop pet runtime domain event consumer not running")
-	}
-	return nil
 }
 
 func setLocalMeshHandler(h *agent.LocalHandler) {

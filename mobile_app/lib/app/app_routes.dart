@@ -15,7 +15,6 @@ abstract final class AppRoutes {
   static const memory = '/memory';
   static const memoryTimeline = '/memory/timeline';
   static const memoryGraph = '/memory/graph';
-  static const memoryWorldBook = '/memory/world-book';
   static const knowledge = '/memory/knowledge';
   static const memoryEpisodic = '/memory/episodic';
   static const memoryProfiles = '/memory/profiles';
@@ -29,11 +28,7 @@ abstract final class AppRoutes {
   static const extensionsMcp = '/extensions/mcp';
   static const extensionsMcpNew = '/extensions/mcp/new';
   static const extensionsAgentSkills = '/extensions/agent-skills';
-  static const workshop = '/workshop';
-  static const workshopCharacterCards = '/workshop/character-cards';
-  static const workshopWorkflows = '/workshop/workflows';
-  static const workshopPet = '/workshop/pet';
-  static const workshopPetInstallations = '/workshop/pet/installations';
+  static const extensionsWorkflows = '/extensions/workflows';
   static const settings = '/settings';
   static const settingsOverview = '/settings/overview';
   static const settingsData = '/settings/data';
@@ -84,9 +79,6 @@ abstract final class AppRoutes {
   static const privacy = '/privacy';
   static const developer = '/developer';
   static const developerKernel = '/developer/kernel';
-  static const gameCenter = '/game-center';
-  static const gamePlugin = '/game-center/plugin';
-  static const desktopPet = '/desktop-pet';
 
   static String character(String id) => '/characters/$id';
   static String characterLifeRules(String id) => '/characters/$id/life-rules';
@@ -109,7 +101,7 @@ abstract final class AppRoutes {
       if (deviceId.isNotEmpty) 'deviceId': deviceId,
     };
     return Uri(
-      path: '/workshop/workflows/$id',
+      path: '/extensions/workflows/$id',
       queryParameters: query,
     ).toString();
   }

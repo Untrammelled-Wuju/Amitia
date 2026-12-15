@@ -21,7 +21,6 @@ void main() {
           AppRoutes.memory,
           AppRoutes.memoryTimeline,
           AppRoutes.memoryGraph,
-          AppRoutes.memoryWorldBook,
           AppRoutes.memoryEpisodic,
           AppRoutes.memoryProfiles,
           AppRoutes.reminders,
@@ -34,10 +33,7 @@ void main() {
           AppRoutes.extensionsMcp,
           AppRoutes.extensionsMcpNew,
           AppRoutes.extensionsAgentSkills,
-          AppRoutes.workshop,
-          AppRoutes.workshopCharacterCards,
-          AppRoutes.workshopPet,
-          AppRoutes.workshopPetInstallations,
+          AppRoutes.extensionsWorkflows,
           AppRoutes.settings,
           AppRoutes.settingsOverview,
           AppRoutes.settingsData,
@@ -63,8 +59,6 @@ void main() {
           AppRoutes.privacy,
           AppRoutes.developer,
           AppRoutes.developerKernel,
-          AppRoutes.gameCenter,
-          AppRoutes.desktopPet,
         ];
 
         for (final route in routes) {
@@ -113,7 +107,6 @@ void main() {
         AppRoutes.memory,
         AppRoutes.memoryTimeline,
         AppRoutes.memoryGraph,
-        AppRoutes.memoryWorldBook,
         AppRoutes.memoryEpisodic,
         AppRoutes.memoryProfiles,
         AppRoutes.reminders,
@@ -126,10 +119,7 @@ void main() {
         AppRoutes.extensionsMcp,
         AppRoutes.extensionsMcpNew,
         AppRoutes.extensionsAgentSkills,
-        AppRoutes.workshop,
-        AppRoutes.workshopCharacterCards,
-        AppRoutes.workshopPet,
-        AppRoutes.workshopPetInstallations,
+        AppRoutes.extensionsWorkflows,
         AppRoutes.settings,
         AppRoutes.settingsOverview,
         AppRoutes.settingsData,
@@ -155,8 +145,6 @@ void main() {
         AppRoutes.privacy,
         AppRoutes.developer,
         AppRoutes.developerKernel,
-        AppRoutes.gameCenter,
-        AppRoutes.desktopPet,
       ];
 
       final uniqueRoutes = routes.toSet();

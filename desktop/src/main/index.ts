@@ -36,8 +36,6 @@ import {
 import { ipcMain } from "electron";
 import { IPC_CHANNELS } from "../shared/ipc";
 import { applyBrandTheme } from "./branding";
-import { DesktopPetManager } from "./pet/manager";
-import { registerPetIpcHandlers } from "./pet-ipc";
 import { ClipboardBridge } from "./clipboard-bridge";
 import { DesktopDeploymentLifecycle } from "./deployment-lifecycle";
 import { registerRealtimeMediaHandlers } from "./realtime-media";
@@ -283,11 +281,6 @@ async function enterMainApp(): Promise<void> {
   const runtimeManager = new DesktopRuntimeManager(currentConfig);
   await runtimeManager.initialize();
 
-  const desktopPetManager = new DesktopPetManager({
-    getChatStateWindow: () => mainWindow,
-  });
-  registerPetIpcHandlers(desktopPetManager);
-
   console.log("[AmitiaDesktop] 启动阶段: 初始化数据与运行时");
   const ensureResult = ensureDataAndConfig();
   if (!ensureResult.ok) {
@@ -331,7 +324,6 @@ async function enterMainApp(): Promise<void> {
       runtimeManager,
       getMainWindow: () => mainWindow,
       setExtensionTrayItems: trayResult.setExtensionItems,
-      desktopPetManager,
     },
     currentConfig,
   );
@@ -392,7 +384,7 @@ async function enterMainApp(): Promise<void> {
       console.error("[AmitiaDesktop] reconcile失败:", err);
       notifyStatus(runtimeManager, "failed", String(err));
     }
-  }, () => mainWindow);
+  }, () => mainWindow, () => deploymentLifecycle?.getOverlayHost() ?? null);
 
   const autoLaunch = await configStore.getAutoLaunch();
   app.setLoginItemSettings({ openAtLogin: autoLaunch });

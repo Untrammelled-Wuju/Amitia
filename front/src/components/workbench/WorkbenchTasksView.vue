@@ -7,7 +7,7 @@
     <p class="note">持久化任务检查点与经过身份校验的 Runtime 快照。子任务成功不代表构建、审批和合并已通过。</p>
     <p class="note">协调状态是只读投影。预算核对来自已有的持久模型/工具账本，记录的是保守预留和可信核销，不等于供应商最终账单。</p>
     <p class="note">这是协调状态的只读投影；正式 TaskRun 的暂停、恢复、取消与重试在 <router-link to="/kernel/tasks">任务中心</router-link> 完成，需以服务端确认结果为准。</p>
-    <p class="note">角色配置请到 <router-link v-if="roleIsAuthorized" :to="{ path: `/character/${encodeURIComponent(props.characterId || '')}/life-rules` }">当前角色管理</router-link><router-link v-else to="/character">角色管理</router-link>；长期目标到 <router-link v-if="roleIsAuthorized" :to="{ path: '/continuity', query: { characterId: props.characterId } }">当前角色的 Continuity</router-link><router-link v-else to="/continuity">Continuity</router-link>。以上操作仍由原 Owner 服务鉴权，不新建 Agent 配置或目标。</p>
+    <p class="note">角色配置请到 <router-link v-if="roleIsAuthorized" :to="{ path: `/character/${encodeURIComponent(props.characterId || '')}/basic` }">当前角色管理</router-link><router-link v-else to="/character">角色管理</router-link>；长期目标到 <router-link v-if="roleIsAuthorized" :to="{ path: '/continuity', query: { characterId: props.characterId } }">当前角色的 Continuity</router-link><router-link v-else to="/continuity">Continuity</router-link>。以上操作仍由原 Owner 服务鉴权，不新建 Agent 配置或目标。</p>
     <div class="summary" role="group" aria-label="任务状态汇总">
       <span>总数 <b>{{ summary.total }}</b></span>
       <span>进行中/待核实 <b>{{ summary.active }}</b></span>

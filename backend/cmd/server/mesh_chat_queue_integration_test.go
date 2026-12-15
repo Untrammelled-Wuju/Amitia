@@ -31,7 +31,7 @@ func TestQueuedGroupMessageUsesGroupExecution(t *testing.T) {
 	if err := center.services.DB.Where("id=?", "one").First(&firstRole).Error; err != nil {
 		t.Fatal(err)
 	}
-	second := &character.Character{ID: "two", SpaceID: firstRole.SpaceID, Name: "第二角色", Status: "enabled", Revision: 1, PersonalityConfig: "{}", ChatStyleConfig: "{}", SceneRules: "{}", CardDataJSON: "{}"}
+	second := &character.Character{ID: "two", SpaceID: firstRole.SpaceID, Name: "第二角色", Status: "enabled", Revision: 1, PersonalityConfig: "{}", ChatStyleConfig: "{}", SceneRules: "{}"}
 	var storedSecond character.Character
 	if err := center.services.DB.Where("id=?", "two").First(&storedSecond).Error; err == gorm.ErrRecordNotFound {
 		if err := center.services.DB.Create(second).Error; err != nil {

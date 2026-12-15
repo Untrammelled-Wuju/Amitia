@@ -1,0 +1,459 @@
+{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "com.amitia/character-card-workshop",
+    "name": {
+      "default": "角色卡工坊"
+    },
+    "description": {
+      "default": "独立的角色卡工坊扩展，支持 AI 对话共创、角色卡模板、沙盒试聊及 Tavern V2/V3 JSON、PNG、CHARX 导入与导出，并将核心角色设定同步到宿主。"
+    },
+    "version": "1.0.0",
+    "license": "AGPL-3.0-only",
+    "homepage": "https://amitia.untrammelled.top",
+    "categories": [
+      "companion",
+      "creation"
+    ],
+    "keywords": [
+      "角色卡",
+      "工坊",
+      "Tavern",
+      "CHARX",
+      "PNG"
+    ],
+    "publisher": {
+      "id": "com.amitia",
+      "displayName": "Amitia",
+      "trustLevel": "official"
+    }
+  },
+  "compatibility": {
+    "minHostVersion": "0.1.0",
+    "platforms": [
+      "windows",
+      "linux",
+      "macos",
+      "android",
+      "ios"
+    ]
+  },
+  "modules": [
+    {
+      "id": "character-card-workshop-runtime",
+      "name": {
+        "default": "角色卡工坊运行时"
+      },
+      "description": {
+        "default": "提供角色卡编辑、AI 共创、模板创建、沙盒对话以及 JSON/PNG/CHARX 解析与打包导出能力。"
+      },
+      "runtime": {
+        "adapter": "javascript",
+        "entry": "dist/index.js",
+        "timeout": "120s",
+        "memoryBytes": 134217728,
+        "capabilities": {
+          "network": false,
+          "filesystem": false
+        },
+        "hostAccess": {
+          "filesystem": {
+            "mode": "none"
+          },
+          "network": {
+            "mode": "none"
+          },
+          "process": {
+            "mode": "none"
+          }
+        }
+      },
+      "contributions": [
+        {
+          "id": "character-card-workshop-command",
+          "kind": "tool",
+          "adapter": "tool",
+          "contractVersion": 1,
+          "name": {
+            "default": "角色卡工坊命令"
+          },
+          "description": {
+            "default": "加载、编辑、同步、AI 生成、沙盒测试及导入导出角色卡"
+          },
+          "spec": {
+            "toolId": "com.amitia/character-card-workshop/command",
+            "modelName": "character_card_workshop_command",
+            "handlerName": "command",
+            "inputSchema": {
+              "type": "object",
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "load",
+                    "selectCharacter",
+                    "newBlank",
+                    "saveCharacter",
+                    "setActive",
+                    "deleteCharacter",
+                    "applyTemplate",
+                    "saveTemplate",
+                    "aiGenerate",
+                    "clearAiChat",
+                    "sandboxSend",
+                    "clearSandboxChat",
+                    "parseImportFiles",
+                    "parseImportJson",
+                    "confirmImport",
+                    "clearImportPreview",
+                    "exportCard"
+                  ]
+                },
+                "characterId": {
+                  "type": "string"
+                },
+                "templateId": {
+                  "type": "string"
+                },
+                "format": {
+                  "type": "string"
+                },
+                "prompt": {
+                  "type": "string"
+                },
+                "sandboxMessage": {
+                  "type": "string"
+                },
+                "importJsonText": {
+                  "type": "string"
+                },
+                "editor": {
+                  "type": "object"
+                },
+                "files": {
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "requiredPermissions": [
+            "storage.state.read",
+            "storage.state.write",
+            "character.read",
+            "character.write",
+            "provider.invoke"
+          ]
+        }
+      ],
+      "placement": "device"
+    },
+    {
+      "id": "character-card-workshop-ui",
+      "name": {
+        "default": "角色卡工坊界面"
+      },
+      "description": {
+        "default": "为桌面端、Web 端与移动端提供角色卡工坊页面与扩展中心入口。"
+      },
+      "type": "ui",
+      "contributions": [
+        {
+          "id": "character-card-workshop-desktop-page",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "角色卡工坊"
+          },
+          "description": {
+            "default": "创建、编辑、AI 生成、试聊并导入导出角色卡。"
+          },
+          "spec": {
+            "contribution_id": "character-card-workshop-desktop-page",
+            "extension_id": "com.amitia/character-card-workshop",
+            "module_id": "character-card-workshop-ui",
+            "kind": "schema_page",
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "角色卡工坊"
+              },
+              "description": {
+                "default": "AI 对话生成、模板创建、V2/V3 角色卡编辑与导入导出"
+              },
+              "icon": "character"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/character-card-workshop-ui/desktop/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 220
+            },
+            "visibility": {
+              "platforms": [
+                "windows",
+                "linux",
+                "macos"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/character-card-workshop",
+              "cell_id": "character-card-workshop-desktop-page"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "执行角色卡工坊操作"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/character-card-workshop/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "character-card-workshop-desktop-page-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "character-card-workshop-mobile-page",
+          "kind": "ui_page",
+          "adapter": "ui",
+          "contractVersion": 1,
+          "name": {
+            "default": "角色卡工坊"
+          },
+          "description": {
+            "default": "创建、编辑、AI 生成、试聊并导入导出角色卡。"
+          },
+          "spec": {
+            "contribution_id": "character-card-workshop-mobile-page",
+            "extension_id": "com.amitia/character-card-workshop",
+            "module_id": "character-card-workshop-ui",
+            "kind": "schema_page",
+            "contract_version": 1,
+            "display": {
+              "title": {
+                "default": "角色卡工坊"
+              },
+              "description": {
+                "default": "AI 对话生成、模板创建、V2/V3 角色卡编辑与导入导出"
+              },
+              "icon": "character"
+            },
+            "entry": {
+              "type": "schema_renderer",
+              "schema_path": "modules/character-card-workshop-ui/mobile/schema.json",
+              "content_hash": "pending"
+            },
+            "sandbox": {
+              "type": "schema_renderer"
+            },
+            "ordering": {
+              "priority": 220
+            },
+            "visibility": {
+              "platforms": [
+                "android",
+                "ios"
+              ]
+            },
+            "dispatch": {
+              "entry_key": "com.amitia/character-card-workshop",
+              "cell_id": "character-card-workshop-mobile-page"
+            },
+            "actions": [
+              {
+                "action_id": "command",
+                "title": {
+                  "default": "执行角色卡工坊操作"
+                },
+                "target": {
+                  "type": "tool",
+                  "tool_id": "com.amitia/character-card-workshop/command"
+                },
+                "risk_level": "medium"
+              }
+            ],
+            "integrity": {
+              "definition_hash": "character-card-workshop-mobile-page-v1"
+            }
+          },
+          "requiredPermissions": [
+            "tool.invoke"
+          ]
+        },
+        {
+          "id": "character-card-workshop-routes",
+          "kind": "ui_provider",
+          "adapter": "ui_provider",
+          "contractVersion": 1,
+          "name": {
+            "default": "角色卡工坊入口与路由"
+          },
+          "spec": {
+            "providerId": "character-card-workshop-routes",
+            "capability": "route.registry",
+            "mode": "replace",
+            "priority": 220,
+            "trustLevel": "official",
+            "entries": {
+              "web": {
+                "type": "declarative"
+              },
+              "electron_windows": {
+                "type": "declarative"
+              },
+              "electron_macos": {
+                "type": "declarative"
+              },
+              "electron_linux": {
+                "type": "declarative"
+              },
+              "mobile": {
+                "type": "declarative"
+              }
+            },
+            "metadata": {
+              "routes": [
+                {
+                  "id": "character-card-workshop",
+                  "path": "/character-cards",
+                  "providerId": "character-card-workshop-page-provider",
+                  "capability": "page.provider",
+                  "title": "角色卡工坊",
+                  "priority": 220
+                }
+              ],
+              "sectionEntries": [
+                {
+                  "id": "character-card-workshop",
+                  "section": "extensions",
+                  "route": "/character-cards",
+                  "label": "角色卡工坊",
+                  "order": 200
+                }
+              ],
+              "navigationItems": [
+                {
+                  "id": "character-card-workshop",
+                  "label": "角色卡工坊",
+                  "route": "/character-cards",
+                  "icon": "character",
+                  "group": "extensions",
+                  "order": 200
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "character-card-workshop-page-provider",
+          "kind": "ui_provider",
+          "adapter": "ui_provider",
+          "contractVersion": 1,
+          "name": {
+            "default": "角色卡工坊页面 Provider"
+          },
+          "spec": {
+            "providerId": "character-card-workshop-page-provider",
+            "capability": "page.provider",
+            "mode": "replace",
+            "priority": 220,
+            "trustLevel": "official",
+            "entries": {
+              "web": {
+                "type": "schema_renderer",
+                "contributionId": "character-card-workshop-desktop-page"
+              },
+              "electron_windows": {
+                "type": "schema_renderer",
+                "contributionId": "character-card-workshop-desktop-page"
+              },
+              "electron_macos": {
+                "type": "schema_renderer",
+                "contributionId": "character-card-workshop-desktop-page"
+              },
+              "electron_linux": {
+                "type": "schema_renderer",
+                "contributionId": "character-card-workshop-desktop-page"
+              },
+              "mobile": {
+                "type": "schema_renderer",
+                "contributionId": "character-card-workshop-mobile-page"
+              }
+            },
+            "metadata": {
+              "routes": [
+                "/character-cards"
+              ]
+            }
+          }
+        }
+      ],
+      "placement": "device"
+    }
+  ],
+  "permissions": [
+    {
+      "name": "storage.state.read",
+      "reason": "读取角色卡工坊扩展设定、模板与导入历史。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "storage.state.write",
+      "reason": "保存角色卡扩展元数据、自定义模板与导入历史。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "character.read",
+      "reason": "读取宿主已有角色列表与核心设定以便同步编辑与导出。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "character.write",
+      "reason": "在宿主中创建、更新、删除与切换工坊同步的角色核心设定。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "provider.invoke",
+      "reason": "在角色卡工坊中驱动 AI 对话生成角色草案与沙盒试聊测试。",
+      "required": true,
+      "scope": "extension"
+    },
+    {
+      "name": "tool.invoke",
+      "reason": "在角色卡工坊界面中执行工坊命令与同步动作。",
+      "required": true,
+      "scope": "extension"
+    }
+  ],
+  "data": {
+    "schemaVersion": 1,
+    "backup": true,
+    "export": true,
+    "uninstall": "retain"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "contentTreeHash": ""
+  }
+}

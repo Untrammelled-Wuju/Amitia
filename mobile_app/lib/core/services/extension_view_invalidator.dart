@@ -2,8 +2,6 @@ import 'dart:async';
 
 enum ExtensionManagementTarget {
   extensionCenter,
-  gameCenter,
-  DesktopPetCenter,
 }
 
 abstract interface class ExtensionViewInvalidator {

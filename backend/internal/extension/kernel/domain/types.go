@@ -479,9 +479,6 @@ const (
 	ContributionKindBackgroundTask    ContributionKind = "background_task"
 	ContributionKindBackgroundService ContributionKind = "background_task"
 	ContributionKindProvider          ContributionKind = "provider"
-	ContributionKindGamePlugin        ContributionKind = "gamex"
-	ContributionKindPetPlugin         ContributionKind = "petx"
-	ContributionKindDesktopPetPlugin                   = ContributionKindPetPlugin
 )
 
 type ContributionAdapter string
@@ -499,8 +496,6 @@ const (
 	ContributionAdapterUISlot     ContributionAdapter = "ui_slot"
 	ContributionAdapterBackground ContributionAdapter = "background"
 	ContributionAdapterProvider   ContributionAdapter = "provider"
-	ContributionAdapterGame       ContributionAdapter = "game"
-	ContributionAdapterDesktopPet ContributionAdapter = "desktop_pet"
 )
 
 func (a ContributionAdapter) Valid() bool {
@@ -508,8 +503,7 @@ func (a ContributionAdapter) Valid() bool {
 	case ContributionAdapterTool, ContributionAdapterAgentSkill, ContributionAdapterWorkflow,
 		ContributionAdapterMCPServer, ContributionAdapterHook, ContributionAdapterEvent,
 		ContributionAdapterSchedule, ContributionAdapterUI, ContributionAdapterUIProvider,
-		ContributionAdapterUISlot, ContributionAdapterBackground, ContributionAdapterProvider,
-		ContributionAdapterGame, ContributionAdapterDesktopPet:
+		ContributionAdapterUISlot, ContributionAdapterBackground, ContributionAdapterProvider:
 		return true
 	default:
 		return false
@@ -523,7 +517,7 @@ func IsBuiltinContributionKind(kind ContributionKind) bool {
 		ContributionKindSchedule, ContributionKindUIPage, ContributionKindUIPanel,
 		ContributionKindUIChat, ContributionKindUIContextAction, ContributionKindUIDesktop,
 		ContributionKindUIProvider, ContributionKindUISlot, ContributionKindBackgroundTask,
-		ContributionKindProvider, ContributionKindGamePlugin, ContributionKindPetPlugin:
+		ContributionKindProvider:
 		return true
 	}
 	return false

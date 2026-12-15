@@ -474,13 +474,12 @@ func sanitizeCharacterMeta(meta map[string]interface{}) map[string]interface{} {
 		"name": {}, "identity": {}, "personality": {}, "speaking_style": {},
 		"relationship_style": {}, "character_base": {}, "boundary_rules": {},
 		"description": {}, "status": {}, "is_active": {}, "sort_order": {},
-		"gender": {}, "pronoun": {}, "self_reference": {}, "gender_expression": {},
 		"life_identity": {}, "voice_config_id": {}, "voice_type": {}, "voice_speed": {},
 		"voice_pitch": {}, "voice_volume": {}, "custom_voice_id": {}, "voice_mode": {},
 		"emotion": {}, "emotion_scale": {}, "silence_duration": {}, "personality_config": {},
 		"is_default": {}, "chat_style_config": {}, "scene_rules": {}, "avatar": {},
-		"conversation_id": {}, "gender_label": {}, "user_addressing_style": {},
-		"base_prompt": {}, "generated_prompt": {}, "personality_sliders": {}, "card_data_json": {},
+		"conversation_id": {},
+		"base_prompt": {}, "generated_prompt": {},
 	}
 	out := make(map[string]interface{}, len(meta))
 	for key, value := range meta {

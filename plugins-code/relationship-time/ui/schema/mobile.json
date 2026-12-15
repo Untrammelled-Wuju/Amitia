@@ -1,0 +1,206 @@
+{
+  "schemaVersion": "schema-ui/1",
+  "type": "document",
+  "title": "关系时间（移动端）",
+  "lifecycle": {
+    "onMount": [
+      {
+        "action_id": "command",
+        "target": "tool",
+        "input": {
+          "action": "load",
+          "characterId": "$context.characterId"
+        },
+        "statePath": "view"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "actionId": "command",
+      "target": "tool"
+    }
+  ],
+  "dataSources": [],
+  "children": [
+    {
+      "id": "rel-mobile-page",
+      "type": "page",
+      "children": [
+        {
+          "id": "rel-mobile-intro",
+          "type": "alert",
+          "props": {
+            "type": "success",
+            "title": "服务可用",
+            "description": "让角色理解相识时长、互动节奏与久别重逢，同时保持关系状态连续。"
+          }
+        },
+        {
+          "id": "rel-mobile-toolbar",
+          "type": "button_group",
+          "children": [
+            {
+              "id": "rel-mobile-save-btn",
+              "type": "button",
+              "props": {
+                "text": "保存设置",
+                "type": "primary"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "input": {
+                    "action": "save",
+                    "characterId": "$context.characterId",
+                    "config": "$form_state.config"
+                  },
+                  "statePath": "view"
+                }
+              ]
+            },
+            {
+              "id": "rel-mobile-reset-btn",
+              "type": "button",
+              "props": {
+                "text": "恢复默认",
+                "type": "warning"
+              },
+              "actions": [
+                {
+                  "action_id": "command",
+                  "target": "tool",
+                  "confirmation": "确定将关系时间设置恢复为默认值吗？",
+                  "input": {
+                    "action": "reset",
+                    "characterId": "$context.characterId"
+                  },
+                  "statePath": "view"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "rel-mobile-settings-card",
+          "type": "card",
+          "props": {
+            "title": "关系时间设置"
+          },
+          "children": [
+            {
+              "id": "m-rel-enabled-switch",
+              "type": "switch",
+              "props": {
+                "label": "关系时间感知",
+                "activeText": "开启 · 注入相识时长与连续性",
+                "inactiveText": "关闭 · 不注入时间上下文"
+              },
+              "bindings": [{ "path": "config.enabled", "source": "form_state", "default": true }]
+            },
+            {
+              "id": "m-rel-reunion-switch",
+              "type": "switch",
+              "props": {
+                "label": "久别重逢",
+                "activeText": "开启 · 按节奏偏差自然表达",
+                "inactiveText": "关闭"
+              },
+              "bindings": [{ "path": "config.reunionEnabled", "source": "form_state", "default": true }]
+            },
+            {
+              "id": "m-rel-sensitivity-select",
+              "type": "select",
+              "props": {
+                "label": "表达强度",
+                "options": [
+                  { "label": "保守", "value": "conservative" },
+                  { "label": "均衡", "value": "balanced" },
+                  { "label": "丰富", "value": "expressive" }
+                ]
+              },
+              "bindings": [{ "path": "config.sensitivity", "source": "form_state", "default": "balanced" }]
+            },
+            {
+              "id": "m-rel-max-sentences-slider",
+              "type": "slider",
+              "props": {
+                "label": "最多重逢表达句数（0 仅识别不表达）",
+                "min": 0,
+                "max": 5,
+                "step": 1,
+                "showInput": true
+              },
+              "bindings": [{ "path": "config.maxMentionSentences", "source": "form_state", "default": 1 }]
+            },
+            {
+              "id": "m-rel-memory-switch",
+              "type": "switch",
+              "props": {
+                "label": "允许回忆相关记忆",
+                "activeText": "允许",
+                "inactiveText": "禁止"
+              },
+              "bindings": [{ "path": "config.allowMemoryRecall", "source": "form_state", "default": true }]
+            },
+            {
+              "id": "m-rel-age-switch",
+              "type": "switch",
+              "props": {
+                "label": "允许提及相识时长",
+                "activeText": "允许",
+                "inactiveText": "禁止"
+              },
+              "bindings": [{ "path": "config.allowRelationshipAge", "source": "form_state", "default": true }]
+            },
+            {
+              "id": "m-rel-proactive-switch",
+              "type": "switch",
+              "props": {
+                "label": "允许主动引用关系时间",
+                "activeText": "允许",
+                "inactiveText": "禁止"
+              },
+              "bindings": [{ "path": "config.allowProactiveReference", "source": "form_state", "default": false }]
+            },
+            {
+              "id": "m-rel-reunion-mention-switch",
+              "type": "switch",
+              "props": {
+                "label": "允许提及重逢",
+                "activeText": "允许",
+                "inactiveText": "禁止"
+              },
+              "bindings": [{ "path": "config.allowReunionMention", "source": "form_state", "default": true }]
+            }
+          ]
+        },
+        {
+          "id": "rel-mobile-state-card",
+          "type": "card",
+          "props": {
+            "title": "当前关系状态",
+            "subtitle": "状态来自已成功提交的互动，不使用仅被观察到但失败的请求。"
+          },
+          "children": [
+            {
+              "id": "m-rel-state-kv",
+              "type": "key_value",
+              "props": {
+                "columns": 1
+              },
+              "bindings": [
+                {
+                  "path": "items",
+                  "source": "state",
+                  "sourcePath": "view.statusSummary"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

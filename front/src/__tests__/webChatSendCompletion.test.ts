@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ refresh: vi.fn(), data: vi.fn(), send: vi.fn()
 vi.mock("@/composables/useDeviceOwnedConversation", () => ({ useDeviceOwnedConversation: () => ({ enabled: { value: true }, coreId: { value: "core" }, notice: { value: "" }, refresh: mocks.refresh, data: mocks.data, chatScope: mocks.chatScope, send: mocks.send, groupState: mocks.groupState, query: mocks.query, sendGroup: mocks.sendGroup }) }));
 vi.mock("@/composables/useConversationWorkspace", () => ({ useConversationWorkspace: () => ({ currentWorkspace: { value: null } }) }));
 vi.mock("@/composables/useChatAppearancePreference", () => ({ useChatAppearancePreference: () => ({ messageStyle: { value: "flow" } }) }));
-vi.mock("@/runtime/desktop-pet-chat-state", () => ({ notifyDesktopPetChatState: vi.fn() }));
+vi.mock("@/runtime/conversation-runtime-events", () => ({ emitConversationRuntimeEvent: vi.fn() }));
 vi.mock("@/runtime/owned-chat-management", () => ({ ownedChatRuntimeRequest: vi.fn() }));
 vi.mock("element-plus", () => ({ ElMessage: { warning: mocks.warning, error: vi.fn() }, ElMessageBox: {} }));
 import { useWebChatSend } from "@/composables/useWebChatSend";

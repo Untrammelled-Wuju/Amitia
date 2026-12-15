@@ -158,10 +158,6 @@ func (p *MeshDeviceRuntimeInvocationPort) Execute(ctx context.Context, request D
 		if ctx.Err() == context.DeadlineExceeded {
 			reasonCode = CancellationReasonDeadlineExceeded
 		}
-		// Best-effort remote cancellation. The pending invocation is already
-		// leaving the caller's wait path; notify the device as well so a local
-		// management handler cannot continue mutating GameHost state after the
-		// cloud request has timed out or been disconnected.
 		if err := p.Cancel(context.Background(), request, ToolCancellationReason{Code: reasonCode}); err != nil {
 			amitialog.Printf("[original-error] %v", err)
 		}

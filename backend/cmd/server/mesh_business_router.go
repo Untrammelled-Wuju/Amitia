@@ -37,9 +37,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 	registerMeshMemoryManagementRouter(mesh, services, coreID)
 	registerMeshTeamDispatchRouter(mesh, services, coreID)
 	registerMeshCrossDeviceRouter(mesh, services, coreID)
-	registerMeshWorldbookRouter(mesh, services, coreID)
 	registerMeshRuntimeStateRouter(mesh, services, coreID)
-	registerMeshRelationshipTimeRouter(mesh, services, coreID)
 	registerMeshChatManagementRouter(mesh, services, coreID)
 	registerMeshGroupChatRouter(mesh, services, coreID)
 	registerMeshChatRuntimeRouter(mesh, services, coreID)
@@ -173,16 +171,6 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 			}
 		}
 		query.ResourceKind, query.Cursor, query.HistoricalCursor = c.Query("resourceKind"), c.Query("cursor"), c.Query("historicalCursor")
-		if query.ResourceKind == "worldbook" {
-			policy, policyErr := services.DeviceMesh.Coordination.Get(c.Request.Context(), actor.SpaceID.String(), actor.DeviceID.String())
-			if policyErr != nil {
-				c.JSON(503, gin.H{"message": policyErr.Error()})
-				return
-			}
-			if policy.Coordinated {
-				request.ResourceOwnerID, request.RoleOwnerID = coreID, coreID
-			}
-		}
 		query.HistoricalListCursor = c.Query("historicalListCursor")
 		if len(query.HistoricalListCursor) > 4096 || (query.HistoricalListCursor != "" && (!query.ListConversations || query.ResourceKind != "conversation")) {
 			c.JSON(400, gin.H{"message": "设备历史会话分页参数无效"})
@@ -314,7 +302,7 @@ func registerMeshBusinessRouter(group *gin.RouterGroup, services *AppServices, c
 		}
 		kind := c.Query("kind")
 		switch kind {
-		case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity", "worldbook":
+		case "memory", "working", "profile", "episodic", "fact", "vector", "graph", "summary", "continuity":
 		default:
 			c.JSON(400, gin.H{"message": "记忆层类型无效"})
 			return

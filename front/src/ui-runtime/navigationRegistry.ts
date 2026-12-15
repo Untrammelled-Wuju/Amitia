@@ -19,7 +19,6 @@ import BrainIcon from "@/components/icons/BrainIcon.vue";
 import ChannelIcon from "@/components/icons/ChannelIcon.vue";
 import CharacterIcon from "@/components/icons/CharacterIcon.vue";
 import ContinuityIcon from "@/components/icons/ContinuityIcon.vue";
-import GamepadIcon from "@/components/icons/GamepadIcon.vue";
 import HomeIcon from "@/components/icons/HomeIcon.vue";
 import { useExtensionUIStore } from "@/stores/extensionUI";
 import { isRuntimeCapabilityAvailable, isRuntimeRouteAvailable, type RuntimeCapabilityName } from "@/runtime/runtime-capabilities";
@@ -98,11 +97,9 @@ export function resolveNavigationIcon(name?: string): Component {
 
 const coreNavigationItems: UINavigationItem[] = [
   { id: "home", route: "/chat", label: "主页", placement: "primary", description: "开始新对话，或继续最近的聊天。", icon: HomeIcon, group: "home", order: 0, mobile: true, match: ["/chat"] },
-  { id: "character", route: "/characters", label: "角色", placement: "primary", description: "管理角色、团队、世界书和角色能力。", icon: CharacterIcon, group: "character", order: 20, profile: true, match: ["/character", "/characters", "/world-book"] },
+  { id: "character", route: "/characters", label: "角色", placement: "primary", description: "管理角色、团队和角色能力。", icon: CharacterIcon, group: "character", order: 20, profile: true, match: ["/character", "/characters", "/world-book"] },
   { id: "memory", route: "/memory", label: "记忆", placement: "primary", description: "管理记忆、知识库、图谱和时间线。", icon: BrainIcon, group: "memory", order: 50, mobile: true, profile: true, tabLabel: "记忆", match: ["/memory", "/knowledge", "/episodic", "/graph", "/profiles"] },
   { id: "tasks", route: "/tasks", label: "任务", placement: "primary", description: "管理主动任务、定时提醒和持续事项。", icon: Calendar, group: "tasks", order: 70, mobile: true, profile: true, tabLabel: "任务", match: ["/tasks", "/reminders", "/continuity"] },
-  { id: "game-center", route: "/game-center", label: "游戏模式", placement: "primary", description: "管理游戏插件、运行环境和游戏内容。", icon: GamepadIcon, group: "game", order: 78, match: ["/game-center"] },
-  { id: "creative-workshop", route: "/creative-workshop", label: "创意工坊", placement: "primary", description: "管理角色卡、工作流和桌宠内容。", icon: MagicStick, group: "workshop", order: 85, match: ["/creative-workshop", "/workshop"] },
 ];
 
 const corePageTitles: Record<string, string> = {

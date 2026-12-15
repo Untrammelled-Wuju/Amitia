@@ -172,7 +172,7 @@ func (cp CompiledPersonality) ToPersonalitySummary() string {
 	return strings.Join(lines, "\n")
 }
 
-func CompilePersonalityTemplate(name, presetID, gender string) string {
+func CompilePersonalityTemplate(name, presetID string) string {
 	tmpl, ok := allPersonalityTemplates[presetID]
 	if !ok {
 		return ""
@@ -200,14 +200,7 @@ func CompilePersonalityTemplate(name, presetID, gender string) string {
 		sb.WriteString(fmt.Sprintf("示例（高亲密）：%s\n", strings.Join(tmpl.Examples.High, " ")))
 	}
 
-	voiceGuide, hasVoice := presetVoiceGuides[presetID]
-	if !hasVoice {
-		if gender == "MALE" || gender == "male" {
-			voiceGuide = presetVoiceGuides["boy_next_door"]
-		} else {
-			voiceGuide = presetVoiceGuides["deredere"]
-		}
-	}
+	voiceGuide := presetVoiceGuides[presetID]
 	if voiceGuide != "" {
 		sb.WriteString(fmt.Sprintf("\n【口吻指南】\n%s\n", voiceGuide))
 	}
@@ -215,7 +208,7 @@ func CompilePersonalityTemplate(name, presetID, gender string) string {
 	return sb.String()
 }
 
-func BuildProactivePersonalityBlock(name, presetID, gender string, aff float64) string {
+func BuildProactivePersonalityBlock(name, presetID string, aff float64) string {
 	tmpl, ok := allPersonalityTemplates[presetID]
 	if !ok {
 		return ""
@@ -238,14 +231,7 @@ func BuildProactivePersonalityBlock(name, presetID, gender string, aff float64) 
 		sb.WriteString(fmt.Sprintf("示例（按当前亲密感适配）：%s\n", examples))
 	}
 
-	voiceGuide, hasVoice := presetVoiceGuides[presetID]
-	if !hasVoice {
-		if gender == "MALE" || gender == "male" {
-			voiceGuide = presetVoiceGuides["boy_next_door"]
-		} else {
-			voiceGuide = presetVoiceGuides["deredere"]
-		}
-	}
+	voiceGuide := presetVoiceGuides[presetID]
 	if voiceGuide != "" {
 		sb.WriteString(fmt.Sprintf("\n【口吻指南】\n%s\n", voiceGuide))
 	}

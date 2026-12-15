@@ -151,7 +151,7 @@ test("停用时撤销未开始候选但保留已开始任务", async () => {
 
 test("不支持的事件类型不产生候选", async () => {
   const { host } = await start({ config: { ...extension._internals.defaultConfig(), enabled: true, authorized: true } });
-  const result = await host.tool.evaluate({ eventType: "gamehost.notification" });
+  const result = await host.tool.evaluate({ eventType: "conversation.ui_event" });
   assert.equal(result.reason, "unsupported_event");
   assert.equal(result.candidate, null);
 });

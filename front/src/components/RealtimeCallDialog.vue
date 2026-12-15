@@ -111,7 +111,7 @@ import {
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { publishLocalVoiceASRFinal } from "../runtime/runtime-adapter";
-import { notifyDesktopPetChatState } from "../runtime/desktop-pet-chat-state";
+import { emitConversationRuntimeEvent } from "../runtime/conversation-runtime-events";
 import type { OwnedChatResponse, OwnedExecutionScope } from "../runtime/device-owned-chat";
 import {
   RealtimeCallController,
@@ -216,22 +216,22 @@ function createController(): RealtimeCallController {
       emit("stateChange", state);
       if (state === "connected") {
         startDurationTimer();
-        notifyDesktopPetChatState("assistant_listening", props.conversationId || undefined);
+        emitConversationRuntimeEvent("listening", { conversationId: props.conversationId || undefined });
         void applyInitialMedia();
       } else if (state === "error") {
         stopDurationTimer();
-        notifyDesktopPetChatState("assistant_error", props.conversationId || undefined);
+        emitConversationRuntimeEvent("failed", { conversationId: props.conversationId || undefined });
       } else if (state === "idle") {
         stopDurationTimer();
-        notifyDesktopPetChatState("assistant_finished", props.conversationId || undefined);
+        emitConversationRuntimeEvent("completed", { conversationId: props.conversationId || undefined });
       }
     },
     onAssistantSpeaking: (speaking) => {
       aiSpeaking.value = speaking;
       if (speaking) {
-        notifyDesktopPetChatState("assistant_speaking", props.conversationId || undefined);
+        emitConversationRuntimeEvent("speaking", { conversationId: props.conversationId || undefined });
       } else if (callState.value === "connected") {
-        notifyDesktopPetChatState("assistant_listening", props.conversationId || undefined);
+        emitConversationRuntimeEvent("listening", { conversationId: props.conversationId || undefined });
       }
     },
     onASRFinal: (data) => {

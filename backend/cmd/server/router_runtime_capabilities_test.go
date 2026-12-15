@@ -1,16 +1,9 @@
-// SPDX-FileCopyrightText: 2026 彭旭
-// SPDX-License-Identifier: AGPL-3.0-only
 package main
 
 import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/u-ai/backend/internal/devicemesh"
-	devicemeshserver "github.com/u-ai/backend/internal/devicemesh/server"
-	extensionkernel "github.com/u-ai/backend/internal/extension/kernel"
-	"github.com/u-ai/backend/internal/extension/kernel/capability"
-	"github.com/u-ai/backend/internal/gamehost"
 	"github.com/u-ai/backend/internal/runtimeprofile"
 )
 
@@ -27,60 +20,14 @@ func runtimeCapability(t *testing.T, payload gin.H, key string) bool {
 	return value
 }
 
-func TestPublicRuntimeCapabilitiesCloudCoreExposesRemoteGameModeWhenMeshGatewayReady(t *testing.T) {
-	services := &AppServices{
-		RuntimeProfile: runtimeprofile.ProfileCloudCore,
-		RuntimePolicy:  runtimeprofile.PolicyFor(runtimeprofile.ProfileCloudCore),
-		DeviceMesh: &devicemesh.Runtime{
-			Hub:                devicemeshserver.NewConnectionHub(),
-			PendingInvocations: capability.NewPendingInvocationManager(),
-		},
-	}
-	payload := publicRuntimeCapabilities(services)
-	if !runtimeCapability(t, payload, "gameMode") {
-		t.Fatal("gameMode = false, want true for cloud-core with remote GameHost gateway")
-	}
-}
-
-func TestPublicRuntimeCapabilitiesCloudCoreFailsClosedWithoutMeshGateway(t *testing.T) {
-	services := &AppServices{
-		RuntimeProfile: runtimeprofile.ProfileCloudCore,
-		RuntimePolicy:  runtimeprofile.PolicyFor(runtimeprofile.ProfileCloudCore),
-	}
-	payload := publicRuntimeCapabilities(services)
-	if runtimeCapability(t, payload, "gameMode") {
-		t.Fatal("gameMode = true, want false when cloud device mesh gateway is unavailable")
-	}
-}
-
-func TestPublicRuntimeCapabilitiesLocalRequiresLiveGameHost(t *testing.T) {
-	services := &AppServices{
-		RuntimeProfile: runtimeprofile.ProfileLocal,
-		RuntimePolicy:  runtimeprofile.PolicyFor(runtimeprofile.ProfileLocal),
-	}
-	payload := publicRuntimeCapabilities(services)
-	if runtimeCapability(t, payload, "gameMode") {
-		t.Fatal("gameMode = true, want false without GameHost")
-	}
-
-	services.KernelContainer = &extensionkernel.Container{GameHost: &gamehost.GameHostContainer{}}
-	payload = publicRuntimeCapabilities(services)
-	if !runtimeCapability(t, payload, "gameMode") {
-		t.Fatal("gameMode = false, want true for local with GameHost")
-	}
-}
-
-func TestPublicRuntimeCapabilitiesDeviceAgentDoesNotExposeWebGameMode(t *testing.T) {
+func TestPublicRuntimeCapabilitiesDeviceAgentPolicy(t *testing.T) {
 	services := &AppServices{
 		RuntimeProfile: runtimeprofile.ProfileDeviceAgent,
 		RuntimePolicy:  runtimeprofile.PolicyFor(runtimeprofile.ProfileDeviceAgent),
-		KernelContainer: &extensionkernel.Container{
-			GameHost: &gamehost.GameHostContainer{},
-		},
 	}
 	payload := publicRuntimeCapabilities(services)
-	if runtimeCapability(t, payload, "gameMode") {
-		t.Fatal("gameMode = true, want false for device-agent HTTP surface")
+	if !runtimeCapability(t, payload, "devicePluginRuntime") || !runtimeCapability(t, payload, "deviceExecutionPlane") || !runtimeCapability(t, payload, "localUIEndpoints") {
+		t.Fatalf("unexpected device agent capabilities: %+v", payload)
 	}
 }
 
@@ -88,15 +35,12 @@ func TestPublicRuntimeCapabilitiesFailClosedOnProfilePolicyMismatch(t *testing.T
 	services := &AppServices{
 		RuntimeProfile: runtimeprofile.ProfileCloudCore,
 		RuntimePolicy:  runtimeprofile.PolicyFor(runtimeprofile.ProfileLocal),
-		KernelContainer: &extensionkernel.Container{
-			GameHost: &gamehost.GameHostContainer{},
-		},
 	}
 	payload := publicRuntimeCapabilities(services)
 	if payload["runtimeProfile"] != "unknown" {
 		t.Fatalf("runtimeProfile = %v, want unknown for inconsistent profile/policy", payload["runtimeProfile"])
 	}
-	for _, key := range []string{"gameMode", "devicePluginRuntime", "deviceExecutionPlane", "localUIEndpoints"} {
+	for _, key := range []string{"devicePluginRuntime", "deviceExecutionPlane", "localUIEndpoints"} {
 		if runtimeCapability(t, payload, key) {
 			t.Fatalf("capabilities[%q] = true, want fail-closed false", key)
 		}

@@ -73,17 +73,7 @@ async function main() {
     console.error(
       `发布被阻止：${error instanceof Error ? error.message : String(error)}`,
     );
-    console.error("请重新运行 pnpm dist:win，通过完整桌宠发布门禁后再上传。");
-    process.exit(1);
-  }
-
-  const packagedVerify = spawnSync(
-    process.execPath,
-    [join(__dirname, "verify-packaged-desktop-pet.mjs"), join(releaseDir, "win-unpacked")],
-    { stdio: "inherit" },
-  );
-  if (packagedVerify.error || packagedVerify.status !== 0) {
-    console.error("发布被阻止：win-unpacked 桌宠完整性验证未通过，请重新构建。");
+    console.error("请重新运行 pnpm dist:win，通过完整发布门禁后再上传。");
     process.exit(1);
   }
 

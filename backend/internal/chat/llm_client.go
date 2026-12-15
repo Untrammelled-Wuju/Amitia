@@ -703,12 +703,34 @@ func modelToolParameters(parameters tool.Parameters) map[string]any {
 		}
 	}
 	if result["type"] != "object" {
-		return map[string]any{"type": "object", "properties": map[string]any{}}
+		return map[string]any{"type": "object", "properties": map[string]any{}, "required": []any{}}
 	}
-	if _, ok := result["properties"]; !ok {
-		result["properties"] = map[string]any{}
-	}
+	normalizeToolSchemaNode(result)
 	return result
+}
+
+func normalizeToolSchemaNode(node map[string]any) {
+	if node == nil {
+		return
+	}
+	if node["type"] == "object" {
+		props, ok := node["properties"].(map[string]any)
+		if !ok || props == nil {
+			props = map[string]any{}
+			node["properties"] = props
+		}
+		if req, ok := node["required"]; !ok || req == nil {
+			node["required"] = []any{}
+		}
+		for _, child := range props {
+			if childMap, ok := child.(map[string]any); ok {
+				normalizeToolSchemaNode(childMap)
+			}
+		}
+	}
+	if items, ok := node["items"].(map[string]any); ok {
+		normalizeToolSchemaNode(items)
+	}
 }
 
 func modelResultToChatCompletion(result *ModelResult) (string, string, []map[string]interface{}, int) {
